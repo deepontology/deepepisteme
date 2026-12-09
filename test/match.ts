@@ -57,9 +57,9 @@ interface InstitutionYaml {
   abbr?: string;
 }
 
-const people = parseYaml(readFileSync(join(ROOT, 'data', 'people.yaml'), 'utf8')) as PersonYaml[];
+const people = parseYaml(readFileSync(join(ROOT, 'examples', 'ruritania', 'data', 'people.yaml'), 'utf8')) as PersonYaml[];
 const institutions = parseYaml(
-  readFileSync(join(ROOT, 'data', 'institutions.yaml'), 'utf8')
+  readFileSync(join(ROOT, 'examples', 'ruritania', 'data', 'institutions.yaml'), 'utf8')
 ) as InstitutionYaml[];
 
 const entities: MatchEntity[] = [
@@ -84,7 +84,8 @@ const entities: MatchEntity[] = [
   { id: 'herald-north', kind: 'institution', names: ['Ruritania Herald'] },
   { id: 'herald-south', kind: 'institution', names: ['Ruritania Herald'] },
   { id: 'wahris-palace', kind: 'institution', names: ['قصر الواحة'] },
-  { id: 'al-radar', kind: 'institution', names: ['الرادار'] }
+  { id: 'al-radar', kind: 'institution', names: ['الرادار'] },
+  { id: 'ruritania-railways', kind: 'institution', names: ['Ruritanian Railways', 'RR'] }
 ];
 
 const engine = createEngine(ruritania);
@@ -232,7 +233,7 @@ assert('single-token rejections are recorded', m.stats.rejectedSingletons > 0, `
   const withoutVan = createEngine(ruritania);
   const withVan = createEngine({
     ...ruritania,
-    matcher: { ...ruritania.matcher, surnameHeads: [...ruritania.matcher.surnameHeads, 'van'] }
+    matcher: { ...ruritania.matcher!, surnameHeads: [...ruritania.matcher!.surnameHeads, 'van'] }
   });
   const here = withoutVan.match(vanHolt).find('Van Holt addressed the chamber.');
   const there = withVan.match(vanHolt).find('Van Holt addressed the chamber.');

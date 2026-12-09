@@ -37,14 +37,14 @@
 
 export interface MatchEntity {
   id: string;
-  kind: 'person' | 'institution';
+  kind: string;
   /** Raw authored names: every name field and alias a record carries. */
   names: readonly string[];
 }
 
 export interface Match {
   id: string;
-  kind: 'person' | 'institution';
+  kind: string;
   /** The exact substring of the input that matched, offsets into the original text. */
   text: string;
   start: number;
@@ -317,7 +317,7 @@ interface Form {
 
 interface Entry {
   id: string;
-  kind: 'person' | 'institution';
+  kind: string;
   tokens: string[];
   form: string;
   rule: RuleName;
@@ -401,7 +401,7 @@ export function createMatcher(
     }
     for (const t of seen) {
       tokenEntityFreq.set(t, (tokenEntityFreq.get(t) ?? 0) + 1);
-      if (e.kind === 'institution') instTokenFreq.set(t, (instTokenFreq.get(t) ?? 0) + 1);
+      if (e.kind !== 'person') instTokenFreq.set(t, (instTokenFreq.get(t) ?? 0) + 1);
     }
   }
 
@@ -431,7 +431,7 @@ export function createMatcher(
    * mechanical and reversible to the source string; nothing here invents a
    * spelling the data does not already contain.
    */
-  function formsForName(name: string, kind: 'person' | 'institution'): Form[] {
+  function formsForName(name: string, kind: string): Form[] {
     const tokens = normalise(name).split(' ').filter(Boolean);
     if (!tokens.length) return [];
     const out: Form[] = [];
@@ -479,7 +479,7 @@ export function createMatcher(
     // R5 — generic organisational head/tail words removed. Off by default: it
     // is the difference between matching an organisation by its distinctive
     // word and mislinking a headline about a person who shares it.
-    if (genericHeadDrop && kind === 'institution' && tokens.length > 1) {
+    if (genericHeadDrop && kind !== 'person' && tokens.length > 1) {
       let lo = 0;
       let hi = tokens.length;
       while (lo < hi && genericHead.has(tokens[lo])) lo++;

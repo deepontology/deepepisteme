@@ -1,0 +1,376 @@
+/**
+ * test/atlas-v14-consistency.ts: unit tests for V14 (directed edge endpoints),
+ * atlas narrative consistency checking, and widened multi-domain matcher kinds.
+ */
+
+import { NO_EXCEPTIONS } from '../src/kernel/exceptions.ts';
+import type { RuleContext } from '../src/kernel/rules.ts';
+import { ATLAS_RULES, DEFAULT_DIRECTION_ENDPOINTS, V14 } from '../src/atlas/rules/index.ts';
+import {
+  checkNarrative,
+  unreferencedCount,
+  type CanonicalPosition,
+  type NarrativeClaim
+} from '../src/atlas/consistency.ts';
+import { createMatcher, type MatchEntity, type MatcherWords } from '../src/atlas/match.ts';
+
+const counts = { passes: 0, failures: 0 };
+
+function assert(name: string, cond: boolean, detail = ''): void {
+  if (cond) {
+    counts.passes++;
+    console.log(`  ok    ${name}`);
+  } else {
+    counts.failures++;
+    console.error(`  FAIL  ${name}${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+function ruleContext(records: Record<string, unknown[]>): RuleContext {
+  return {
+    records: records as RuleContext['records'],
+    exceptions: NO_EXCEPTIONS,
+    claimKinds: new Set(),
+    registries: new Set()
+  };
+}
+
+// -----------------------------------------------------------------------------
+// 1. V14: directed edge endpoints
+// -----------------------------------------------------------------------------
+
+{
+  assert('V14 metadata is registered as a parsed atlas error', V14.id === 'V14' && V14.layer === 'atlas' && V14.severity === 'error' && V14.needs === 'parsed');
+  assert('V14 is appended to ATLAS_RULES', ATLAS_RULES[ATLAS_RULES.length - 1]?.id === 'V14');
+  assert(
+    'DEFAULT_DIRECTION_ENDPOINTS carries the six fixed types',
+    Object.keys(DEFAULT_DIRECTION_ENDPOINTS).join(',') ===
+      'prosecution,board,ownership,shareholder,oversight,regulatory-authority'
+  );
+
+  const people = [{ id: 'p-alice' }, { id: 'p-bob' }];
+  const institutions = [{ id: 'i-bank' }, { id: 'i-court' }];
+  const runV14 = (relationships: unknown[]) =>
+    V14.run(ruleContext({ person: people, institution: institutions, relationship: relationships }));
+
+  // board: from must be person
+  const badBoard = runV14([{ id: 'rel-board-bad', type: 'board', from: 'i-bank', to: 'i-court' }]);
+  assert(
+    'V14: reversed board (institution -> institution) fails with exact message',
+    badBoard.length === 1 &&
+      badBoard[0].rule === 'V14' &&
+      badBoard[0].severity === 'error' &&
+      badBoard[0].record?.kind === 'relationship' &&
+      badBoard[0].record?.id === 'rel-board-bad' &&
+      badBoard[0].message === 'board is directed: "from" must be a person, got "i-bank" (V14)',
+    JSON.stringify(badBoard)
+  );
+  assert(
+    'V14: board (person -> institution) passes',
+    runV14([{ id: 'rel-board-ok', type: 'board', from: 'p-alice', to: 'i-bank' }]).length === 0
+  );
+
+  // prosecution: from must be institution, to must be person
+  const badProsBoth = runV14([{ id: 'rel-pros-bad', type: 'prosecution', from: 'p-alice', to: 'i-court' }]);
+  assert(
+    'V14: reversed prosecution (person -> institution) fails both endpoints',
+    badProsBoth.length === 2 &&
+      badProsBoth[0].message === 'prosecution is directed: "from" must be an institution, got "p-alice" (V14)' &&
+      badProsBoth[1].message === 'prosecution is directed: "to" must be a person, got "i-court" (V14)',
+    JSON.stringify(badProsBoth)
+  );
+  assert(
+    'V14: prosecution (institution -> person) passes',
+    runV14([{ id: 'rel-pros-ok', type: 'prosecution', from: 'i-court', to: 'p-alice' }]).length === 0
+  );
+
+  // ownership / shareholder: to must be institution
+  const badOwnership = runV14([{ id: 'rel-own-bad', type: 'ownership', from: 'p-alice', to: 'p-bob' }]);
+  assert(
+    'V14: ownership to person fails with exact message',
+    badOwnership.length === 1 &&
+      badOwnership[0].message === 'ownership is directed: "to" must be an institution, got "p-bob" (V14)',
+    JSON.stringify(badOwnership)
+  );
+  assert(
+    'V14: ownership to institution passes',
+    runV14([{ id: 'rel-own-ok', type: 'ownership', from: 'p-alice', to: 'i-bank' }]).length === 0
+  );
+  const badShareholder = runV14([{ id: 'rel-sh-bad', type: 'shareholder', from: 'i-bank', to: 'p-bob' }]);
+  assert(
+    'V14: shareholder to person fails',
+    badShareholder.length === 1 &&
+      badShareholder[0].message === 'shareholder is directed: "to" must be an institution, got "p-bob" (V14)',
+    JSON.stringify(badShareholder)
+  );
+
+  // oversight / regulatory-authority: from institution, to institution
+  const badOversight = runV14([{ id: 'rel-over-bad', type: 'oversight', from: 'p-alice', to: 'i-bank' }]);
+  assert(
+    'V14: oversight from person fails with exact message',
+    badOversight.length === 1 &&
+      badOversight[0].message === 'oversight is directed: "from" must be an institution, got "p-alice" (V14)',
+    JSON.stringify(badOversight)
+  );
+  const badRegAuth = runV14([{ id: 'rel-reg-bad', type: 'regulatory-authority', from: 'i-court', to: 'p-alice' }]);
+  assert(
+    'V14: regulatory-authority to person fails',
+    badRegAuth.length === 1 &&
+      badRegAuth[0].message === 'regulatory-authority is directed: "to" must be an institution, got "p-alice" (V14)',
+    JSON.stringify(badRegAuth)
+  );
+  assert(
+    'V14: oversight (institution -> institution) passes',
+    runV14([{ id: 'rel-over-ok', type: 'oversight', from: 'i-court', to: 'i-bank' }]).length === 0
+  );
+
+  // appointment: unconstrained, passes either way
+  assert(
+    'V14: appointment passes in every direction',
+    runV14([
+      { id: 'rel-app-1', type: 'appointment', from: 'p-alice', to: 'i-bank' },
+      { id: 'rel-app-2', type: 'appointment', from: 'i-court', to: 'p-alice' },
+      { id: 'rel-app-3', type: 'appointment', from: 'i-court', to: 'i-bank' },
+      { id: 'rel-app-4', type: 'appointment', from: 'p-alice', to: 'p-bob' }
+    ]).length === 0
+  );
+}
+
+// -----------------------------------------------------------------------------
+// 2. checkNarrative and unreferencedCount
+// -----------------------------------------------------------------------------
+
+{
+  const ms = (iso: string): number => Date.parse(`${iso}T00:00:00Z`);
+  const CUTOFF = ms('2026-09-10');
+
+  const positions: CanonicalPosition[] = [
+    {
+      id: 'p-bennour-2',
+      holder: 'abdessatar-bennour',
+      role: 'dg-national-security',
+      institution: 'dgsn',
+      start: '2011-03-02',
+      end: '~2012',
+      sources: ['src-webdo'],
+      interval: { startEarliest: ms('2011-03-02'), endLatest: ms('2013-12-31') }
+    },
+    {
+      id: 'p-unsourced',
+      holder: 'someone-unsourced',
+      role: 'director',
+      institution: 'ministry',
+      start: '2020-01-01',
+      end: '2020-12-31',
+      sources: [],
+      interval: { startEarliest: ms('2020-01-01'), endLatest: ms('2020-12-31') }
+    },
+    {
+      id: 'p-raw-fallback',
+      holder: 'raw-holder',
+      role: 'advisor',
+      start: '2022',
+      end: 'ongoing',
+      sources: ['src-official']
+    }
+  ];
+
+  const makeClaim = (on: string, overrides: Partial<NarrativeClaim> = {}): NarrativeClaim => ({
+    file: 'hypotheses.yaml',
+    id: 'h2-continuity',
+    sources: ['src-report'],
+    references: [{ person: 'abdessatar-bennour', role: 'dg-national-security', on }],
+    ...overrides
+  });
+
+  // Matching date passes
+  const passReport = checkNarrative([makeClaim('2011-03-02')], positions, CUTOFF);
+  assert(
+    'checkNarrative: matching date inside interval passes without errors or warnings',
+    passReport.errors.length === 0 && passReport.warnings.length === 0,
+    JSON.stringify(passReport)
+  );
+
+  // Raw start/end fallback passes up to cutoff
+  const rawReport = checkNarrative(
+    [makeClaim('2025-05-01', { references: [{ person: 'raw-holder', role: 'advisor', on: '2025-05-01' }] })],
+    positions,
+    CUTOFF
+  );
+  assert(
+    'checkNarrative: raw year start and ongoing end fallback passes within cutoff',
+    rawReport.errors.length === 0 && rawReport.warnings.length === 0,
+    JSON.stringify(rawReport)
+  );
+
+  // Date outside interval fails
+  const outsideReport = checkNarrative([makeClaim('2018-03-01')], positions, CUTOFF);
+  assert(
+    'checkNarrative: date outside interval fails with contradiction message and span',
+    outsideReport.errors.length === 1 &&
+      outsideReport.errors[0].where === 'hypotheses.yaml [h2-continuity]' &&
+      /contradicts the canonical record/.test(outsideReport.errors[0].message) &&
+      /p-bennour-2 2011-03-02/.test(outsideReport.errors[0].message),
+    JSON.stringify(outsideReport)
+  );
+
+  // Missing position fails (unknown person or wrong role)
+  const missingPerson = checkNarrative(
+    [makeClaim('2011-03-02', { references: [{ person: 'nobody', role: 'dg-national-security', on: '2011-03-02' }] })],
+    positions,
+    CUTOFF
+  );
+  assert(
+    'checkNarrative: missing person position fails with no canonical record',
+    missingPerson.errors.length === 1 && /no canonical record/.test(missingPerson.errors[0].message),
+    JSON.stringify(missingPerson)
+  );
+
+  const wrongRole = checkNarrative(
+    [makeClaim('2011-03-02', { references: [{ person: 'abdessatar-bennour', role: 'minister', on: '2011-03-02' }] })],
+    positions,
+    CUTOFF
+  );
+  assert(
+    'checkNarrative: right person in wrong role fails with no canonical record',
+    wrongRole.errors.length === 1 && /no canonical record/.test(wrongRole.errors[0].message),
+    JSON.stringify(wrongRole)
+  );
+
+  // Non-exact date fails
+  const badDate = checkNarrative([makeClaim('2011-03')], positions, CUTOFF);
+  assert(
+    'checkNarrative: non-exact date fails',
+    badDate.errors.length === 1 && /has no exact date/.test(badDate.errors[0].message),
+    JSON.stringify(badDate)
+  );
+
+  // Unsourced position warns
+  const unsourcedReport = checkNarrative(
+    [
+      makeClaim('2020-06-01', {
+        references: [{ person: 'someone-unsourced', role: 'director', on: '2020-06-01' }]
+      })
+    ],
+    positions,
+    CUTOFF
+  );
+  assert(
+    'checkNarrative: unsourced position emits warning naming the position id',
+    unsourcedReport.errors.length === 0 &&
+      unsourcedReport.warnings.length === 1 &&
+      /unsourced canonical record\(s\) p-unsourced/.test(unsourcedReport.warnings[0].message),
+    JSON.stringify(unsourcedReport)
+  );
+
+  // Claim with no references warns and increments unreferencedCount
+  const mixedClaims: NarrativeClaim[] = [
+    { file: 'questions.yaml', id: 'q-unchecked', sources: [], references: [] },
+    { file: 'questions.yaml', id: 'q-null', sources: [], references: null },
+    makeClaim('2011-03-02')
+  ];
+  const mixedReport = checkNarrative(mixedClaims, positions, CUTOFF);
+  assert(
+    'checkNarrative: claims with no references produce warnings naming file and id',
+    mixedReport.errors.length === 0 &&
+      mixedReport.warnings.length === 2 &&
+      mixedReport.warnings[0].where === 'questions.yaml [q-unchecked]' &&
+      /never parsed/.test(mixedReport.warnings[0].message) &&
+      mixedReport.warnings[1].where === 'questions.yaml [q-null]',
+    JSON.stringify(mixedReport)
+  );
+  assert(
+    'unreferencedCount counts claims without references',
+    unreferencedCount(mixedClaims) === 2
+  );
+}
+
+// -----------------------------------------------------------------------------
+// 3. createMatcher: widened entity kinds and minTokenChars
+// -----------------------------------------------------------------------------
+
+{
+  const words: MatcherWords = {
+    particles: ['ben', 'el'],
+    functionWords: ['the', 'of'],
+    splittablePrefixes: ['ben'],
+    surnameHeads: ['ben']
+  };
+
+  const entities: MatchEntity[] = [
+    { id: 'p-greta', kind: 'person', names: ['Greta Mebaz'] },
+    { id: 'i-bank', kind: 'institution', names: ['Central Bank'] },
+    { id: 'm-opus', kind: 'model', names: ['Claude Opus'] },
+    { id: 'm-ai', kind: 'model', names: ['AI'] },
+    { id: 'f-sequoia', kind: 'fund', names: ['Sequoia Capital'] },
+    { id: 'f-horizon', kind: 'fund', names: ['Horizon Capital'] },
+    { id: 'f-atlas', kind: 'fund', names: ['Atlas Capital'] }
+  ];
+
+  const defaultMatcher = createMatcher(entities, words);
+
+  const modelMatches = defaultMatcher.find('Claude Opus outperformed expectations at Sequoia Capital.');
+  assert(
+    'createMatcher: custom kinds model and fund match cleanly with preserved kind',
+    modelMatches.length === 2 &&
+      modelMatches[0].id === 'm-opus' &&
+      modelMatches[0].kind === 'model' &&
+      modelMatches[1].id === 'f-sequoia' &&
+      modelMatches[1].kind === 'fund',
+    JSON.stringify(modelMatches)
+  );
+
+  // Non-person custom kinds do NOT get surname extraction (R4 is person-only)
+  assert(
+    'createMatcher: custom non-person kind does not match by surname-only fragment',
+    defaultMatcher.find('Opus released today.').length === 0
+  );
+
+  // Person still matches by surname (R4) and institution matches full name
+  const personAndInst = defaultMatcher.find('Mebaz met officials from Central Bank.');
+  assert(
+    'createMatcher: person surname and institution rules still behave identically',
+    personAndInst.length === 2 &&
+      personAndInst[0].id === 'p-greta' &&
+      personAndInst[0].kind === 'person' &&
+      personAndInst[0].rule === 'surname' &&
+      personAndInst[1].id === 'i-bank' &&
+      personAndInst[1].kind === 'institution',
+    JSON.stringify(personAndInst)
+  );
+
+  // Default minTokenChars (3) rejects 2-char token 'AI'
+  assert(
+    'createMatcher: default minTokenChars refuses two-character token AI',
+    defaultMatcher.find('AI investments rose.').length === 0 &&
+      defaultMatcher.rejectionsFor('m-ai').some((r) => r.includes('"ai"'))
+  );
+
+  // minTokenChars: 2 matches short token 'AI' when cased
+  const shortMatcher = createMatcher(entities, words, { minTokenChars: 2 });
+  const aiMatches = shortMatcher.find('AI investments rose.');
+  assert(
+    'createMatcher: minTokenChars 2 matches short cased token AI',
+    aiMatches.length === 1 && aiMatches[0].id === 'm-ai' && aiMatches[0].kind === 'model' && aiMatches[0].text === 'AI',
+    JSON.stringify(aiMatches)
+  );
+  assert(
+    'createMatcher: minTokenChars 2 still respects case evidence for lowercase ai',
+    shortMatcher.find('ai investments rose.').length === 0
+  );
+
+  // genericHeadDrop applies to non-person kinds (3 funds sharing "Capital")
+  const headDropMatcher = createMatcher(entities, words, { genericHeadDrop: true });
+  const dropped = headDropMatcher.find('Sequoia backed the round.');
+  assert(
+    'createMatcher: genericHeadDrop treats non-person kinds as organisational entities',
+    dropped.length === 1 &&
+      dropped[0].id === 'f-sequoia' &&
+      dropped[0].kind === 'fund' &&
+      dropped[0].rule === 'generic-head-drop',
+    JSON.stringify(dropped)
+  );
+}
+
+console.log(`\n  ${counts.passes} passed, ${counts.failures} failed\n`);
+if (counts.failures) process.exit(1);

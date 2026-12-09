@@ -14,6 +14,10 @@
  * call, so two engines cannot see each other's escapes.
  */
 
+import { z } from 'zod';
+import { Basis, isBasisUpgrade } from './basis.ts';
+import { nonBlank, slug } from './envelope.ts';
+
 /** Live escapes for withClaimEnvelope, keyed as the envelope documents. */
 export interface EnvelopeExceptions {
   /** `${kind}:${id}` whose empty `sources` list is a live escape. */
@@ -167,3 +171,72 @@ export function convertRegister(
     expired: Object.freeze(expired) as readonly ExpiredException[]
   });
 }
+
+// ---------------------------------------------------------------------------
+// Explicit escapes
+//
+// The build must fail on every new violation, and it must not pretend that
+// legacy violations do not exist. The register is the list: one entry per
+// known record, each naming an owner, a deadline and a reason. An exception
+// that has passed its deadline is a build failure, so the register cannot
+// quietly become permanent. (V25/V27)
+// ---------------------------------------------------------------------------
+
+export const SourceExceptionRule = z.enum(['no-source', 'grade-a-primary', 'basis-override']);
+
+export const SourceExceptionSchema = z
+  .strictObject({
+    rule: SourceExceptionRule,
+    /** Record kind, matching the build's kind name (e.g. "person", "event"). */
+    kind: z.string().min(1),
+    // envelope.ts imports NO_EXCEPTIONS from this module, so referencing the
+    // `slug` const while this module evaluates can hit its temporal dead zone
+    // when envelope.ts is the entry point. Deferring the check to parse time
+    // keeps the same slug schema as the single source of truth.
+    id: z.string().refine((v) => slug.safeParse(v).success, 'ids must be lowercase kebab-case'),
+    /** Who owns the work of removing the exception. */
+    owner: z
+      .string()
+      .refine((v) => nonBlank(v, 2), 'owner must be at least 2 non-blank characters'),
+    /** ISO date after which the exception stops working and the build fails. */
+    deadline: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'deadline must be an ISO date (YYYY-MM-DD)')
+      .refine((d) => {
+        const [y, mo, da] = d.split('-').map(Number);
+        const t = new Date(Date.UTC(y, mo - 1, da));
+        return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da;
+      }, 'deadline must be a calendar-valid date'),
+    reason: z
+      .string()
+      .refine(
+        (v) => nonBlank(v, 10),
+        'reason must state, in at least 10 non-blank characters, why the exception exists'
+      ),
+    /** basis-override entries only: the grade-implied baseline. */
+    implied: Basis.optional(),
+    /** basis-override entries only: the authored basis. */
+    authored: Basis.optional()
+  })
+  .superRefine((e, ctx) => {
+    if (e.rule === 'basis-override') {
+      if (!e.implied || !e.authored) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a basis-override exception must name implied and authored bases'
+        });
+      } else if (!isBasisUpgrade(e.authored, e.implied)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `basis-override exception is not an upgrade: "${e.implied}" → "${e.authored}"`
+        });
+      }
+    } else if (e.implied || e.authored) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `implied/authored are only valid on basis-override entries (rule "${e.rule}")`
+      });
+    }
+  });
+
+export type SourceException = z.infer<typeof SourceExceptionSchema>;

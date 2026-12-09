@@ -1,0 +1,46 @@
+# DeepFinance: custom `filing` records (extraKinds) for EDGAR regulatory filings.
+
+- id: filing-alder-10k-2025
+  filer: alder-bank
+  form: "10-K"
+  accession: "0001048291-26-000014"
+  filed: "2026-04-15"
+  period: "2025-FY"
+  confidence: A
+  verification: verified
+  source_relation: direct-record
+  independence: 1
+  review:
+    by: "Filing verification pass"
+    date: "2026-04-18"
+    method: "source-check"
+    actor: "human"
+    note: "Verified accession number and balance-sheet capital figure in EDGAR 10-K."
+  sources: [sec-alder-10k-2025]
+
+- id: filing-meridian-13f-2025q4
+  filer: meridian-capital
+  form: "13F"
+  accession: "0001583902-26-000008"
+  filed: "2026-04-10"
+  period: "2025-Q4"
+  confidence: A
+  verification: verified
+  source_relation: direct-record
+  independence: 1
+  review:
+    by: "Filing verification pass"
+    date: "2026-04-12"
+    method: "source-check"
+    actor: "human"
+    note: "Verified institutional equity holdings schedule in Form 13F-HR."
+  sources: [sec-meridian-13f-2025q4]
+
+- id: filing-northstar-s1-2019
+  filer: northstar-clearing
+  form: "S-1"
+  accession: "0001764410-19-000003"
+  filed: "2019-05-14"
+  period: "2019-Q1"
+  confidence: A
+  sources: [sec-northstar-s1-2019]

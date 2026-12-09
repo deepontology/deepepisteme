@@ -10,7 +10,7 @@
  * basis. The engine's validate() walks the register in order over the
  * resolved dataset; the atlas rules live in atlas/rules.
  *
- * The three rules here read the same predicates the schema-level checks read,
+ * The rules here read the same predicates the schema-level checks read,
  * so a record can never be reported by one and accepted by the other for the
  * same reason.
  */
@@ -73,6 +73,17 @@ export interface RuleContext {
    * by the caller it is checking.
    */
   readonly registries: ReadonlySet<string>;
+  /**
+   * Kind names that must cite a source, when the deployment only requires a
+   * subset (or a different set) of kinds. Absent, V12 falls back to
+   * REQUIRED_SOURCE_KINDS.
+   */
+  readonly sourceRequiredKinds?: ReadonlySet<string>;
+  /**
+   * Record ids (or `kind:id` keys) excepted from V33: a record marked
+   * verified without a human source-check review, by name.
+   */
+  readonly verifiedExceptions?: ReadonlySet<string>;
   /** Present when the runner built the context; resolved-stage rules read it. */
   readonly resolved?: ResolvedView;
 }
@@ -133,10 +144,19 @@ export const V12: Rule = Object.freeze({
   needs: 'parsed',
   run(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
+    const required = ctx.sourceRequiredKinds ?? REQUIRED_SOURCE_KINDS;
     for (const kind of kinds(ctx)) {
-      if (!REQUIRED_SOURCE_KINDS.has(kind)) continue;
+      if (!required.has(kind)) continue;
       for (const record of rows(ctx, kind)) {
-        if (!missingSourceCitation(kind, { id: idOf(record), sources: record.sources }, ctx.exceptions)) {
+        const id = idOf(record);
+        // missingSourceCitation carries the default required set inside it, so
+        // a deployment-supplied set is checked with the same predicate spelled
+        // out: no sources, and no live no-source exception for this record.
+        const missing =
+          required === REQUIRED_SOURCE_KINDS
+            ? missingSourceCitation(kind, { id, sources: record.sources }, ctx.exceptions)
+            : (record.sources?.length ?? 0) === 0 && !ctx.exceptions.emptySources.has(`${kind}:${id}`);
+        if (!missing) {
           continue;
         }
         findings.push({
@@ -255,5 +275,49 @@ export const V27: Rule = Object.freeze({
   }
 });
 
+// ---------------------------------------------------------------------------------------------
+// V33: a verified record carries a human source-check review
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * True when a record does not claim to be verified, or when its verification
+ * is grounded in a review made by a human as a source check. An agent pass
+ * and an unrecorded check both leave a verified record ungrounded.
+ */
+export function verifiedGrounded(record: { verification?: unknown; review?: unknown }): boolean {
+  if (record.verification !== 'verified') return true;
+  const review = record.review;
+  if (typeof review !== 'object' || review === null) return false;
+  const { actor, method } = review as { actor?: unknown; method?: unknown };
+  return actor === 'human' && method === 'source-check';
+}
+
+export const V33: Rule = Object.freeze({
+  id: 'V33',
+  title: 'A record marked verified carries a review made by a human as a source check',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    const findings: Finding[] = [];
+    for (const kind of kinds(ctx)) {
+      if (kind === 'source' || kind === 'verification' || kind === 'group-layer') continue;
+      for (const record of rows(ctx, kind)) {
+        const id = idOf(record);
+        if (ctx.verifiedExceptions?.has(id) || ctx.verifiedExceptions?.has(`${kind}:${id}`)) continue;
+        if (verifiedGrounded(record)) continue;
+        findings.push({
+          rule: 'V33',
+          severity: 'error',
+          record: { kind, id },
+          message:
+            'verification "verified" needs a review with actor human and method source-check (V33); an agent pass or an unrecorded check cannot make a record verified'
+        });
+      }
+    }
+    return findings;
+  }
+});
+
 /** The kernel rules, in register order. */
-export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27]);
+export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27, V33]);

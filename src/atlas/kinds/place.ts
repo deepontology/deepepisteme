@@ -2,9 +2,10 @@
  * atlas/kinds/place.ts: a point feature with coordinates.
  *
  * Coordinates are a claim like any other number: authored only from a cited
- * source, and inside the deployment's bounding box. The box and the
- * jurisdiction's name come from the literals, so the refusal message carries
- * the deployment's own words.
+ * source, and WGS84. A deployment that states a bounding box has them held
+ * inside it, and the refusal message carries that jurisdiction's own name; a
+ * deployment with no bounded geography (a company, a group of people) checks
+ * only that the pair is a real lon/lat.
  *
  * Ported from the consumer's schema.
  */
@@ -13,34 +14,42 @@ import { z } from 'zod';
 import { slug } from '../../kernel/envelope.ts';
 import { EvidenceSchema } from '../../kernel/evidence.ts';
 import { claimFields, translatable } from '../../kernel/kinds.ts';
+import { atlasDefaults } from '../vocabulary.ts';
 import type { AtlasLiterals } from './index.ts';
 
-/** WGS84 [lon, lat], within the deployment's bounding box. */
+/** An enum over the deployment's list; an empty list matches nothing. */
+function enumOf(values: readonly string[]) {
+  return values.length > 0 ? z.enum(values as unknown as [string, ...string[]]) : z.never();
+}
+
+/** WGS84 [lon, lat], within the deployment's bounding box when it states one. */
 function coordinates(l: AtlasLiterals) {
-  return z
-    .array(z.number())
-    .length(2)
-    .refine(
-      ([lon, lat]) => {
-        const b = l.bbox;
-        return lon >= b.lonMin && lon <= b.lonMax && lat >= b.latMin && lat <= b.latMax;
-      },
-      {
-        // zod 4 runs a function message but types the field as a string; the
-        // consumer's own coordinates check passes the same function.
-        message: (() => {
-          const b = l.bbox;
-          return `coordinates must fall inside ${l.name} (lon ${b.lonMin}..${b.lonMax}, lat ${b.latMin}..${b.latMax})`;
-        }) as unknown as string
-      }
-    );
+  const base = z.array(z.number()).length(2);
+  const bbox = l.bbox;
+  if (!bbox) {
+    return base.refine(([lon, lat]) => lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90, {
+      message: 'coordinates must be a WGS84 [lon, lat] pair (lon -180..180, lat -90..90)'
+    });
+  }
+  return base.refine(
+    ([lon, lat]) =>
+      lon >= bbox.lonMin && lon <= bbox.lonMax && lat >= bbox.latMin && lat <= bbox.latMax,
+    {
+      // zod 4 runs a function message but types the field as a string; the
+      // consumer's own coordinates check passes the same function.
+      message: (() => {
+        return `coordinates must fall inside ${l.name} (lon ${bbox.lonMin}..${bbox.lonMax}, lat ${bbox.latMin}..${bbox.latMax})`;
+      }) as unknown as string
+    }
+  );
 }
 
 /** The place kind's object schema, before the envelope is applied. */
 export function placeSchema(l: AtlasLiterals) {
+  const placeKinds = l.placeKinds ?? atlasDefaults.vocabulary.placeKinds;
   return z.strictObject({
     id: slug,
-    kind: z.enum(l.placeKinds as unknown as [string, ...string[]]),
+    kind: enumOf(placeKinds),
     name_en: z.string().min(2),
     name_fr: z.string().optional(),
     name_ar: z.string().optional(),

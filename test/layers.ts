@@ -2,7 +2,7 @@
  * test/layers.ts: the layer and state rules, as a gate.
  *
  * Three rules, each checked on the files themselves:
- *   1. No module-level `let` or `var` under src/kernel or in src/engine.ts.
+ *   1. No module-level `let` or `var` anywhere under src/.
  *      Configuration lives in a closure, never in module state.
  *   2. Nothing under src/kernel imports outside the kernel. The packages a
  *      kernel file may name are listed per file: zod anywhere, node:crypto for
@@ -72,9 +72,9 @@ function inside(path: string, dir: string): boolean {
   return path === dir || path.startsWith(dir + sep);
 }
 
-// 1. No module-level let or var under src/kernel, nor in src/engine.ts.
+// 1. No module-level let or var anywhere under src/.
 {
-  const scoped = [...walk(KERNEL), join(SRC, 'engine.ts')];
+  const scoped = walk(SRC);
   for (const file of scoped) {
     readFileSync(file, 'utf8')
       .split('\n')

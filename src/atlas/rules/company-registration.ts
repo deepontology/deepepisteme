@@ -2,12 +2,14 @@
  * atlas/rules/company-registration.ts: V3, a corporate registration is valid
  * and unique.
  *
- * Valid: the registration names one of the deployment's registries, and its
- * number is a non-blank string. The company kind's schema checks the registry
- * at parse, so within engine.check a bad registry is caught before this rule
- * runs; the rule reads the same predicate anyway, because a caller may hand
- * validate() records parsed by its own schemas, and there the finding must
- * still carry the id V3 (V12 does the same for the envelope's source check).
+ * Valid: the registration names one of the deployment's registries, when the
+ * deployment lists any, and its number is a non-blank string. A deployment
+ * with no registry list keeps the non-blank check and drops only the
+ * membership check. The company kind's schema checks the registry at parse, so
+ * within engine.check a bad registry is caught before this rule runs; the rule
+ * reads the same predicate anyway, because a caller may hand validate()
+ * records parsed by its own schemas, and there the finding must still carry
+ * the id V3 (V12 does the same for the envelope's source check).
  *
  * Unique: no two companies carry the same registry and number. The finding
  * lands on the later record and names the earlier one, so the pair can be
@@ -48,8 +50,10 @@ export const V3: Rule = Object.freeze({
       const registration = company.registration as { registry?: unknown; number?: unknown };
       const registry = typeof registration.registry === 'string' ? registration.registry : '';
       const number = typeof registration.number === 'string' ? registration.number : '';
+      /** A deployment with no registry list accepts any registry name. */
+      const registryKnown = ctx.registries.size === 0 || ctx.registries.has(registry);
 
-      if (!ctx.registries.has(registry)) {
+      if (!registryKnown) {
         findings.push({
           rule: 'V3',
           severity: 'error',
@@ -66,7 +70,7 @@ export const V3: Rule = Object.freeze({
         });
       }
 
-      if (ctx.registries.has(registry) && nonBlank(number)) {
+      if (registryKnown && nonBlank(number)) {
         const first = seen.get(`${registry}/${number}`);
         if (first !== undefined) {
           findings.push({

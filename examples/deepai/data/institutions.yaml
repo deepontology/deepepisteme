@@ -1,0 +1,63 @@
+# DeepAI institutions: invented labs, a cloud provider, a fund and a
+# standards body. Institution types and layers come from the deployment
+# vocabulary in deployment.ts.
+
+- id: helios-research
+  name_en: Helios Research
+  abbr: HR
+  type: lab
+  layer: labs
+  parent: null
+  active: { start: "2018-01-15" }
+  order: 10
+  summary: "Invented frontier lab that releases the Astra model family."
+  confidence: A
+  sources: [card-helios-astra-system-card]
+
+- id: veridian-ai
+  name_en: Veridian AI
+  abbr: VAI
+  type: lab
+  layer: labs
+  parent: null
+  active: { start: "2020-06-01" }
+  order: 20
+  summary: "Invented lab that releases the Janus model family."
+  confidence: A
+  sources: [paper-veridian-janus-report]
+
+- id: apex-compute
+  name_en: Apex Compute
+  abbr: AC
+  type: cloud
+  layer: compute
+  parent: null
+  active: { start: "2016-03-01" }
+  order: 30
+  summary: "Invented cloud provider selling reserved accelerator capacity."
+  confidence: A
+  sources: [paper-veridian-janus-report]
+
+- id: meridian-capital
+  name_en: Meridian Capital
+  abbr: MC
+  type: fund
+  layer: capital
+  parent: null
+  active: { start: "2019-09-01" }
+  order: 40
+  summary: "Invented investment fund holding a minority stake in Veridian AI."
+  confidence: B
+  sources: [paper-veridian-janus-report]
+
+- id: frontier-safety-forum
+  name_en: Frontier Safety Forum
+  abbr: FSF
+  type: standards-body
+  layer: safety
+  parent: null
+  active: { start: "2021-02-01" }
+  order: 50
+  summary: "Invented standards body that publishes joint safety pledges and audits."
+  confidence: A
+  sources: [paper-helios-safety-audit]

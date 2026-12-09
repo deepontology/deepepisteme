@@ -79,6 +79,18 @@ export interface EnvelopeTexts {
   readonly exceptionFile?: string;
   /** Rule id a basis-override issue names after the pair, e.g. 'V27'. */
   readonly basisOverrideRule?: string;
+  /**
+   * Whether this kind must cite at least one source (V12). When set, it wins
+   * over the default REQUIRED_SOURCE_KINDS membership for this kind: true
+   * requires a source even for a custom kind, false skips the check even for
+   * a kind named in the default set. When omitted, the default set decides.
+   */
+  readonly requiresSources?: boolean;
+}
+
+/** Options for withClaimEnvelope, beside the deployment texts. */
+export interface EnvelopeOptions {
+  readonly requiresSources?: boolean;
 }
 
 /** The neutral default: a register, never one deployment's file. */
@@ -123,9 +135,12 @@ function live(source: ExceptionSource): EnvelopeExceptions {
 export function missingSourceCitation(
   kind: string,
   record: { id?: string; sources?: unknown[] },
-  exceptions?: EnvelopeExceptions
+  exceptions?: EnvelopeExceptions,
+  requiresSources?: boolean | EnvelopeOptions
 ): boolean {
-  if (!REQUIRED_SOURCE_KINDS.has(kind)) return false;
+  const wanted = typeof requiresSources === 'boolean' ? requiresSources : requiresSources?.requiresSources;
+  const required = wanted ?? REQUIRED_SOURCE_KINDS.has(kind);
+  if (!required) return false;
   if ((record.sources?.length ?? 0) > 0) return false;
   return !(exceptions?.emptySources?.has(`${kind}:${record.id}`) ?? false);
 }
@@ -180,8 +195,10 @@ export function withClaimEnvelope<S extends z.ZodObject<z.ZodRawShape>>(
   kind: string,
   schema: S,
   exceptions?: ExceptionSource,
-  texts?: EnvelopeTexts
+  texts?: EnvelopeTexts,
+  options?: EnvelopeOptions
 ) {
+  const requiresSources = options?.requiresSources ?? texts?.requiresSources;
   const exceptionFile = texts?.exceptionFile ?? DEFAULT_EXCEPTION_FILE;
   const overrideTag = texts?.basisOverrideRule ? ` (${texts.basisOverrideRule})` : '';
   return schema
@@ -213,7 +230,7 @@ export function withClaimEnvelope<S extends z.ZodObject<z.ZodRawShape>>(
         params: { rule: ENVELOPE_RULES.attribution }
       }
     )
-    .refine((r: any) => !missingSourceCitation(kind, r, live(exceptions)), {
+    .refine((r: any) => !missingSourceCitation(kind, r, live(exceptions), requiresSources), {
       message: `rule 2: every claim record must cite at least one source, or be listed in ${exceptionFile} with an owner and a deadline`,
       params: { rule: ENVELOPE_RULES.sources }
     })

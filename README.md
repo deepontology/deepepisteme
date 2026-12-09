@@ -5,8 +5,9 @@
 DeepEpisteme is the engine of an evidence-graded map of power: the machinery
 that tells a documented fact from a circulating claim at build time, not at
 reading time. Everything about one subject is a deployment, data and not code.
-The engine ships one example deployment, the invented country Ruritania under
-`examples/ruritania/`, and a fork starts by copying it.
+The engine ships three example deployments: a country power map (`examples/ruritania/`),
+an AI industry ledger (`examples/deepai/`), and a historical and modern finance ledger
+(`examples/deepfinance/`). A fork starts by copying the closest example.
 
 ## The three stages
 
@@ -44,13 +45,19 @@ A deployment is one object, validated by `createEngine` before anything runs
 to copy is `examples/ruritania/deployment.ts`.
 
 - `name`, `time` (`floor`, `cutoff`, `beforeWindowYears`, `approxSlackDays`)
-- `translatedLocales`, `sourceLanguages` (must include `en`)
-- `gazette`: `vocabulary` and `sourcePrefixes`, what counts as a primary source
-- `registry`: `label`, `idLabel` and the `registries` a company registration may name
-- `bbox`, `reviewerLabels`, `index` (the basis discount weights)
-- `vocabulary`: starts from `atlasDefaults.vocabulary`, extended or trimmed
-- `matcher`: `particles`, `functionWords`, `splittablePrefixes`, `surnameHeads`
-- `extraKinds`, `extraRules`: kinds and rules only this deployment has
+- `translatedLocales` (optional, defaults to empty), `sourceLanguages` (non-empty, no duplicates)
+- `defaultSourceLanguage` (optional, defaults to `en`; must be one of `sourceLanguages`)
+- `gazette` (optional): `vocabulary` and `sourcePrefixes`, what counts as a primary source. `primarySource` is an alias with the same shape. When both are omitted, the primary-source check is disabled
+- `registry` (optional): `label`, `idLabel` and the `registries` a company registration may name; when omitted, no registries are named
+- `bbox` (optional, validated when present: finite numbers, `-180 <= lonMin <= lonMax <= 180`, `-90 <= latMin <= latMax <= 90`)
+- `reviewerLabels` (optional, defaults to empty), `index` (optional, defaults to `atlasDefaults.index`: the basis discount weights)
+- `atlas` (optional, defaults to `{ include: true }`): set `atlas: { include: false }` to build an engine with only the kernel kinds and rules
+- `vocabulary`: required when the atlas is included, optional when it is not. Starts from `atlasDefaults.vocabulary`, extended or trimmed. `layers`, `institutionTypes` and `relationshipTypes` must be non-empty and `edgeDirection` must match `relationshipTypes`; `influenceChannels`, `agreementKinds`, `placeKinds` and `regionKinds` may be empty or omitted
+- `taxonomies` (optional): override lists such as `eventCategories`, `contractKinds` or `companyStatuses`; each provided list must be non-empty with no duplicates
+- `moneyYearRange` (optional): `{ min, max }` finite integers with `min <= max`; defaults to `DEFAULT_MONEY_YEAR_RANGE`
+- `matcher` (optional, each list defaults to empty): `particles`, `functionWords`, `splittablePrefixes`, `surnameHeads`
+- `matcherOptions` (optional): default matcher options, merged under the options of each `engine.match` call
+- `extraKinds`, `extraRules`: kinds and rules only this deployment has. An extra kind may not reuse a kernel kind name, or an atlas kind name when the atlas is included. A claim-bearing extra kind may set `requiresSources: true` to require a cited source (V12), and may set `dated` to receive full interval resolution
 
 A deployment directory carries `deployment.ts` (default-exporting the
 object) and `data/`, one YAML list per registered kind named by the kind's
@@ -60,16 +67,22 @@ break a named rule on purpose until a date: list them in
 engine reports the entry when its deadline passes instead of silently
 dropping it.
 
-## Running check
+## Running check and build
 
 ```bash
 npx deepepisteme check examples/ruritania
+npx deepepisteme check examples/deepai
+npx deepepisteme check examples/deepfinance
+npx deepepisteme build examples/ruritania --out dist
 ```
 
-`<dir>` is a deployment directory as above. The command loads the
-deployment, parses every record, resolves and validates them, and exits 0
-when no finding is an error, printing warnings as it goes. It exits 1 naming
-every finding otherwise, and 2 when the directory is not a deployment.
+`<dir>` is a deployment directory as above. `check` loads the deployment,
+parses every record, resolves and validates them, and exits 0 when no finding
+is an error, printing warnings as it goes. It exits 1 naming every finding
+otherwise, and 2 when the directory is not a deployment. `build` runs the same
+gate, fails closed without writing on any error, and emits `dataset.json`
+(with its canonical `datasetHash`), `sources.csv`, `interval-trims.json`, and
+`llms.txt` into `--out` (default `<dir>/dist`).
 
 ## Adding a rule
 
@@ -93,6 +106,7 @@ this table does not run in the engine.
 | V12 | Every claim record cites at least one source, or is a live exception |
 | V25 | A grade-A claim record cites a tier-1 or tier-2 source, or is a live exception |
 | V27 | A basis override carries a review, reasoning, a falsifier where owed, a source and a reason |
+| V33 | A record marked verified carries a review made by a human as a source check |
 | V4 / V5 | A contract award value is attributed or backed by a tier-1 or tier-2 source |
 | V10 | A place has a parent region, a real owner if it names one, and coordinates for the map |
 | V16 | Duplicate relationships on the same key with overlapping intervals fail |
@@ -106,6 +120,7 @@ this table does not run in the engine.
 | V32 | A vacancy names a known, non-seated office and overlaps no titular holder or other vacancy |
 | V22 | A clamped interval is published with its record |
 | V9 | An influence edge is attached to a position or a documented edge |
+| V14 | Directed edge endpoints have the kinds fixed by the ontology |
 
 ## The claim envelope
 
@@ -118,18 +133,19 @@ field reading, with the rules that read each one and a worked example, is
 
 The package ships TypeScript source, as its consumers run it. The entry
 points are the exports in `package.json`: `.` (createEngine, createTime,
-atlasDefaults, the types), `./kernel` and `./kernel/time`, the interval
+atlasDefaults, atlasTaxonomies, DEFAULT_MONEY_YEAR_RANGE, createMatcher,
+normalise and the types), `./kernel` and `./kernel/time`, the interval
 resolver alone, so a browser bundle that needs only dates pulls in no schema
-library, and `./atlas`, the seventeen record-kind schema factories
-(`personSchema(literals)` and the rest): `z.infer` of a factory's result is the
-record type, which `engine.kinds` does not carry. A consumer that parses one
-record at a time reads the schema `engine.parse` uses from
-`engine.schemaOf(kind, register?)`, closed over the claim envelope and that
-call's exception register (or a function returning it, read at every parse, for
-a schema built once); an unknown kind throws.
-
-The v0.1 import paths `deepepisteme/time`, `/claim`, `/validate`, `/emit`,
-`/match`, `/parameters` are replaced by the exports in `package.json`.
+library, `./atlas`, the seventeen record-kind schema factories
+(`personSchema(literals)` and the rest) together with the narrative
+consistency helpers: `z.infer` of a factory's result is the record type,
+which `engine.kinds` does not carry, `./atlas/vocabulary` (`atlasDefaults`,
+`atlasTaxonomies`, `DEFAULT_MONEY_YEAR_RANGE` on their own), and `./match`
+(`createMatcher`, `normalise`). A consumer that parses one record at a time
+reads the schema `engine.parse` uses from `engine.schemaOf(kind, register?)`,
+closed over the claim envelope and that call's exception register (or a
+function returning it, read at every parse, for a schema built once); an
+unknown kind throws.
 
 ## Quick start
 

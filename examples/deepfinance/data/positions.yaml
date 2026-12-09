@@ -1,0 +1,50 @@
+# DeepFinance: executive and chair positions, including role succession.
+
+- id: pos-pendleton-alder-ceo-2012
+  role: role-alder-ceo
+  holder: arthur-pendleton
+  start: "2012-01-15"
+  end: "2020-03-31"
+  confidence: A
+  sources: [sec-alder-10k-2025]
+
+- id: pos-vance-alder-ceo-2020
+  role: role-alder-ceo
+  holder: elena-vance
+  start: "2020-04-01"
+  end: ongoing
+  predecessor: pos-pendleton-alder-ceo-2012
+  confidence: A
+  sources: [sec-alder-10k-2025]
+
+- id: pos-halvorsen-meridian-mp-2011
+  role: role-meridian-mp
+  holder: marcus-halvorsen
+  start: "2011-02-01"
+  end: ongoing
+  confidence: A
+  sources: [sec-meridian-13f-2025q4]
+
+- id: pos-okafor-northstar-chair-2021
+  role: role-northstar-chair
+  holder: nadia-okafor
+  start: "2021-06-01"
+  end: ongoing
+  confidence: A
+  sources: [sec-northstar-10k-2025, bis-clearing-review-2024]
+
+- id: pos-kerr-kestrel-cfo-2018
+  role: role-kestrel-cfo
+  holder: julian-kerr
+  start: "2018-09-01"
+  end: "2024-07-15"
+  confidence: A
+  sources: [court-kestrel-examiner-2024]
+
+- id: pos-sorensen-fmb-chair-2022
+  role: role-fmb-chair
+  holder: claire-sorensen
+  start: "2022-05-01"
+  end: ongoing
+  confidence: A
+  sources: [fomc-minutes-2023-07, fomc-minutes-2026-04]

@@ -6,6 +6,10 @@
  * source. `status` is required: a contract whose state is unknown says
  * `unknown` rather than nothing.
  *
+ * The kind and status taxonomies and the year window a money amount may name
+ * are literals the deployment may override; each falls back to the atlas
+ * default.
+ *
  * Ported from the consumer's schema.
  */
 
@@ -13,10 +17,19 @@ import { z } from 'zod';
 import { slug } from '../../kernel/envelope.ts';
 import { EvidenceSchema } from '../../kernel/evidence.ts';
 import { claimFields, dateToken, translatable } from '../../kernel/kinds.ts';
+import { DEFAULT_MONEY_YEAR_RANGE, atlasTaxonomies } from '../vocabulary.ts';
 import type { AtlasLiterals } from './index.ts';
+
+/** An enum over the deployment's list; an empty list matches nothing. */
+function enumOf(values: readonly string[]) {
+  return values.length > 0 ? z.enum(values as unknown as [string, ...string[]]) : z.never();
+}
 
 /** The contract kind's object schema, before the envelope is applied. */
 export function contractSchema(l: AtlasLiterals) {
+  const contractKinds = l.contractKinds ?? atlasTaxonomies.contractKinds;
+  const contractStatuses = l.contractStatuses ?? atlasTaxonomies.contractStatuses;
+  const yearRange = l.moneyYearRange ?? DEFAULT_MONEY_YEAR_RANGE;
   return z.strictObject({
     id: slug,
     title_en: z.string().min(2),
@@ -24,31 +37,22 @@ export function contractSchema(l: AtlasLiterals) {
     title_ar: z.string().optional(),
     /** The buying institution in the graph. */
     institution: slug,
-    kind: z.enum(['procurement', 'ppp', 'concession', 'privatisation', 'service', 'construction']),
+    kind: enumOf(contractKinds),
     procurement: z
       .strictObject({ mechanism: z.string().min(1), advertised: dateToken })
       .optional(),
-    /** Attributed value — a fuzzy token, never a number filled from memory. */
+    /** Attributed value, a fuzzy token, never a number filled from memory. */
     award: z
       .strictObject({
         value: z.string().min(1),
         currency: z.string().regex(/^[A-Z]{3}$/, 'ISO 4217 code'),
-        year: z.number().int().min(1956).max(2030)
+        year: z.number().int().min(yearRange.min).max(yearRange.max)
       })
       .optional(),
     winner: slug.optional(),
     losers: z.array(slug).default([]),
     financing: z.strictObject({ type: z.string().min(1), lender: slug.nullable() }).optional(),
-    status: z.enum([
-      'advertised',
-      'awarded',
-      'signed',
-      'annulled',
-      'finished',
-      'cancelled',
-      'sued',
-      'unknown'
-    ]),
+    status: enumOf(contractStatuses),
     start: dateToken.optional(),
     end: dateToken.optional(),
     location: z.array(slug).default([]),

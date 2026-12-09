@@ -68,6 +68,5 @@ and a reason.
 
 The rules reading the envelope, as this engine's code has them: V12, V18,
 V19 (a strict schema rejects an undeclared key), V20, V23, V25, V26, V27,
-V29. V33 is not in the engine's code: the review's `actor` field exists for
-it, and the consumer's build enforces it, so a deployment that wants the
-check before the pin reaches it declares it as an extra rule.
+V29, and V33 (a record marked `verified` carries a review made by a human as
+a `source-check`, enforced in `src/kernel/rules.ts`).

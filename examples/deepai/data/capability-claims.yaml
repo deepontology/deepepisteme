@@ -1,0 +1,31 @@
+# DeepAI capability claims: the deployment extra kind. One claim is a
+# grade C blog report and stays attributed to the blog that made it.
+
+- id: cap-janus-1-safety-eval
+  model: veridian-janus-1
+  benchmark: "Helios safety suite version 2"
+  score: "0.91 refusal accuracy on the published suite"
+  eval_method: system-card
+  confidence: B
+  source_relation: direct-report
+  independence: 1
+  sources: [paper-veridian-janus-report]
+
+- id: cap-astra-2-open-eval
+  model: helios-astra-2
+  benchmark: "Independent safety audit evaluation set"
+  score: "No refusal failures in the audited sample"
+  eval_method: reproducible-open
+  confidence: B
+  sources: [paper-helios-safety-audit]
+
+- id: cap-janus-2-blog-benchmark
+  model: veridian-janus-2
+  benchmark: "Private reasoning demo set"
+  score: "38 of 40 demo tasks claimed solved"
+  eval_method: blog-demo
+  confidence: C
+  attributed_to: "Signal Ledger blog (single author demo report)"
+  reasoning: "The blog post reports a private demo but publishes no prompts or scoring script, so the score rests on one unattributed demo account."
+  falsifiable_by: "Publication of the demo prompts and scoring script by Veridian AI would let the claim be checked or refuted."
+  sources: [blog-signal-ledger-2026-benchmark]

@@ -1,5 +1,5 @@
 /**
- * test/rules.ts: the three kernel rules, each with the fixture that breaks it.
+ * test/rules.ts: the kernel rules, each with the fixture that breaks it.
  *
  * A rule is a value: an id, a layer, a stage, and a function from the parsed
  * records to findings. Nothing here runs through validate(); slice 4 builds the
@@ -51,17 +51,17 @@ const sources = [
 // The register
 // ---------------------------------------------------------------------------------------------
 
-assert('engine.rules carries the three kernel rules', engine.rules.slice(0, 3).map((r) => r.id).join(',') === 'V12,V25,V27');
+assert('engine.rules carries the four kernel rules', engine.rules.slice(0, 4).map((r) => r.id).join(',') === 'V12,V25,V27,V33');
 assert(
   'every kernel rule declares its layer, severity and stage',
-  engine.rules.slice(0, 3).every((r) => r.layer === 'kernel' && r.severity === 'error' && r.needs === 'parsed')
+  engine.rules.slice(0, 4).every((r) => r.layer === 'kernel' && r.severity === 'error' && r.needs === 'parsed')
 );
 assert(
   'a deployment rule joins the register after the atlas rules',
   (() => {
     const extra = { ...engine.rules[0], id: 'V90' };
     const withExtra: Deployment = { ...ruritania, extraRules: [extra] };
-    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V90';
+    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14,V90';
   })()
 );
 
@@ -288,6 +288,7 @@ assert(
 {
   const engineWithPosition = createEngine({
     ...ruritania,
+    atlas: { include: false },
     extraKinds: [
       {
         kind: 'position',

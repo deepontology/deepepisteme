@@ -19,7 +19,29 @@ import { V16 } from './relationship-duplicates.ts';
 import { V17 } from './event-rupture.ts';
 import { V8 } from './event-causal.ts';
 import { V11 } from './event-orphan.ts';
+import {
+  DEFAULT_DIRECTION_ENDPOINTS,
+  V14,
+  type DirectionEndpointRule,
+  type EndpointKind
+} from './edge-direction.ts';
 
-export const ATLAS_RULES: readonly Rule[] = Object.freeze([V4, V10, V16, V17, V8, V3, V11, V1, V7, V31, V32, V22, V9]);
+export const ATLAS_RULES: readonly Rule[] = Object.freeze([
+  V4,
+  V10,
+  V16,
+  V17,
+  V8,
+  V3,
+  V11,
+  V1,
+  V7,
+  V31,
+  V32,
+  V22,
+  V9,
+  V14
+]);
 
-export { V1, V3, V4, V7, V8, V9, V10, V11, V16, V17, V22, V31, V32 };
+export { V1, V3, V4, V7, V8, V9, V10, V11, V14, V16, V17, V22, V31, V32, DEFAULT_DIRECTION_ENDPOINTS };
+export type { DirectionEndpointRule, EndpointKind };

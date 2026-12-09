@@ -34,10 +34,19 @@ import { TranslatedBy } from './translation.ts';
 export interface KindLiterals {
   /** Languages a source may be written in. */
   readonly sourceLanguages: readonly string[];
+  /** Default source language when omitted (defaults to 'en'). */
+  readonly defaultSourceLanguage?: string;
   /** Languages prose is translated into. */
   readonly translatedLocales: readonly string[];
   /** The review schema, built from the deployment's reviewer labels. */
   readonly review: ReviewSchema;
+}
+
+/** How a dated record kind exposes its interval tokens to resolve(). */
+export interface DatedKindSpec {
+  spec(record: Record<string, unknown>): { start?: string | null; end?: string | null };
+  allowEnvelopeTrim?(record: Record<string, unknown>): boolean;
+  readonly settled: boolean;
 }
 
 /**
@@ -55,6 +64,17 @@ export interface KindDefinition {
   schema: z.ZodType;
   bearsClaims: boolean;
   layer: 'kernel' | 'atlas' | 'deployment';
+  /**
+   * Whether records of this kind must cite at least one source (V12) unless
+   * listed in the exception register. Defaults to false for non-claim kinds.
+   */
+  requiresSources?: boolean;
+  /**
+   * Interval specification for dated kinds, read by resolve(). Both atlas kinds
+   * and deployment extraKinds may declare this so custom dated kinds receive
+   * full interval resolution, V15, and V22 support.
+   */
+  dated?: DatedKindSpec;
   /**
    * Refinements a kind chains AFTER the claim envelope, in the order its
    * records have always published them. The envelope's own checks come first,
@@ -147,7 +167,7 @@ export function sourceSchema(literals: KindLiterals) {
       .optional(),
     /** 1 primary, 2 institutional research, 3 international journalism, 4 regional, 5 lead. */
     tier: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
-    lang: z.enum(literals.sourceLanguages as unknown as [string, ...string[]]).default('en'),
+    lang: z.enum(literals.sourceLanguages as unknown as [string, ...string[]]).default(literals.defaultSourceLanguage ?? 'en'),
     excerpt: z.string().optional(),
     note: z.string().optional(),
     notes: z.array(z.string()).optional(),
@@ -368,7 +388,9 @@ export function envelopedSchema(
   texts?: EnvelopeTexts
 ): z.ZodType {
   const wrapped = def.bearsClaims
-    ? withClaimEnvelope(def.kind, objectSchemaOf(def), exceptions, texts)
+    ? withClaimEnvelope(def.kind, objectSchemaOf(def), exceptions, texts, {
+        requiresSources: def.requiresSources
+      })
     : def.schema;
   return def.afterEnvelope ? def.afterEnvelope(wrapped) : wrapped;
 }
