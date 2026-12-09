@@ -54,18 +54,18 @@ Place an optional `site.json` beside `deployment.ts`. Every field is strictly va
 
 ```json
 {
-  "title": "DeepAI",
-  "subtitle": "An evidence-graded ledger of labs, researchers, compute deals, and model claims",
+  "title": "My Ledger",
+  "subtitle": "An evidence-graded ledger of institutions, people, deals, and claims",
   "tagline": "Every claim linked to its source tier, date bounds, and preserved disputes.",
-  "intro": "Built with DeepEpisteme. Filter by basis to separate system cards from press reports and leaks.",
-  "origin": "https://deepai.example.org",
-  "repoUrl": "https://github.com/your-org/deepai",
+  "intro": "Built with DeepEpisteme. Filter by basis to separate primary records from press reports and leads.",
+  "origin": "https://ledger.example.org",
+  "repoUrl": "https://github.com/your-org/my-ledger",
   "license": "CC-BY-4.0",
   "accent": "#1d4ed8",
   "accentDark": "#60a5fa",
   "defaultTheme": "system",
   "nav": [
-    { "label": "GitHub", "href": "https://github.com/your-org/deepai" }
+    { "label": "GitHub", "href": "https://github.com/your-org/my-ledger" }
   ],
   "footerNote": "Open data under CC-BY-4.0. Verify every figure against dataset.json."
 }

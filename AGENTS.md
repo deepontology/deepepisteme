@@ -45,4 +45,4 @@ npm run check
 npm run check:example
 ```
 
-All test suites (including `test/layers.ts` and `test/readme.ts`), TypeScript strict checking (`tsc --noEmit`), and all three example deployments (`examples/ruritania`, `examples/deepai`, `examples/deepfinance`) must pass cleanly.
+All test suites (including `test/layers.ts` and `test/readme.ts`), TypeScript strict checking (`tsc --noEmit`), and the reference example (`examples/ruritania`) must pass cleanly.

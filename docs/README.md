@@ -18,18 +18,17 @@ Everything about a specific subject (a country, an industry, a newsroom beat, or
 | [Agent-Ready Guide](agent-guide.md) | AI coding agents and automation | Exact schema contracts, epistemic invariants, and safe edit workflows for agents assisting with a deployment. |
 | [Subagent Blueprints](agents/README.md) | Teams using multi-agent harnesses | Ready-to-use `researcher`, `editor`, `auditor`, and `site-builder` role definitions plus the `data/contrib/` outbox pattern, automatically scaffolded by `deepepisteme init`. |
 
-## Three shipped examples
+## Reference example and templates
 
-Inspect or run any of the three example deployments shipped in this repository:
+Inspect or run the reference deployment shipped in this repository, or scaffold a domain-specific starter with `init`:
 
-- `examples/ruritania/`: A synthetic country power map using the full atlas layer (institutions, roles, people, positions, relationships, events, companies, contracts, places, and succession chains).
-- `examples/deepai/`: A synthetic AI industry ledger with zero country furniture (no bounding box, no gazette, no translations), custom `model-release` and `capability-claim` kinds, and a preserved board-change dispute.
-- `examples/deepfinance/`: A synthetic historical and modern finance ledger (floor `1850-01-01`, pre-1956 finance records, custom `filing` kind for SEC forms, ownership sum validation, and a macro hypothesis with falsifiers).
+- `examples/ruritania/`: A synthetic country power map exercising the full atlas layer (institutions, roles, people, positions, relationships, events, companies, contracts, places, and succession chains).
+- Templates via `npx deepepisteme init <dir> --template <minimal|country|ai|finance>`: scaffolds a clean runnable ledger for kernel-only, country, AI industry, or finance domains.
 
-Run them all from the repository root:
+Run the reference example from the repository root:
 
 ```bash
 npm run check:example
-npx tsx src/cli.ts site examples/deepai --out /tmp/deepai-site
-npx tsx src/cli.ts serve examples/deepai --desk
+npx tsx src/cli.ts site examples/ruritania --out /tmp/ruritania-site
+npx tsx src/cli.ts serve examples/ruritania --desk
 ```

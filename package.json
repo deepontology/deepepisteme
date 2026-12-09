@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsx src/cli.ts build examples/ruritania",
     "check": "tsc --noEmit",
-    "check:example": "tsx src/cli.ts check examples/ruritania && tsx src/cli.ts check examples/deepai && tsx src/cli.ts check examples/deepfinance",
+    "check:example": "tsx src/cli.ts check examples/ruritania",
     "test": "tsx test/layers.ts && tsx test/kinds.ts && tsx test/atlas-kinds.ts && tsx test/rules.ts && tsx test/atlas-rules.ts && tsx test/atlas-v14-consistency.ts && tsx test/kernel-utils.ts && tsx test/portability.ts && tsx test/succession.ts && tsx test/cli.ts && tsx test/canonical.ts && tsx test/splicer.ts && tsx test/two-engines.ts && tsx test/time.ts && tsx test/engine.ts && tsx test/match.ts && tsx test/readme.ts && tsx test/ops-diff-precheck.ts && tsx test/ops-desk-init.ts && tsx test/agora.ts && tsx test/studies.ts && tsx test/site-viz.ts && tsx test/site.ts"
   },
   "dependencies": {
