@@ -13,9 +13,17 @@ The Agora layer implements the core invariants of the Agora corrections specific
 
 1. **Only the compiler changes the graph.** Community proposals never write directly to `data/`. Accepted proposals flow through `applyProposalToYaml` (backed by `engine.splicer`) into a pull request checked by `deepepisteme check`.
 2. **A weaker source never overwrites a stronger one.** `classifySourceConflict(recordStrongestTier, newSourceTier)` enforces the tier rule: a stronger source (lower tier number) yields `supersede`, while a weaker or equal source yields `dispute` so both readings stay published.
-3. **Nothing decided is erased.** Every decision (applied, rejected, dispute recorded, dispute resolved, or removed) is appended to a hash-chained `ledger/corrections.jsonl` register outside `data/`. `verifyRegisterChain` proves sequence continuity and SHA-256 `prev_hash` / `hash` integrity.
-4. **Explicit state transitions and self-review blocks.** `canTransition` and `assertTransition` enforce legal status transitions (terminal states `rejected`, `withdrawn`, `lapsed`, `applied`, and `dispute-recorded` can never be silently flipped back to `accepted`). `assertReviewerNotAuthor` prevents any reviewer from deciding their own proposal.
-5. **Opt-in community gates.** `isModeAllowed` enforces `off`, `read-only`, `beta`, and `open` modes; `canPerformWithTrust` gates proposal intents by trust level (`0` to `3`, with level `3` manual-only); `createRateLimiter` provides closure-isolated sliding-window limits; `checkSubmissionAbuse` catches honeypot and duplicate spam.
+3. **Nothing decided is erased, and contributor identities stay out of git.** Every decision (applied, rejected, dispute recorded, dispute resolved, or removed) is appended to a hash-chained `ledger/corrections.jsonl` register outside `data/` using `origin_class` only (never personal emails or handles). `verifyRegisterChain` proves sequence continuity and SHA-256 `prev_hash` / `hash` integrity; `buildCorrectionsIndex` groups verified lines by `kind:id` for zero-JS `/e/` record pages.
+4. **Full 14-state workflow and self-review blocks.** `canTransition`, `assertTransition`, and `TERMINAL_PROPOSAL_STATES` enforce legal transitions across all 14 states (`submitted`, `screened`, `declined`, `open`, `needs-source`, `withdrawn`, `lapsed`, `accepted`, `disputed`, `rejected`, `applied`, `stale`, `superseded`, `closed`). `sweepLapsedProposals` expires stale reviews on the write path with no cron job. `assertReviewerNotAuthor` prevents any reviewer from deciding their own proposal.
+5. **Anonymous-first community gates.** `isModeAllowed` enforces `off`, `read-only`, `beta`, and `open` modes; `DEFAULT_TRUST_POLICY` allows screened anonymous keys (level `0`) to file `erratum`, `supersede`, `dispute`, and `add-source` while reserving `add-record`, `regrade`, and `resolve-dispute` for level `2` (level `3` is manual-only); `createRateLimiter` provides closure-isolated sliding-window limits; `checkSubmissionAbuse` catches honeypot and duplicate spam.
+
+### Wiring a deployment server onto `deepepisteme/agora`
+
+Keep databases, HTTP routing, and anonymous identity keys inside your deployment (for example Cloudflare Workers + D1, SQLite, or Postgres) and call `deepepisteme/agora` at three boundaries:
+
+1. **On submission**: check `isModeAllowed`, `canPerformWithTrust`, `rateLimiter.check`, and `checkSubmissionAbuse` before storing a proposal row in `submitted` or `open`.
+2. **On review**: check `assertReviewerNotAuthor` and `assertTransition(current, next)`, and use `classifySourceConflict` when comparing tiers so weaker sources become `disputed` instead of overwriting stronger records.
+3. **On apply & build**: apply accepted edits through `applyProposalToYaml`, append the hash-chained line to `ledger/corrections.jsonl` via `createRegisterLine`, verify the chain in CI with `verifyRegisterChain`, and render per-record correction history on `/e/<id>/` via `buildCorrectionsIndex`.
 
 ### Example: hash-chained corrections register (zero database)
 
