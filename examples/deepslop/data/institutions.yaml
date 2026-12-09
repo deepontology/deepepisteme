@@ -1,0 +1,362 @@
+# Candidate institutions for Deep Slop (researcher pass).
+# Types and layers come from deployment.ts vocabulary.
+# iso2 is the HQ country code. seat is the host country for bodies whose
+# own code is not a country (EU AI Office).
+
+- id: openai
+  name_en: OpenAI
+  abbr: OAI
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2015-12-11" }
+  order: 10
+  summary: "Frontier AI lab founded in San Francisco in December 2015. Released ChatGPT in November 2022 and GPT-4, o series and GPT-5 models."
+  confidence: A
+  sources: [card-openai-founding-2015, card-openai-about]
+
+- id: anthropic
+  name_en: Anthropic
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2021-01" }
+  order: 20
+  summary: "Frontier AI lab founded in 2021 by former OpenAI researchers led by Dario and Daniela Amodei. Builds the Claude model family."
+  confidence: A
+  sources: [card-anthropic-company, card-claude3-2024]
+
+- id: google-deepmind
+  name_en: Google DeepMind
+  abbr: GDM
+  type: lab
+  layer: labs
+  parent: google
+  iso2: GB
+  active: { start: "2010" }
+  order: 30
+  summary: "London founded AI lab acquired by Google in 2014, merged with Google Brain in 2023. Built AlphaGo, AlphaFold 2 and the Gemini model family."
+  confidence: A
+  sources: [card-deepmind-about, paper-alphafold2-2021, news-techcrunch-deepmind-2014]
+
+- id: google
+  name_en: Google (Alphabet)
+  type: company
+  layer: compute
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 110
+  summary: "Parent company of Google DeepMind and Google Cloud. Invested in Anthropic from 2023 alongside Amazon."
+  confidence: B
+  sources: [card-deepmind-about, news-reuters-google-anthropic-2023]
+
+- id: meta
+  name_en: Meta Platforms
+  type: company
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 40
+  summary: "Parent company of Meta AI, FAIR and from June 2025 Meta Superintelligence Labs. Released the open weights Llama model family."
+  confidence: A
+  sources: [card-meta-llama3-2024, news-cnbc-scale-meta-2025]
+
+- id: meta-fair
+  name_en: Meta FAIR (Fundamental AI Research)
+  abbr: FAIR
+  type: lab
+  layer: labs
+  parent: meta
+  iso2: US
+  active: { start: "2013" }
+  order: 50
+  summary: "Meta research lab founded in 2013, led for most of its history by Yann LeCun as chief AI scientist."
+  confidence: B
+  sources: [news-cnbc-lecun-leaves-2025, news-reuters-lecun-leaves-2025]
+
+- id: xai
+  name_en: xAI
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2023-03" }
+  order: 60
+  summary: "AI lab founded by Elon Musk in 2023. Builds the Grok model family and the Colossus training cluster in Memphis."
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: mistral-ai
+  name_en: Mistral AI
+  type: lab
+  layer: labs
+  parent: null
+  iso2: FR
+  active: { start: "2023-04" }
+  order: 70
+  summary: "Paris frontier lab founded in April 2023 by Arthur Mensch and colleagues from DeepMind and Meta. Known for efficient open weights models."
+  confidence: A
+  sources: [card-mistral-about, paper-mistral7b-2023]
+
+- id: deepseek
+  name_en: DeepSeek
+  type: lab
+  layer: labs
+  parent: null
+  iso2: CN
+  active: { start: "2023" }
+  order: 80
+  summary: "Hangzhou lab founded in 2023 out of the High-Flyer quant fund. Released DeepSeek-V3 in December 2024 and DeepSeek-R1 in January 2025."
+  confidence: A
+  sources: [paper-deepseek-r1-2025, paper-deepseek-v3-2024, card-deepseek-home]
+
+- id: safe-superintelligence
+  name_en: Safe Superintelligence Inc.
+  abbr: SSI
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2024-06" }
+  order: 90
+  summary: "Lab co-founded in June 2024 by Ilya Sutskever, Daniel Gross and Daniel Levy with an explicit focus on safe superintelligence."
+  confidence: A
+  sources: [card-ssi-2024, news-siliconangle-sutskever-2024]
+
+- id: thinking-machines-lab
+  name_en: Thinking Machines Lab
+  abbr: TML
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2025-02" }
+  order: 100
+  summary: "Lab launched in February 2025 by former OpenAI chief technology officer Mira Murati and colleagues, including John Schulman."
+  confidence: A
+  sources: [card-thinkingmachines-2025, news-techcrunch-tml-2025]
+
+- id: world-labs
+  name_en: World Labs
+  type: lab
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2024-09" }
+  order: 210
+  summary: "Company founded by Fei-Fei Li and colleagues to build models of the physical world and spatial intelligence systems, including its Atlas world model."
+  confidence: B
+  sources: [card-worldlabs-atlas, hai-home]
+
+- id: nvidia
+  name_en: NVIDIA
+  type: chip-company
+  layer: compute
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 120
+  summary: "Designer of the GPUs and networking systems that dominate frontier AI training. Announced a letter of intent with OpenAI in September 2025 to deploy at least 10 gigawatts of systems."
+  confidence: A
+  sources: [card-nvidia-openai-2025, card-openai-nvidia-2025]
+
+- id: microsoft
+  name_en: Microsoft
+  type: cloud
+  layer: compute
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 130
+  summary: "Cloud and software company and OpenAI's largest investor and primary cloud partner. Extended the OpenAI partnership in January 2023."
+  confidence: A
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: amazon
+  name_en: Amazon (AWS)
+  type: cloud
+  layer: compute
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 140
+  summary: "Cloud provider through AWS and Anthropic's primary training partner. Amazon committed up to $4 billion to Anthropic in 2023 and a further $4 billion in November 2024."
+  confidence: A
+  sources: [card-amazon-anthropic-2023, card-amazon-anthropic-2024]
+
+- id: oracle
+  name_en: Oracle
+  type: cloud
+  layer: compute
+  parent: null
+  iso2: US
+  active: { start: ">=2010" }
+  order: 150
+  summary: "Cloud company named as a Stargate founding partner in January 2025 alongside OpenAI, SoftBank and MGX."
+  confidence: B
+  sources: [card-stargate-2025]
+
+- id: hugging-face
+  name_en: Hugging Face
+  type: open-source-org
+  layer: open-source
+  parent: null
+  iso2: US
+  active: { start: "2016" }
+  order: 160
+  summary: "Open machine learning platform hosting model hubs, datasets and open weights releases including the Llama 2 community launch in 2023."
+  confidence: B
+  sources: [card-hf-llama2-2023]
+
+- id: scale-ai
+  name_en: Scale AI
+  type: company
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2016" }
+  order: 200
+  summary: "Training data company founded in 2016 by Alexandr Wang. In June 2025 Meta agreed to invest $14.3 billion for a 49 percent stake."
+  confidence: A
+  sources: [card-scale-about, news-cnbc-scale-meta-2025]
+
+- id: softbank-group
+  name_en: SoftBank Group
+  type: fund
+  layer: capital
+  parent: null
+  iso2: JP
+  active: { start: ">=2010" }
+  order: 300
+  summary: "Japanese investment group named as a Stargate founding partner and financial lead in January 2025."
+  confidence: B
+  sources: [card-stargate-2025]
+
+- id: uk-aisi
+  name_en: UK AI Security Institute
+  abbr: UK AISI
+  type: government-body
+  layer: governance
+  parent: null
+  iso2: GB
+  active: { start: "2023-11" }
+  order: 400
+  summary: "United Kingdom government body established at the November 2023 Bletchley AI Safety Summit to evaluate frontier AI models for safety and security risks."
+  confidence: A
+  sources: [uk-aisi-home, gov-bletchley-2023]
+
+- id: us-caisi
+  name_en: U.S. Center for AI Standards and Innovation (CAISI)
+  abbr: CAISI
+  type: government-body
+  layer: governance
+  parent: null
+  iso2: US
+  active: { start: "2023-11" }
+  order: 410
+  summary: "United States standards and innovation center at NIST, created as the U.S. AI Safety Institute in November 2023 and later renamed CAISI."
+  confidence: A
+  sources: [nist-caisi-home]
+
+- id: eu-ai-office
+  name_en: EU AI Office
+  type: government-body
+  layer: governance
+  parent: null
+  seat: BE
+  active: { start: "2024" }
+  order: 420
+  summary: "European Commission office responsible for implementing and enforcing the EU AI Act provisions on general purpose AI models, including the GPAI Code of Practice."
+  confidence: A
+  sources: [eurlex-ai-act-2024]
+
+- id: frontier-model-forum
+  name_en: Frontier Model Forum
+  abbr: FMF
+  type: standards-body
+  layer: governance
+  parent: null
+  iso2: US
+  active: { start: "2023-07" }
+  order: 430
+  summary: "Industry forum founded in July 2023 by Anthropic, Google, Microsoft and OpenAI to share safety practices for frontier models."
+  confidence: A
+  sources: [fmf-home, gov-seoul-commitments-2024]
+
+- id: epoch-ai
+  name_en: Epoch AI
+  type: research-institute
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2017" }
+  order: 220
+  summary: "Research institute that tracks AI training compute, investment and model releases. Its dataset is a key public measure of frontier training scale."
+  confidence: A
+  sources: [paper-epoch-models]
+
+- id: metr
+  name_en: METR
+  type: nonprofit
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2018" }
+  order: 230
+  summary: "Nonprofit research organisation that evaluates frontier AI systems, including autonomous capability evaluations for frontier labs."
+  confidence: A
+  sources: [metr-home]
+
+- id: stanford-hai
+  name_en: Stanford Institute for Human-Centered Artificial Intelligence
+  abbr: Stanford HAI
+  type: university
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2019" }
+  order: 240
+  summary: "Stanford University institute founded in 2019 and co-directed in its early years by Fei-Fei Li and John Etchemendy."
+  confidence: B
+  sources: [hai-home]
+
+- id: mila
+  name_en: Mila Quebec AI Institute
+  type: research-institute
+  layer: research
+  parent: null
+  iso2: CA
+  active: { start: "2017" }
+  order: 250
+  summary: "Montreal based AI research institute founded in 2017, led by scientific director Yoshua Bengio through most of its history."
+  confidence: B
+  sources: [mila-home, paper-intl-safety-report-2025]
+
+- id: eurekalabs
+  name_en: Eureka Labs
+  type: lab
+  layer: labs
+  parent: null
+  iso2: US
+  active: { start: "2024-07" }
+  order: 105
+  summary: "AI education company founded by Andrej Karpathy in July 2024 to build AI-native learning experiences."
+  confidence: B
+  sources: [card-eurekalabs-home]
+
+- id: alignment-research-center
+  name_en: Alignment Research Center
+  abbr: ARC
+  type: nonprofit
+  layer: research
+  parent: null
+  iso2: US
+  active: { start: "2021" }
+  order: 260
+  summary: "Nonprofit founded by Paul Christiano to work on AI alignment research and to run model evaluations."
+  confidence: B
+  sources: [card-arc-home]

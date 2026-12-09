@@ -1,0 +1,36 @@
+# Candidate world claims for Deep Slop (researcher pass).
+# Aggregates and contested circulating claims kept beside the measured
+# records they summarise.
+
+- id: wc-deepseek-cost-total
+  entity: deepseek
+  claim: "DeepSeek trained its frontier models for under $6 million in total."
+  assessment: "The $5.576 million figure in the DeepSeek-V3 paper covers the final training run only, computed at an assumed $2 per H800 GPU hour. It excludes failed experiments, pretraining research, data costs and salaries. Bernstein analysts quoted by Reuters judged total V3 costs much higher, and R1 training costs were not disclosed in the paper. The circulating version drops the scope qualifier."
+  confidence: B
+  sources: [paper-deepseek-v3-2024, news-reuters-deepseek-explainer-2025]
+  disputes:
+    - claim: "Total training costs, including research and failed runs, were much higher than the final run figure."
+      held_by: "Bernstein analysts, quoted by Reuters"
+      source: news-reuters-deepseek-explainer-2025
+      assessment: "The scope reading in the assessment above follows the paper's own basis statement. The analysts' total estimate is not quantified in the cited report."
+      status: open
+
+- id: wc-open-weights-safety
+  entity: meta
+  claim: "Open weights frontier models pose unacceptable safety risk that justifies restricting their release."
+  assessment: "Governments in this corpus regulate general purpose models regardless of weights: the EU AI Act applies to GPAI providers with transparency duties for open weights models, and the UK and United States safety institutes evaluate frontier models without a weights based ban. Meta, Mistral and DeepSeek continued open weights releases through 2025. The risk claim and the release practice are both documented; neither cancels the other."
+  confidence: C
+  attributed_to: "Policy critics of open weights releases and lab release practices recorded in this corpus"
+  reasoning: "The claim is a contested policy position rather than a measurement. It is kept at grade C with attribution, beside the documented release practice of Meta, Mistral and DeepSeek."
+  falsifiable_by: "A binding prohibition on open weights frontier releases by the EU, United Kingdom or United States would show the restriction position adopted in law."
+  sources: [paper-llama2-2023, eurlex-ai-act-2024, paper-deepseek-r1-2025]
+
+- id: wc-chip-export-controls
+  entity: nvidia
+  claim: "United States export controls on advanced AI chips shaped the hardware available to Chinese frontier labs from 2023."
+  assessment: "DeepSeek's own technical report states training on NVIDIA H800 accelerators, the export compliant variant sold for China after the October 2022 controls. The hardware constraint is documented in the lab's paper. The wider effect of the controls on Chinese lab capability is an inference from that hardware record rather than a measured outcome in this corpus."
+  confidence: C
+  attributed_to: "Export control policy reporting and the hardware statements in the DeepSeek-V3 paper"
+  reasoning: "The chip model in Chinese frontier training runs is documented in the V3 report. The causal effect of the controls on capability outcomes is reasoned from that record, so the claim stays grade C with attribution."
+  falsifiable_by: "DeepSeek or regulator records showing unrestricted high end accelerator access for the V3 and R1 training runs would refute the hardware constraint clause."
+  sources: [paper-deepseek-v3-2024, news-reuters-deepseek-explainer-2025]

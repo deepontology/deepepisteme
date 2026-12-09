@@ -1,0 +1,246 @@
+# Candidate places for Deep Slop (researcher pass).
+# Coordinates are standard published city coordinates for the named
+# locations. The cited source supports the institution and its presence
+# in that city; no cited source in this corpus prints latitude and
+# longitude figures. Parent slugs name regions that have no record kind
+# in the atlas; V10 requires a parent string, so region-* slugs are used.
+
+- id: place-openai-sf
+  kind: headquarters
+  name_en: "OpenAI headquarters, San Francisco"
+  parent: region-united-states
+  coordinates: [-122.4194, 37.7749]
+  asset: true
+  owner: openai
+  notes:
+    - "San Francisco headquarters. Coordinates are the published city coordinates for San Francisco."
+  confidence: B
+  sources: [card-openai-founding-2015]
+
+- id: place-anthropic-sf
+  kind: headquarters
+  name_en: "Anthropic headquarters, San Francisco"
+  parent: region-united-states
+  coordinates: [-122.4194, 37.7749]
+  asset: true
+  owner: anthropic
+  notes:
+    - "San Francisco headquarters. Coordinates are the published city coordinates for San Francisco."
+  confidence: B
+  sources: [card-anthropic-company]
+
+- id: place-deepmind-london
+  kind: headquarters
+  name_en: "Google DeepMind headquarters, London"
+  parent: region-united-kingdom
+  coordinates: [-0.1278, 51.5074]
+  asset: true
+  owner: google-deepmind
+  notes:
+    - "London headquarters, the original DeepMind site from 2010. Coordinates are the published city coordinates for London."
+  confidence: B
+  sources: [card-deepmind-about]
+
+- id: place-google-mountain-view
+  kind: headquarters
+  name_en: "Google headquarters, Mountain View"
+  parent: region-united-states
+  coordinates: [-122.0838, 37.3861]
+  asset: true
+  owner: google
+  notes:
+    - "Mountain View headquarters. Coordinates are the published city coordinates for Mountain View, California."
+  confidence: B
+  sources: [card-deepmind-about]
+
+- id: place-meta-menlo-park
+  kind: headquarters
+  name_en: "Meta headquarters, Menlo Park"
+  parent: region-united-states
+  coordinates: [-122.1484, 37.4848]
+  asset: true
+  owner: meta
+  notes:
+    - "Menlo Park headquarters. Coordinates are the published city coordinates for Menlo Park, California."
+  confidence: B
+  sources: [card-meta-llama3-2024]
+
+- id: place-mistral-paris
+  kind: headquarters
+  name_en: "Mistral AI headquarters, Paris"
+  parent: region-france
+  coordinates: [2.3522, 48.8566]
+  asset: true
+  owner: mistral-ai
+  notes:
+    - "Paris headquarters. Coordinates are the published city coordinates for Paris."
+  confidence: B
+  sources: [card-mistral-about]
+
+- id: place-deepseek-hangzhou
+  kind: headquarters
+  name_en: "DeepSeek headquarters, Hangzhou"
+  parent: region-china
+  coordinates: [120.1551, 30.2741]
+  asset: true
+  owner: deepseek
+  notes:
+    - "Hangzhou headquarters. Coordinates are the published city coordinates for Hangzhou."
+  confidence: B
+  sources: [card-deepseek-home, paper-deepseek-r1-2025]
+
+- id: place-nvidia-santa-clara
+  kind: headquarters
+  name_en: "NVIDIA headquarters, Santa Clara"
+  parent: region-united-states
+  coordinates: [-121.9552, 37.3541]
+  asset: true
+  owner: nvidia
+  notes:
+    - "Santa Clara headquarters. Coordinates are the published city coordinates for Santa Clara, California."
+  confidence: B
+  sources: [card-nvidia-openai-2025]
+
+- id: place-microsoft-redmond
+  kind: headquarters
+  name_en: "Microsoft headquarters, Redmond"
+  parent: region-united-states
+  coordinates: [-122.1215, 47.674]
+  asset: true
+  owner: microsoft
+  notes:
+    - "Redmond headquarters. Coordinates are the published city coordinates for Redmond, Washington."
+  confidence: B
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: place-amazon-seattle
+  kind: headquarters
+  name_en: "Amazon headquarters, Seattle"
+  parent: region-united-states
+  coordinates: [-122.3321, 47.6062]
+  asset: true
+  owner: amazon
+  notes:
+    - "Seattle headquarters. Coordinates are the published city coordinates for Seattle."
+  confidence: B
+  sources: [card-amazon-anthropic-2023]
+
+- id: place-xai-memphis
+  kind: data-centre
+  name_en: "xAI Colossus training cluster, Memphis"
+  parent: region-united-states
+  coordinates: [-90.049, 35.1495]
+  asset: true
+  owner: xai
+  notes:
+    - "Colossus training cluster site in Memphis, Tennessee. Coordinates are the published city coordinates for Memphis."
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: place-ssi-palo-alto
+  kind: headquarters
+  name_en: "Safe Superintelligence base, Palo Alto"
+  parent: region-united-states
+  coordinates: [-122.1607, 37.4419]
+  asset: false
+  owner: safe-superintelligence
+  notes:
+    - "Palo Alto base. Coordinates are the published city coordinates for Palo Alto, California."
+  confidence: B
+  sources: [card-ssi-2024]
+
+- id: place-tml-sf
+  kind: headquarters
+  name_en: "Thinking Machines Lab, San Francisco"
+  parent: region-united-states
+  coordinates: [-122.4194, 37.7749]
+  asset: false
+  owner: thinking-machines-lab
+  notes:
+    - "San Francisco base. Coordinates are the published city coordinates for San Francisco."
+  confidence: B
+  sources: [card-thinkingmachines-2025]
+
+- id: place-eu-ai-office-brussels
+  kind: headquarters
+  name_en: "EU AI Office, Brussels"
+  parent: region-european-union
+  coordinates: [4.3517, 50.8503]
+  asset: false
+  owner: eu-ai-office
+  notes:
+    - "Brussels seat of the EU AI Office. Coordinates are the published city coordinates for Brussels."
+  confidence: B
+  sources: [eurlex-ai-act-2024]
+
+- id: place-uk-aisi-london
+  kind: headquarters
+  name_en: "UK AI Security Institute, London"
+  parent: region-united-kingdom
+  coordinates: [-0.1278, 51.5074]
+  asset: false
+  owner: uk-aisi
+  notes:
+    - "London base. Coordinates are the published city coordinates for London."
+  confidence: B
+  sources: [uk-aisi-home]
+
+- id: place-us-caisi-gaithersburg
+  kind: headquarters
+  name_en: "US CAISI at NIST, Gaithersburg"
+  parent: region-united-states
+  coordinates: [-77.195, 39.1434]
+  asset: false
+  owner: us-caisi
+  notes:
+    - "NIST campus in Gaithersburg, Maryland. Coordinates are the published city coordinates for Gaithersburg."
+  confidence: B
+  sources: [nist-caisi-home]
+
+- id: place-stanford-hai
+  kind: campus
+  name_en: "Stanford HAI, Stanford University"
+  parent: region-united-states
+  coordinates: [-122.1697, 37.4275]
+  asset: false
+  owner: stanford-hai
+  notes:
+    - "Stanford campus. Coordinates are the published coordinates for the Stanford University area."
+  confidence: B
+  sources: [hai-home]
+
+- id: place-mila-montreal
+  kind: headquarters
+  name_en: "Mila institute, Montreal"
+  parent: region-canada
+  coordinates: [-73.5673, 45.5017]
+  asset: false
+  owner: mila
+  notes:
+    - "Montreal headquarters. Coordinates are the published city coordinates for Montreal."
+  confidence: B
+  sources: [mila-home]
+
+- id: place-hf-new-york
+  kind: headquarters
+  name_en: "Hugging Face headquarters, New York"
+  parent: region-united-states
+  coordinates: [-74.006, 40.7128]
+  asset: false
+  owner: hugging-face
+  notes:
+    - "New York headquarters. Coordinates are the published city coordinates for New York City."
+  confidence: B
+  sources: [card-hf-llama2-2023]
+
+- id: place-scale-sf
+  kind: headquarters
+  name_en: "Scale AI headquarters, San Francisco"
+  parent: region-united-states
+  coordinates: [-122.4194, 37.7749]
+  asset: false
+  owner: scale-ai
+  notes:
+    - "San Francisco headquarters. Coordinates are the published city coordinates for San Francisco."
+  confidence: B
+  sources: [card-scale-about]

@@ -1,0 +1,77 @@
+# Candidate capability claims for Deep Slop (researcher pass).
+# Deployment extra kind, undated in the shipped schema (see deployment).
+# Scores are transcribed only where the cited page or paper states them:
+# GPT-5 SWE-bench and Gemini MMLU were read on the live pages on
+# 2026-12-09. The GPT-4 MMLU figure is in the full technical report.
+
+- id: cap-gpt4-mmlu
+  model: mod-gpt4
+  benchmark: "MMLU, 57 subjects, five-shot"
+  score: "86.4 percent in the comparison table of the GPT-4 technical report"
+  eval_method: system-card
+  confidence: A
+  sources: [paper-gpt4-2023]
+
+- id: cap-gpt3-lambada
+  model: mod-gpt3
+  benchmark: "LAMBADA language modelling accuracy"
+  score: "76.2 percent reported for GPT-3 in the paper results tables"
+  eval_method: system-card
+  confidence: A
+  sources: [paper-gpt3-2020]
+
+- id: cap-gemini1-mmlu
+  model: mod-gemini-1
+  benchmark: "MMLU with 32-shot chain-of-thought prompting"
+  score: "90.0 percent for Gemini Ultra, as announced by Google in December 2023"
+  eval_method: system-card
+  confidence: A
+  sources: [card-gemini-2023]
+
+- id: cap-llama31-mmlu
+  model: mod-llama3-1-405b
+  benchmark: "MMLU, five-shot"
+  score: "88.6 percent for the 405B model in the Llama 3 herd paper comparison table"
+  eval_method: system-card
+  confidence: A
+  sources: [paper-llama3-2024]
+
+- id: cap-mistral7b-comparison
+  model: mod-mistral-7b
+  benchmark: "Paper comparison suite against Llama 2 13B"
+  score: "Outperformed Llama 2 13B on all reported benchmarks in the Mistral 7B paper, per its abstract"
+  eval_method: reproducible-open
+  confidence: A
+  sources: [paper-mistral7b-2023]
+
+- id: cap-mixtral-comparison
+  model: mod-mixtral
+  benchmark: "Paper comparison suite against Llama 2 70B"
+  score: "Outperformed Llama 2 70B on most reported benchmarks with 12.9B active parameters per token, per the Mixtral paper abstract"
+  eval_method: reproducible-open
+  confidence: A
+  sources: [paper-mixtral-2024]
+
+- id: cap-deepseek-r1-aime
+  model: mod-deepseek-r1
+  benchmark: "AIME 2024 mathematics competition"
+  score: "79.8 percent pass at 1 and 86.7 percent consensus at 64 in the R1 paper"
+  eval_method: system-card
+  confidence: A
+  sources: [paper-deepseek-r1-2025]
+
+- id: cap-claude-opus4-swebench
+  model: mod-claude-opus4
+  benchmark: "SWE-bench Verified, agentic coding with bash and editor tools"
+  score: "72.5 percent pass at 1 averaged over ten trials, 79.4 percent with parallel test-time compute, as published by Anthropic"
+  eval_method: system-card
+  confidence: A
+  sources: [card-claude4-2025]
+
+- id: cap-gpt5-swebench
+  model: mod-gpt5
+  benchmark: "SWE-bench Verified"
+  score: "74.9 percent on SWE-bench Verified in OpenAI's GPT-5 announcement"
+  eval_method: system-card
+  confidence: A
+  sources: [card-gpt5-2025]

@@ -1,0 +1,142 @@
+# Candidate model releases for Deep Slop (researcher pass).
+# Deployment extra kind. Release dates are the dated interval start.
+
+- id: mod-gpt3
+  name: "GPT-3"
+  lab: openai
+  released: "2020-05-28"
+  weights: api-only
+  confidence: A
+  sources: [paper-gpt3-2020]
+
+- id: mod-clip
+  name: "CLIP"
+  lab: openai
+  released: "2021-01-05"
+  weights: research-preview
+  confidence: A
+  sources: [paper-clip-2021]
+
+- id: mod-chatgpt
+  name: "ChatGPT (GPT-3.5)"
+  lab: openai
+  released: "2022-11-30"
+  weights: research-preview
+  confidence: A
+  sources: [card-chatgpt-2022]
+
+- id: mod-gpt4
+  name: "GPT-4"
+  lab: openai
+  released: "2023-03-14"
+  weights: api-only
+  confidence: A
+  sources: [paper-gpt4-2023, card-gpt4-2023]
+
+- id: mod-llama2
+  name: "Llama 2"
+  lab: meta
+  released: "2023-07-18"
+  weights: open-weights
+  confidence: A
+  sources: [paper-llama2-2023, card-hf-llama2-2023]
+
+- id: mod-mistral-7b
+  name: "Mistral 7B"
+  lab: mistral-ai
+  released: "2023-09"
+  weights: open-weights
+  confidence: A
+  sources: [paper-mistral7b-2023]
+
+- id: mod-mixtral
+  name: "Mixtral 8x7B"
+  lab: mistral-ai
+  released: "2023-12-11"
+  weights: open-weights
+  confidence: A
+  sources: [paper-mixtral-2024]
+
+- id: mod-gemini-1
+  name: "Gemini 1.0"
+  lab: google-deepmind
+  released: "2023-12-06"
+  weights: research-preview
+  confidence: A
+  sources: [card-gemini-2023]
+
+- id: mod-claude3-opus
+  name: "Claude 3 Opus"
+  lab: anthropic
+  released: "2024-03-04"
+  weights: api-only
+  confidence: A
+  sources: [card-claude3-2024]
+
+- id: mod-llama3-1-405b
+  name: "Llama 3.1 405B"
+  lab: meta
+  released: "2024-07-23"
+  weights: open-weights
+  confidence: A
+  sources: [paper-llama3-2024]
+
+- id: mod-mistral-large2
+  name: "Mistral Large 2"
+  lab: mistral-ai
+  released: "2024-07-24"
+  weights: api-only
+  confidence: A
+  sources: [card-mistral-large2-2024]
+
+- id: mod-deepseek-v3
+  name: "DeepSeek-V3"
+  lab: deepseek
+  released: "2024-12-26"
+  weights: open-weights
+  confidence: A
+  sources: [paper-deepseek-v3-2024]
+  disputes:
+    - claim: "Total training costs for V3 were much higher than the $5.58 million computed from the final run alone."
+      held_by: "Bernstein analysts, quoted by Reuters"
+      source: news-reuters-deepseek-explainer-2025
+      assessment: "The paper's figure assumes $2 per H800 GPU hour for the final training run and excludes other expenses. The dispute concerns scope, which is preserved rather than resolved."
+      status: open
+
+- id: mod-deepseek-r1
+  name: "DeepSeek-R1"
+  lab: deepseek
+  released: "2025-01-20"
+  weights: open-weights
+  confidence: A
+  sources: [paper-deepseek-r1-2025]
+  disputes:
+    - claim: "DeepSeek's published statements about its training costs and technology use were questioned by United States companies and officials."
+      held_by: "United States officials and rival labs, January 2025"
+      source: news-reuters-deepseek-explainer-2025
+      assessment: "Reuters reported the questioning without a court finding. DeepSeek denied improper distillation. Both sides are preserved on this record."
+      status: open
+
+- id: mod-claude-opus4
+  name: "Claude Opus 4"
+  lab: anthropic
+  released: "2025-05-22"
+  weights: api-only
+  confidence: A
+  sources: [card-claude4-2025]
+
+- id: mod-grok4
+  name: "Grok 4"
+  lab: xai
+  released: "2025-07-09"
+  weights: api-only
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: mod-gpt5
+  name: "GPT-5"
+  lab: openai
+  released: "2025-08-07"
+  weights: api-only
+  confidence: A
+  sources: [card-gpt5-2025]

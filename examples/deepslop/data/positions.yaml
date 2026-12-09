@@ -1,0 +1,297 @@
+# Candidate positions for Deep Slop (researcher pass).
+# Current holders use verified:<date> ends where a dated cited source
+# observes the tenure. That token means last-verified, envelope open to
+# the cutoff, not a claim that the tenure ended.
+
+- id: pos-altman-openai-ceo-2015
+  role: role-openai-ceo
+  holder: sam-altman
+  start: "2015-12-11"
+  end: "2023-11-17"
+  confidence: A
+  sources: [card-openai-founding-2015, news-reuters-openai-ouster-2023]
+
+- id: pos-murati-openai-ceo-interim-2023
+  role: role-openai-ceo
+  holder: mira-murati
+  start: "2023-11-17"
+  end: "2023-11-20"
+  acting: true
+  confidence: B
+  sources: [news-reuters-altman-return-2023]
+
+- id: pos-shear-openai-ceo-interim-2023
+  role: role-openai-ceo
+  holder: emmett-shear
+  start: "2023-11-20"
+  end: "2023-11-22"
+  acting: true
+  confidence: B
+  sources: [news-reuters-altman-return-2023]
+
+- id: pos-altman-openai-ceo-2023
+  role: role-openai-ceo
+  holder: sam-altman
+  start: "2023-11-22"
+  end: "verified:2025-08-07"
+  confidence: A
+  sources: [news-reuters-altman-return-2023, card-gpt5-2025]
+
+- id: pos-brockman-openai-president-2015
+  role: role-openai-president
+  holder: greg-brockman
+  start: "2015-12-11"
+  end: "2023-11-17"
+  confidence: B
+  sources: [card-openai-founding-2015, news-reuters-openai-ouster-2023]
+
+- id: pos-brockman-openai-president-2023
+  role: role-openai-president
+  holder: greg-brockman
+  start: "2023-11-22"
+  end: "verified:2025-08-07"
+  confidence: B
+  sources: [card-gpt5-2025, card-openai-about]
+
+- id: pos-murati-openai-cto
+  role: role-openai-cto
+  holder: mira-murati
+  start: "2018"
+  end: "2024-09-25"
+  confidence: B
+  sources: [news-reuters-murati-leaves-2024]
+
+- id: pos-sutskever-openai-chief-scientist
+  role: role-openai-chief-scientist
+  holder: ilya-sutskever
+  start: ">=2016"
+  end: "2024-05-14"
+  confidence: B
+  sources: [news-siliconangle-sutskever-2024, card-openai-founding-2015]
+
+- id: pos-leike-openai-superalignment
+  role: role-openai-superalignment-colead
+  holder: jan-leike
+  start: "2023-07"
+  end: "2024-05"
+  confidence: C
+  attributed_to: "SiliconANGLE report on the May 2024 OpenAI departures"
+  reasoning: "The resignation timing is reported in May 2024 coverage. The superalignment co-lead title is reported in the same coverage of the team dissolution."
+  falsifiable_by: "An OpenAI statement naming a different end date or title for Leike would revise this record."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: pos-sutskever-ssi-ceo
+  role: role-ssi-ceo
+  holder: ilya-sutskever
+  start: "2024-06-19"
+  end: "verified:2024-06-19"
+  confidence: B
+  sources: [card-ssi-2024, news-reuters-sutskever-ssi-2024]
+
+- id: pos-murati-tml-ceo
+  role: role-tml-ceo
+  holder: mira-murati
+  start: "2025-02-18"
+  end: "verified:2025-02-18"
+  confidence: B
+  sources: [card-thinkingmachines-2025, news-techcrunch-tml-2025]
+
+- id: pos-schulman-openai-2016
+  role: role-openai-research-scientist
+  holder: john-schulman
+  start: "2016"
+  end: "2024-08-05"
+  confidence: B
+  sources: [card-chatgpt-2022]
+
+- id: pos-schulman-anthropic-2024
+  role: role-anthropic-research-scientist
+  holder: john-schulman
+  start: "2024-08-05"
+  end: "2025-02"
+  confidence: C
+  attributed_to: "Reporting on Schulman's move from OpenAI to Anthropic in August 2024 and departure in February 2025"
+  reasoning: "No Anthropic announcement page for Schulman is cited in this corpus, so this tenure stays grade C with attribution. The Thinking Machines Lab position below is sourced from its February 2025 announcement coverage."
+  falsifiable_by: "An Anthropic or Thinking Machines Lab announcement with different dates for Schulman would revise this record."
+  sources: [news-techcrunch-tml-2025]
+
+- id: pos-leike-anthropic-2024
+  role: role-anthropic-alignment-lead
+  holder: jan-leike
+  start: "2024-05"
+  end: "?"
+  confidence: C
+  attributed_to: "SiliconANGLE and Reuters reporting on the May 2024 OpenAI departures"
+  reasoning: "Leike's move to Anthropic is reported in contemporaneous coverage of his OpenAI resignation. No Anthropic announcement page is cited in this corpus, and the end is left unknown because no dated source in the corpus observes the tenure after 2024."
+  falsifiable_by: "An Anthropic announcement naming Leike's start date, title or departure would revise this record."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: pos-dario-anthropic-ceo
+  role: role-anthropic-ceo
+  holder: dario-amodei
+  start: "2021-01"
+  end: "verified:2025-05-22"
+  confidence: A
+  sources: [card-anthropic-company, card-claude4-2025]
+
+- id: pos-daniela-anthropic-president
+  role: role-anthropic-president
+  holder: daniela-amodei
+  start: "2021-01"
+  end: "verified:2024-03-04"
+  confidence: B
+  sources: [card-anthropic-company, card-claude3-2024]
+
+- id: pos-hassabis-deepmind-ceo
+  role: role-deepmind-ceo
+  holder: demis-hassabis
+  start: "2010"
+  end: "verified:2024-10-09"
+  confidence: A
+  sources: [card-deepmind-about, nobel-chemistry-2024]
+
+- id: pos-lecun-meta-fair
+  role: role-meta-fair-chief-ai-scientist
+  holder: yann-lecun
+  start: "2013-12"
+  end: "~2025-12"
+  confidence: B
+  sources: [news-reuters-lecun-leaves-2025, news-cnbc-lecun-leaves-2025]
+
+- id: pos-wang-scale-ceo
+  role: role-scale-ceo
+  holder: alexandr-wang
+  start: "2016"
+  end: "2025-06-12"
+  confidence: A
+  sources: [card-scale-about, news-cnbc-scale-meta-2025]
+
+- id: pos-wang-meta-superintelligence
+  role: role-meta-superintelligence-lead
+  holder: alexandr-wang
+  start: "2025-06-12"
+  end: "verified:2025-06-12"
+  confidence: B
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: pos-huang-nvidia-ceo
+  role: role-nvidia-ceo
+  holder: jensen-huang
+  start: ">=2010"
+  end: "verified:2025-09-22"
+  confidence: A
+  sources: [card-nvidia-openai-2025, card-openai-nvidia-2025]
+
+- id: pos-nadella-microsoft-ceo
+  role: role-microsoft-ceo
+  holder: satya-nadella
+  start: "2014-02-04"
+  end: "verified:2025-08-07"
+  confidence: B
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: pos-suleyman-microsoft-ai-ceo
+  role: role-microsoft-ai-ceo
+  holder: mustafa-suleyman
+  start: "2024-03-19"
+  end: "?"
+  confidence: C
+  verification: needs-primary-source
+  attributed_to: "Contemporaneous reporting of the March 2024 Microsoft appointment"
+  reasoning: "No Microsoft announcement page for the appointment is cited in this corpus. The start date needs a primary Microsoft source, so this record is flagged needs-primary-source and graded C."
+  falsifiable_by: "A Microsoft announcement with a different appointment date or title for Suleyman would revise this record."
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: pos-mensch-mistral-ceo
+  role: role-mistral-ceo
+  holder: arthur-mensch
+  start: "2023-04"
+  end: "verified:2024-07-24"
+  confidence: A
+  sources: [card-mistral-about, card-mistral-large2-2024]
+
+- id: pos-liang-deepseek-ceo
+  role: role-deepseek-ceo
+  holder: liang-wenfeng
+  start: "2023"
+  end: "verified:2025-01-27"
+  confidence: B
+  sources: [paper-deepseek-v3-2024, news-reuters-deepseek-explainer-2025]
+
+- id: pos-musk-xai-ceo
+  role: role-xai-ceo
+  holder: elon-musk
+  start: "2023-03"
+  end: "verified:2025-07-09"
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: pos-delangue-hf-ceo
+  role: role-hf-ceo
+  holder: clem-delangue
+  start: "2016"
+  end: "verified:2023-07-18"
+  confidence: B
+  sources: [card-hf-llama2-2023]
+
+- id: pos-feifei-worldlabs-ceo
+  role: role-worldlabs-ceo
+  holder: fei-fei-li
+  start: "2024-09"
+  end: "verified:2026-12-09"
+  confidence: B
+  sources: [card-worldlabs-atlas, hai-home]
+
+- id: pos-bengio-mila-director
+  role: role-mila-scientific-director
+  holder: yoshua-bengio
+  start: "2017"
+  end: "verified:2025-01-29"
+  confidence: B
+  sources: [mila-home, paper-intl-safety-report-2025]
+
+- id: pos-christiano-arc-director
+  role: role-arc-director
+  holder: paul-christiano
+  start: "2021"
+  end: "?"
+  confidence: B
+  sources: [card-arc-home]
+
+- id: pos-karpathy-eurekalabs
+  role: role-eurekalabs-founder
+  holder: andrej-karpathy
+  start: "2024-07"
+  end: "verified:2026-12-09"
+  confidence: B
+  sources: [card-eurekalabs-home]
+
+- id: pos-hoffman-openai-board
+  role: role-openai-board-member
+  holder: reid-hoffman
+  start: ">=2019"
+  end: "2024-04"
+  confidence: C
+  attributed_to: "Reporting on OpenAI board composition changes in 2023 and 2024"
+  reasoning: "No OpenAI board roster document is cited in this corpus, so the tenure stays grade C with attribution."
+  falsifiable_by: "An OpenAI governance filing with different board dates for Hoffman would revise this record."
+  sources: [card-openai-about, news-reuters-altman-return-2023]
+
+- id: pos-toner-openai-board
+  role: role-openai-board-member
+  holder: helen-toner
+  start: "2021"
+  end: "2023-11-17"
+  confidence: C
+  attributed_to: "Reuters reporting on OpenAI board changes in November 2023"
+  reasoning: "No OpenAI board roster document is cited in this corpus, so the tenure stays grade C with attribution."
+  falsifiable_by: "An OpenAI board roster naming Toner with different tenure dates would revise this record."
+  sources: [news-reuters-openai-ouster-2023, news-reuters-altman-return-2023]
+
+- id: pos-taylor-openai-board-chair
+  role: role-openai-board-chair
+  holder: bret-taylor
+  start: "2023-11"
+  end: "verified:2025-08-07"
+  confidence: B
+  sources: [news-reuters-altman-return-2023, card-openai-about]

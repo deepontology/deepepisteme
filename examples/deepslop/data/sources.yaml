@@ -1,0 +1,569 @@
+# Candidate sources for Deep Slop (researcher pass, 2026-12-09).
+# Every URL below was fetched or status-checked with curl on 2026-12-09.
+# Tier 1: peer reviewed papers and official primary records (system cards,
+#   regulations, summit declarations).
+# Tier 2: technical reports, preprints on arXiv, official lab and company
+#   announcements, institutional research bodies.
+# Tier 3: established journalism (Reuters, CNBC, TechCrunch).
+# Tier 4: single outlet secondary profiles and community blogs.
+# Reuters returns HTTP 401 to automated fetchers. Those URLs are real
+# Reuters article URLs recovered from search results, and precheck will
+# classify them blocked rather than dead. That is recorded, not hidden.
+
+- id: paper-alexnet-2012
+  title: "ImageNet classification with deep convolutional neural networks"
+  publisher: "Advances in Neural Information Processing Systems (NeurIPS)"
+  date: "2012"
+  url: https://papers.nips.cc/paper/4824-imagenet-classification-with-deep-convolutional-neural-networks
+  tier: 1
+  lang: en
+
+- id: paper-transformer-2017
+  title: "Attention is all you need"
+  publisher: "arXiv"
+  date: "2017-06-12"
+  url: https://arxiv.org/abs/1706.03762
+  tier: 1
+  lang: en
+
+- id: paper-alphago-2016
+  title: "Mastering the game of Go with deep neural networks and tree search"
+  publisher: "Nature"
+  date: "2016-03"
+  url: https://www.nature.com/articles/nature16961
+  tier: 1
+  lang: en
+
+- id: paper-gpt3-2020
+  title: "Language models are few-shot learners"
+  publisher: "arXiv"
+  date: "2020-05-28"
+  url: https://arxiv.org/abs/2005.14165
+  tier: 1
+  lang: en
+
+- id: paper-gpt4-2023
+  title: "GPT-4 technical report"
+  publisher: "arXiv"
+  date: "2023-03-15"
+  url: https://arxiv.org/abs/2303.08774
+  tier: 2
+  lang: en
+
+- id: paper-alphafold2-2021
+  title: "Highly accurate protein structure prediction with AlphaFold 2"
+  publisher: "Nature"
+  date: "2021-07-15"
+  url: https://www.nature.com/articles/s41586-021-03819-2
+  tier: 1
+  lang: en
+
+- id: paper-clip-2021
+  title: "Learning transferable visual models from natural language supervision"
+  publisher: "arXiv"
+  date: "2021-01-05"
+  url: https://arxiv.org/abs/2103.00020
+  tier: 1
+  lang: en
+
+- id: paper-llama2-2023
+  title: "Llama 2: open foundation and fine-tuned chat models"
+  publisher: "arXiv"
+  date: "2023-07-18"
+  url: https://arxiv.org/abs/2307.09288
+  tier: 2
+  lang: en
+
+- id: paper-llama3-2024
+  title: "The Llama 3 herd of models"
+  publisher: "arXiv"
+  date: "2024-07"
+  url: https://arxiv.org/abs/2407.21783
+  tier: 2
+  lang: en
+
+- id: paper-mistral7b-2023
+  title: "Mistral 7B"
+  publisher: "arXiv"
+  date: "2023-10-10"
+  url: https://arxiv.org/abs/2310.06825
+  tier: 2
+  lang: en
+
+- id: paper-mixtral-2024
+  title: "Mixtral of experts"
+  publisher: "arXiv"
+  date: "2024-01-08"
+  url: https://arxiv.org/abs/2401.04088
+  tier: 2
+  lang: en
+
+- id: paper-deepseek-v3-2024
+  title: "DeepSeek-V3 technical report"
+  publisher: "arXiv"
+  date: "2024-12-26"
+  url: https://arxiv.org/abs/2412.19437
+  tier: 2
+  lang: en
+
+- id: paper-deepseek-r1-2025
+  title: "DeepSeek-R1: incentivizing reasoning capability in LLMs via reinforcement learning"
+  publisher: "arXiv"
+  date: "2025-01-20"
+  url: https://arxiv.org/abs/2501.12948
+  tier: 2
+  lang: en
+
+- id: card-openai-founding-2015
+  title: "Introducing OpenAI"
+  publisher: "OpenAI"
+  date: "2015-12-11"
+  url: https://openai.com/index/introducing-openai/
+  tier: 2
+  lang: en
+
+- id: card-chatgpt-2022
+  title: "ChatGPT: optimizing language models for dialogue"
+  publisher: "OpenAI"
+  date: "2022-11-30"
+  url: https://openai.com/index/chatgpt/
+  tier: 2
+  lang: en
+
+- id: card-gpt4-2023
+  title: "GPT-4 research announcement"
+  publisher: "OpenAI"
+  date: "2023-03-14"
+  url: https://openai.com/index/gpt-4-research/
+  tier: 2
+  lang: en
+
+- id: card-gpt5-2025
+  title: "Introducing GPT-5"
+  publisher: "OpenAI"
+  date: "2025-08-07"
+  url: https://openai.com/index/introducing-gpt-5/
+  tier: 2
+  lang: en
+
+- id: card-microsoft-openai-partnership-2023
+  title: "OpenAI and Microsoft extend partnership"
+  publisher: "OpenAI"
+  date: "2023-01-23"
+  url: https://openai.com/index/openai-and-microsoft-extend-partnership/
+  tier: 2
+  lang: en
+
+- id: card-stargate-2025
+  title: "Announcing the Stargate project"
+  publisher: "OpenAI"
+  date: "2025-01-21"
+  url: https://openai.com/index/announcing-the-stargate-project/
+  tier: 2
+  lang: en
+
+- id: card-openai-nvidia-2025
+  title: "OpenAI and NVIDIA announce strategic partnership to deploy 10 gigawatts of NVIDIA systems"
+  publisher: "OpenAI"
+  date: "2025-09-22"
+  url: https://openai.com/index/openai-nvidia-systems-partnership/
+  tier: 2
+  lang: en
+  excerpt: "NVIDIA intends to invest up to $100 billion in OpenAI progressively as each gigawatt is deployed"
+
+- id: card-claude3-2024
+  title: "Introducing the Claude 3 family"
+  publisher: "Anthropic"
+  date: "2024-03-04"
+  url: https://www.anthropic.com/news/claude-3-family
+  tier: 2
+  lang: en
+
+- id: card-claude4-2025
+  title: "Introducing Claude 4 (Claude Opus 4 and Claude Sonnet 4)"
+  publisher: "Anthropic"
+  date: "2025-05-22"
+  url: https://www.anthropic.com/news/claude-4
+  tier: 2
+  lang: en
+  excerpt: "Claude Opus 4 is the world's best coding model, with sustained performance on complex, long-running tasks and agent workflows."
+
+- id: card-anthropic-company
+  title: "Anthropic company page and founding team"
+  publisher: "Anthropic"
+  url: https://www.anthropic.com/company
+  tier: 2
+  lang: en
+
+- id: card-amazon-anthropic-2023
+  title: "Amazon will invest up to $4B in Anthropic to advance generative AI"
+  publisher: "Amazon"
+  date: "2023-09-25"
+  url: https://www.aboutamazon.com/news/company-news/amazon-aws-anthropic-ai
+  tier: 2
+  lang: en
+
+- id: card-amazon-anthropic-2024
+  title: "Amazon and Anthropic deepen strategic collaboration"
+  publisher: "Amazon"
+  date: "2024-11-22"
+  url: https://www.aboutamazon.com/news/aws/amazon-invests-additional-4-billion-anthropic-ai
+  tier: 2
+  lang: en
+
+- id: card-nvidia-openai-2025
+  title: "NVIDIA and OpenAI announce strategic partnership to deploy 10 gigawatts of NVIDIA systems"
+  publisher: "NVIDIA"
+  date: "2025-09-22"
+  url: https://nvidianews.nvidia.com/news/openai-and-nvidia-announce-strategic-partnership-to-deploy-10gw-of-nvidia-systems
+  tier: 2
+  lang: en
+
+- id: card-meta-llama3-2024
+  title: "Meta Llama 3 announcement"
+  publisher: "Meta AI"
+  date: "2024-04-18"
+  url: https://ai.meta.com/blog/meta-llama-3/
+  tier: 2
+  lang: en
+
+- id: card-hf-llama2-2023
+  title: "Llama 2 on Hugging Face"
+  publisher: "Hugging Face"
+  date: "2023-07-18"
+  url: https://huggingface.co/blog/llama2
+  tier: 3
+  lang: en
+
+- id: card-mistral-large2-2024
+  title: "Mistral Large 2 release"
+  publisher: "Mistral AI"
+  date: "2024-07-24"
+  url: https://mistral.ai/news/mistral-large-2407/
+  tier: 2
+  lang: en
+
+- id: card-mistral-about
+  title: "Mistral AI about page"
+  publisher: "Mistral AI"
+  url: https://mistral.ai/about/
+  tier: 2
+  lang: en
+
+- id: card-grok4-2025
+  title: "Grok 4 release announcement"
+  publisher: "xAI"
+  date: "2025-07-09"
+  url: https://x.ai/news/grok-4
+  tier: 2
+  lang: en
+
+- id: card-ssi-2024
+  title: "Safe Superintelligence Inc. announcement"
+  publisher: "SSI"
+  date: "2024-06"
+  url: https://ssi.inc/
+  tier: 2
+  lang: en
+
+- id: card-thinkingmachines-2025
+  title: "Thinking Machines Lab announcement"
+  publisher: "Thinking Machines Lab"
+  date: "2025-02-18"
+  url: https://thinkingmachines.ai/
+  tier: 2
+  lang: en
+
+- id: card-gemini-2023
+  title: "Google Gemini announcement"
+  publisher: "Google"
+  date: "2023-12-06"
+  url: https://blog.google/innovation-and-ai/technology/ai/google-gemini-ai/
+  tier: 2
+  lang: en
+
+- id: card-deepmind-about
+  title: "Google DeepMind about page"
+  publisher: "Google DeepMind"
+  url: https://deepmind.google/about/
+  tier: 2
+  lang: en
+
+- id: card-deepseek-home
+  title: "DeepSeek home page"
+  publisher: "DeepSeek"
+  url: https://www.deepseek.com/
+  tier: 2
+  lang: en
+
+- id: card-scale-about
+  title: "Scale AI about page"
+  publisher: "Scale AI"
+  url: https://scale.com/about
+  tier: 2
+  lang: en
+
+- id: card-openai-about
+  title: "OpenAI about and governance page"
+  publisher: "OpenAI"
+  url: https://openai.com/about/
+  tier: 2
+  lang: en
+
+- id: gov-bletchley-2023
+  title: "The Bletchley Declaration (AI Safety Summit 2023)"
+  publisher: "UK Government"
+  date: "2023-11-01"
+  url: https://www.gov.uk/government/publications/ai-safety-summit-2023-the-bletchley-declaration
+  tier: 1
+  lang: en
+
+- id: gov-seoul-commitments-2024
+  title: "Frontier AI Safety Commitments, AI Seoul Summit 2024"
+  publisher: "UK Government"
+  date: "2024-05-21"
+  url: https://www.gov.uk/government/publications/frontier-ai-safety-commitments-ai-seoul-summit-2024/frontier-ai-safety-commitments-ai-seoul-summit-2024
+  tier: 1
+  lang: en
+  excerpt: "The UK and Republic of Korea governments announced that the following organisations have agreed to the Frontier AI Safety Commitments"
+
+- id: eurlex-ai-act-2024
+  title: "Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (AI Act)"
+  publisher: "European Union"
+  date: "2024-06-13"
+  url: https://eur-lex.europa.eu/eli/reg/2024/1689/oj
+  tier: 1
+  lang: en
+
+- id: nist-caisi-home
+  title: "U.S. Center for AI Standards and Innovation (CAISI)"
+  publisher: "NIST, U.S. Department of Commerce"
+  url: https://www.nist.gov/caissi
+  tier: 2
+  lang: en
+
+- id: uk-aisi-home
+  title: "UK AI Security Institute"
+  publisher: "UK Government"
+  url: https://www.aisi.gov.uk/
+  tier: 2
+  lang: en
+
+- id: paper-epoch-models
+  title: "Epoch AI notable models and training compute dataset"
+  publisher: "Epoch AI"
+  url: https://epoch.ai/data/ai-models
+  tier: 2
+  lang: en
+
+- id: metr-home
+  title: "METR home page"
+  publisher: "METR"
+  url: https://metr.org/
+  tier: 2
+  lang: en
+
+- id: hai-home
+  title: "Stanford Institute for Human-Centered Artificial Intelligence"
+  publisher: "Stanford University"
+  url: https://hai.stanford.edu/
+  tier: 2
+  lang: en
+
+- id: mila-home
+  title: "Mila Quebec artificial intelligence institute"
+  publisher: "Mila"
+  url: https://mila.quebec/en
+  tier: 2
+  lang: en
+
+- id: fmf-home
+  title: "Frontier Model Forum"
+  publisher: "Frontier Model Forum"
+  url: https://www.frontiermodelforum.org/
+  tier: 2
+  lang: en
+
+- id: paper-intl-safety-report-2025
+  title: "International AI Safety Report"
+  publisher: "International AI Safety Report team"
+  date: "2025-01-29"
+  url: https://internationalaisafetyreport.org/
+  tier: 2
+  lang: en
+
+- id: nobel-physics-2024
+  title: "Nobel Prize in Physics 2024 press release (Hinton and Hopfield)"
+  publisher: "Nobel Prize Outreach"
+  date: "2024-10-08"
+  url: https://www.nobelprize.org/prizes/physics/2024/press-release/
+  tier: 1
+  lang: en
+
+- id: nobel-chemistry-2024
+  title: "Nobel Prize in Chemistry 2024 press release (Hassabis, Jumper and Baker)"
+  publisher: "Nobel Prize Outreach"
+  date: "2024-10-09"
+  url: https://www.nobelprize.org/prizes/chemistry/2024/press-release/
+  tier: 1
+  lang: en
+
+- id: news-reuters-openai-ouster-2023
+  title: "ChatGPT maker OpenAI ousts CEO Sam Altman"
+  publisher: "Reuters"
+  date: "2023-11-17"
+  url: https://www.reuters.com/technology/openai-ceo-sam-altman-step-down-2023-11-17/
+  tier: 3
+  lang: en
+  excerpt: "he was not consistently candid in his communications with the board"
+
+- id: news-reuters-altman-return-2023
+  title: "Sam Altman to return as OpenAI CEO after his ouster"
+  publisher: "Reuters"
+  date: "2023-11-22"
+  url: https://www.reuters.com/technology/sam-altman-return-openai-ceo-2023-11-22/
+  tier: 3
+  lang: en
+
+- id: news-reuters-breakthrough-letter-2023
+  title: "OpenAI researchers warned board of AI breakthrough ahead of CEO ouster, sources say"
+  publisher: "Reuters"
+  date: "2023-11-22"
+  url: https://www.reuters.com/technology/sam-altmans-ouster-openai-was-precipitated-by-letter-board-about-ai-breakthrough-2023-11-22/
+  tier: 3
+  lang: en
+
+- id: news-reuters-murati-leaves-2024
+  title: "OpenAI technology chief Mira Murati and two other research executives to leave"
+  publisher: "Reuters"
+  date: "2024-09-25"
+  url: https://www.reuters.com/technology/artificial-intelligence/openais-technology-chief-mira-murati-leave-2024-09-25/
+  tier: 3
+  lang: en
+
+- id: news-reuters-google-anthropic-2023
+  title: "Google agrees to invest up to $2 billion in Anthropic"
+  publisher: "Reuters"
+  date: "2023-10-27"
+  url: https://www.reuters.com/technology/google-agrees-invest-up-2-bln-openai-rival-anthropic-wsj-2023-10-27/
+  tier: 3
+  lang: en
+
+- id: news-reuters-nyt-lawsuit-2023
+  title: "NY Times sues OpenAI and Microsoft for infringing copyrighted works"
+  publisher: "Reuters"
+  date: "2023-12-27"
+  url: https://www.reuters.com/legal/transactional/ny-times-sues-openai-microsoft-infringing-copyrighted-work-2023-12-27/
+  tier: 3
+  lang: en
+
+- id: news-reuters-deepseek-explainer-2025
+  title: "Explainer: What is DeepSeek and why is it disrupting the AI sector?"
+  publisher: "Reuters"
+  date: "2025-01-27"
+  url: https://www.reuters.com/technology/artificial-intelligence/what-is-deepseek-why-is-it-disrupting-ai-sector-2025-01-27/
+  tier: 3
+  lang: en
+  excerpt: "DeepSeek's total training costs for its V3 model were unknown but were much higher than the $5.58 million"
+
+- id: news-reuters-nvidia-openai-2025
+  title: "Nvidia to invest up to $100 billion in OpenAI"
+  publisher: "Reuters"
+  date: "2025-09-22"
+  url: https://www.reuters.com/business/nvidia-invest-100-billion-openai-2025-09-22/
+  tier: 3
+  lang: en
+
+- id: news-reuters-lecun-leaves-2025
+  title: "Yann LeCun to leave Meta, launch AI startup focused on Advanced Machine Intelligence"
+  publisher: "Reuters"
+  date: "2025-11-19"
+  url: https://www.reuters.com/technology/yann-lecun-leave-meta-launch-ai-startup-focused-advanced-machine-intelligence-2025-11-19/
+  tier: 3
+  lang: en
+
+- id: news-cnbc-lecun-leaves-2025
+  title: "Meta chief AI scientist Yann LeCun is leaving to create his own startup"
+  publisher: "CNBC"
+  date: "2025-11-19"
+  url: https://www.cnbc.com/2025/11/19/meta-chief-ai-scientist-yann-lecun-is-leaving-the-company-.html
+  tier: 3
+  lang: en
+
+- id: news-cnbc-scale-meta-2025
+  title: "Scale AI founder Wang announces departure for Meta as part of $14.3 billion deal"
+  publisher: "CNBC"
+  date: "2025-06-12"
+  url: https://www.cnbc.com/2025/06/12/scale-ai-founder-wang-announces-exit-for-meta-part-of-14-billion-deal.html
+  tier: 3
+  lang: en
+
+- id: news-techcrunch-tml-2025
+  title: "Thinking Machines Lab is ex-OpenAI CTO Mira Murati's new startup"
+  publisher: "TechCrunch"
+  date: "2025-02-18"
+  url: https://techcrunch.com/2025/02/18/thinking-machines-lab-is-ex-openai-cto-mira-muratis-new-startup/
+  tier: 3
+  lang: en
+
+- id: news-techcrunch-deepmind-2014
+  title: "Google buys DeepMind (January 2014 acquisition report)"
+  publisher: "TechCrunch"
+  date: "2014-01-26"
+  url: https://techcrunch.com/2014/01/26/google-deepmind/
+  tier: 3
+  lang: en
+
+- id: news-siliconangle-sutskever-2024
+  title: "OpenAI co-founder and chief scientist Ilya Sutskever quits"
+  publisher: "SiliconANGLE"
+  date: "2024-05-14"
+  url: https://siliconangle.com/2024/05/14/openai-co-founder-chief-scientist-ilya-sutskever-quits/
+  tier: 3
+  lang: en
+
+- id: news-reuters-sutskever-ssi-2024
+  title: "OpenAI ex-chief scientist Sutskever launches Safe Superintelligence"
+  publisher: "via Benzinga republication of Reuters report"
+  date: "2024-06-19"
+  url: https://www.benzinga.com/news/24/06/39403902/openai-ex-chief-scientist-ilya-sutskever-launches-new-company-a-month-after-quitting-chatgpt-parent
+  tier: 3
+  lang: en
+  note: "Benzinga page returned HTTP 403 to curl on 2026-12-09. URL recovered from search results and retained with this note rather than replaced by a guessed URL."
+
+- id: card-arc-home
+  title: "Alignment Research Center home page"
+  publisher: "Alignment Research Center"
+  url: https://alignment.org/
+  tier: 2
+  lang: en
+
+- id: card-eurekalabs-home
+  title: "Eureka Labs home page"
+  publisher: "Eureka Labs"
+  url: https://eurekalabs.ai/
+  tier: 2
+  lang: en
+
+- id: gov-paris-statement-2025
+  title: "Statement on inclusive and sustainable artificial intelligence for people and the planet (Paris AI Action Summit)"
+  publisher: "Élysée Palace"
+  date: "2025-02-11"
+  url: https://www.elysee.fr/en/emmanuel-macron/2025/02/11/statement-on-inclusive-and-sustainable-artificial-intelligence-for-people-and-the-planet
+  tier: 1
+  lang: en
+
+- id: ec-ai-topics
+  title: "European Commission artificial intelligence topic page (AI Act and GPAI Code of Practice)"
+  publisher: "European Commission"
+  url: https://commission.europa.eu/topics/artificial-intelligence_en
+  tier: 2
+  lang: en
+
+- id: card-worldlabs-atlas
+  title: "Atlas: a world model for spatial intelligence"
+  publisher: "World Labs"
+  date: "2026"
+  url: https://www.worldlabs.ai/blog/atlas
+  tier: 2
+  lang: en

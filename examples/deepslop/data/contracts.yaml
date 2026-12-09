@@ -1,0 +1,69 @@
+# Candidate contracts for Deep Slop (researcher pass).
+# Award values carry attributed_to or cite a tier 1 or tier 2 source (V4).
+
+- id: ctr-amazon-anthropic-2023
+  title_en: "Amazon investment in Anthropic (2023)"
+  institution: anthropic
+  kind: investment
+  award: { value: "4000000000", currency: USD, year: 2023 }
+  winner: amazon
+  status: signed
+  start: "2023-09-25"
+  notes:
+    - "Investment of up to $4 billion for a minority ownership position, announced September 2023."
+  confidence: A
+  sources: [card-amazon-anthropic-2023]
+
+- id: ctr-amazon-anthropic-2024
+  title_en: "Amazon additional investment in Anthropic (2024)"
+  institution: anthropic
+  kind: investment
+  award: { value: "4000000000", currency: USD, year: 2024 }
+  winner: amazon
+  status: signed
+  start: "2024-11-22"
+  notes:
+    - "Additional $4 billion investment announced November 2024, with Anthropic naming AWS its primary training partner."
+  confidence: A
+  sources: [card-amazon-anthropic-2024]
+
+- id: ctr-google-anthropic-2023
+  title_en: "Google investment in Anthropic (2023)"
+  institution: anthropic
+  kind: investment
+  award: { value: "2000000000", currency: USD, year: 2023 }
+  winner: google
+  status: signed
+  start: "2023-10-27"
+  notes:
+    - "Commitment of up to $2 billion agreed in October 2023, reported by Reuters from an Anthropic spokesperson."
+  confidence: B
+  attributed_to: "Reuters reporting, October 2023"
+  sources: [news-reuters-google-anthropic-2023]
+
+- id: ctr-meta-scale-2025
+  title_en: "Meta investment in Scale AI (2025)"
+  institution: scale-ai
+  kind: investment
+  award: { value: "14300000000", currency: USD, year: 2025 }
+  winner: meta
+  status: signed
+  start: "2025-06-12"
+  notes:
+    - "$14.3 billion investment for a 49 percent stake, valuing Scale AI at about $29 billion, reported by CNBC in June 2025."
+  confidence: B
+  attributed_to: "CNBC reporting, June 2025"
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: ctr-nvidia-openai-2025
+  title_en: "NVIDIA letter of intent with OpenAI for 10 gigawatt deployment (2025)"
+  institution: openai
+  kind: compute
+  award: { value: "100000000000", currency: USD, year: 2025 }
+  winner: nvidia
+  status: letter-of-intent
+  start: "2025-09-22"
+  notes:
+    - "Non-binding letter of intent announced September 2025. NVIDIA intends to invest up to $100 billion progressively as at least 10 gigawatts of NVIDIA systems are deployed."
+  confidence: A
+  sources: [card-openai-nvidia-2025, card-nvidia-openai-2025]

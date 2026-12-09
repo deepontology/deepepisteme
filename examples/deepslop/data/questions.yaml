@@ -1,0 +1,20 @@
+# Candidate questions for Deep Slop (researcher pass).
+# Questions are scaffolding. No answer is asserted where the corpus
+# holds competing readings, so both stay open or partial with notes.
+# Relates_to entries name records by id.
+
+- id: q-openai-board-reasons
+  question: "Why did the OpenAI board remove Sam Altman in November 2023?"
+  kind: analytical
+  status: partial
+  relates_to: [openai, sam-altman, helen-toner, bret-taylor]
+  notes: "Three readings are preserved as disputes on the board crisis event: the board statement on candour, the Reuters reporting of a staff letter warning of a breakthrough, and the internal memo account of a communication breakdown. No primary board document is cited in this corpus."
+  sources: [news-reuters-openai-ouster-2023, news-reuters-breakthrough-letter-2023, news-reuters-altman-return-2023]
+
+- id: q-deepseek-total-cost
+  question: "What did it cost in total to train DeepSeek-V3 and DeepSeek-R1?"
+  kind: verification
+  status: open
+  relates_to: [deepseek, mod-deepseek-v3, mod-deepseek-r1]
+  notes: "The V3 paper states $5.576 million for the final training run at an assumed $2 per H800 GPU hour, excluding other expenses. Analysts quoted by Reuters judged total costs much higher. No total cost figure with a stated scope is available in this corpus."
+  sources: [paper-deepseek-v3-2024, news-reuters-deepseek-explainer-2025]

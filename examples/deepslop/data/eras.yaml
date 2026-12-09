@@ -1,0 +1,32 @@
+# Candidate eras for Deep Slop (researcher pass).
+# Eras are analytical theses, not claim records.
+
+- id: era-deep-learning-breakout-2012-2016
+  label_en: "Deep learning breakout (2012-2016)"
+  start: "2012-01-01"
+  end: "2016-12-31"
+  thesis: "ImageNet results, GPU training and game playing demonstrations shifted power toward university labs and the research groups that became DeepMind and FAIR."
+  formula: "Universities + GPU compute > classical ML programmes"
+  accent: "#2563eb"
+  confidence: B
+  sources: [paper-alexnet-2012, paper-alphago-2016]
+
+- id: era-transformer-scaling-2017-2022
+  label_en: "Transformer scaling era (2017-2022)"
+  start: "2017-01-01"
+  end: "2022-11-29"
+  thesis: "The transformer architecture and large scale pretraining concentrated frontier capability in a small number of labs with large compute budgets, while open research papers still set the agenda."
+  formula: "Transformer architecture + scale > bespoke architectures"
+  accent: "#9333ea"
+  confidence: B
+  sources: [paper-transformer-2017, paper-gpt3-2020]
+
+- id: era-generative-deployment-2022-2026
+  label_en: "Generative deployment and governance era (2022-2026)"
+  start: "2022-11-30"
+  end: "2026-12-09"
+  thesis: "ChatGPT made frontier models a mass market product. Power shifted toward capital, compute deals and governments, with safety institutes, export controls and model regulation built after deployment rather than before it."
+  formula: "Deployed products + compute capital + state oversight > paper-first research"
+  accent: "#b45309"
+  confidence: B
+  sources: [card-chatgpt-2022, eurlex-ai-act-2024, paper-intl-safety-report-2025]
