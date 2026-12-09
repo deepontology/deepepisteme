@@ -1,13 +1,13 @@
 /**
  * test/site.ts: the static site builder, live server and new CLI commands.
  *
- * buildSite runs on all three shipped examples into temp directories and
- * asserts the full file set, a 64-hex datasetHash, zero-JS per-record
- * pages (including custom kinds) and the sitemap. The fail-closed path
- * asserts a broken deployment writes nothing. The live server test starts
- * startSiteServer on the built DeepAI site with the desk enabled, fetches
- * the core pages and desk endpoints, and checks path traversal is refused.
- * The CLI tests spawn bin/deepepisteme.js for `site`, `diff` and
+ * buildSite runs on the shipped Ruritania example plus temp-scaffolded AI and
+ * Finance deployments and asserts the full file set, a 64-hex datasetHash,
+ * zero-JS per-record pages (including custom kinds) and the sitemap. The
+ * fail-closed path asserts a broken deployment writes nothing. The live server
+ * test starts startSiteServer on the built Ruritania site with the desk
+ * enabled, fetches the core pages and desk endpoints, and checks path traversal
+ * is refused. The CLI tests spawn bin/deepepisteme.js for `site`, `diff` and
  * `init --template ai`. Every temp directory is removed in a finally.
  */
 
@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Script } from 'node:vm';
+import { initDeployment, type InitTemplate } from '../src/ops/init.ts';
 import { loadDeployment } from '../src/ops/loader.ts';
 import { buildSite } from '../src/site/build.ts';
 import { startSiteServer } from '../src/site/serve.ts';
@@ -108,19 +109,34 @@ interface RecordsIndexEntry {
   jsonUrl: string;
 }
 
-const EXAMPLES: readonly { name: string; extraKind?: string }[] = [
+const ENGINE_SPEC = pathToFileURL(join(ROOT, 'src', 'index.ts')).href;
+
+function localTempDir(label: string): string {
+  const dir = mkdtempSync(join(ROOT, `.tmp-site-${label}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+const SITE_CASES: readonly { name: string; template?: InitTemplate; extraKind?: string }[] = [
   { name: 'ruritania' },
-  { name: 'deepai', extraKind: 'model-release' },
-  { name: 'deepfinance', extraKind: 'filing' }
+  { name: 'ai-scaffold', template: 'ai', extraKind: 'model-release' },
+  { name: 'finance-scaffold', template: 'finance', extraKind: 'filing' }
 ];
 
 async function main(): Promise<void> {
-  // 1. buildSite on all three shipped examples.
-  for (const example of EXAMPLES) {
-    const work = tempDir(example.name);
+  // 1. buildSite on Ruritania and temp-scaffolded AI / Finance templates.
+  for (const example of SITE_CASES) {
+    const work = example.template ? localTempDir(example.name) : tempDir(example.name);
     try {
+      const sourceDir = example.template
+        ? initDeployment(join(work, 'src'), {
+            template: example.template,
+            name: example.name,
+            engineSpecifier: ENGINE_SPEC
+          }).dir
+        : join(ROOT, 'examples', example.name);
       const out = join(work, 'out');
-      const result = await buildSite(join(ROOT, 'examples', example.name), { outDir: out });
+      const result = await buildSite(sourceDir, { outDir: out });
 
       assert(`${example.name}: buildSite ok`, result.ok === true, JSON.stringify(result.findings.slice(0, 3)));
       assert(
@@ -299,24 +315,24 @@ async function main(): Promise<void> {
     }
   }
 
-  // 3. Live server on the built DeepAI site, desk enabled.
+  // 3. Live server on the built Ruritania site, desk enabled.
   {
     const work = tempDir('serve');
     try {
-      const out = join(work, 'deepai-site');
-      const built = await buildSite(join(ROOT, 'examples', 'deepai'), { outDir: out });
-      assert('serve: DeepAI site builds first', built.ok === true);
+      const out = join(work, 'ruritania-site');
+      const built = await buildSite(join(ROOT, 'examples', 'ruritania'), { outDir: out });
+      assert('serve: Ruritania site builds first', built.ok === true);
 
-      const loaded = await loadDeployment(join(ROOT, 'examples', 'deepai'));
+      const loaded = await loadDeployment(join(ROOT, 'examples', 'ruritania'));
       const checked = loaded.engine.check(loaded.raw, loaded.register);
-      assert('serve: DeepAI resolves for the desk', checked.ok && checked.resolved !== undefined);
+      assert('serve: Ruritania resolves for the desk', checked.ok && checked.resolved !== undefined);
 
       if (checked.resolved !== undefined) {
         const handle = await startSiteServer({
           siteDir: out,
           port: 0,
           desk: {
-            dir: join(ROOT, 'examples', 'deepai'),
+            dir: join(ROOT, 'examples', 'ruritania'),
             engine: loaded.engine,
             resolved: checked.resolved
           }
@@ -325,7 +341,7 @@ async function main(): Promise<void> {
           const rootResp = await fetch(`${handle.url}/`);
           assert('serve: GET / is 200', rootResp.status === 200, String(rootResp.status));
           const rootText = await rootResp.text();
-          assert('serve: / names DeepAI', rootText.includes('DeepAI'));
+          assert('serve: / names Ruritania', rootText.includes('Ruritania'));
 
           const exploreResp = await fetch(`${handle.url}/explore/`);
           assert('serve: GET /explore/ is 200', exploreResp.status === 200, String(exploreResp.status));

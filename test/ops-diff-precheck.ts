@@ -47,9 +47,7 @@ function assert(name: string, cond: boolean, detail = '') {
 
 {
   const cases: Array<{ dir: string; name: string }> = [
-    { dir: 'examples/ruritania', name: 'Ruritania' },
-    { dir: 'examples/deepai', name: 'DeepAI' },
-    { dir: 'examples/deepfinance', name: 'DeepFinance' }
+    { dir: 'examples/ruritania', name: 'Ruritania' }
   ];
   for (const { dir, name } of cases) {
     const loaded = await loadDeployment(join(ROOT, dir));
