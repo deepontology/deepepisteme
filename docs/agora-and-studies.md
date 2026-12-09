@@ -1,0 +1,94 @@
+# Optional Community (Agora) and Survey (Studies) Layers
+
+DeepEpisteme keeps its core `kernel` and `atlas` layers completely free of user accounts, databases, and public intake logic. Deployments that want community corrections or pre-registered public surveys opt in through two standalone subpaths:
+
+- `deepepisteme/agora`: Corrections register, conflict tier rule, proposal state machine, mode gate, trust ladder, rate limiting, and splicer bridge.
+- `deepepisteme/studies`: Pre-registered survey instruments, content-hash freezing, append-only commitment ledgers, deterministic exclusion filtering, aggregation, and inter-annotator kappa.
+
+Neither subpath adds any runtime dependency beyond `zod` and `node:crypto`, and neither touches your `data/*.yaml` files or `meta.datasetHash` until a maintainer explicitly merges an accepted edit.
+
+## 1. Agora: public corrections and community governance (`deepepisteme/agora`)
+
+The Agora layer implements the core invariants of the Agora corrections specification:
+
+1. **Only the compiler changes the graph.** Community proposals never write directly to `data/`. Accepted proposals flow through `applyProposalToYaml` (backed by `engine.splicer`) into a pull request checked by `deepepisteme check`.
+2. **A weaker source never overwrites a stronger one.** `classifySourceConflict(recordStrongestTier, newSourceTier)` enforces the tier rule: a stronger source (lower tier number) yields `supersede`, while a weaker or equal source yields `dispute` so both readings stay published.
+3. **Nothing decided is erased.** Every decision (applied, rejected, dispute recorded, dispute resolved, or removed) is appended to a hash-chained `ledger/corrections.jsonl` register outside `data/`. `verifyRegisterChain` proves sequence continuity and SHA-256 `prev_hash` / `hash` integrity.
+4. **Explicit state transitions and self-review blocks.** `canTransition` and `assertTransition` enforce legal status transitions (terminal states `rejected`, `withdrawn`, `lapsed`, `applied`, and `dispute-recorded` can never be silently flipped back to `accepted`). `assertReviewerNotAuthor` prevents any reviewer from deciding their own proposal.
+5. **Opt-in community gates.** `isModeAllowed` enforces `off`, `read-only`, `beta`, and `open` modes; `canPerformWithTrust` gates proposal intents by trust level (`0` to `3`, with level `3` manual-only); `createRateLimiter` provides closure-isolated sliding-window limits; `checkSubmissionAbuse` catches honeypot and duplicate spam.
+
+### Example: hash-chained corrections register (zero database)
+
+```ts
+import {
+  classifySourceConflict,
+  createRegisterLine,
+  verifyRegisterChain,
+  correctionsForRecord
+} from 'deepepisteme/agora';
+
+// A tier-3 press report challenging a tier-1 filing becomes a dispute, never a silent overwrite.
+const conflict = classifySourceConflict(1, 3); // 'dispute'
+
+const line1 = createRegisterLine('genesis', 1, {
+  id: 'corr-2026-001',
+  date: '2026-06-01',
+  target: { kind: 'position', id: 'pos-director-2025' },
+  intent: conflict,
+  outcome: 'dispute-recorded',
+  origin: 'community',
+  changes: [{ field: 'start', old: '2025-01-15', new: '2025-02-01' }],
+  sources: ['press-2025-02'],
+  reason: 'Press report cites February start; primary filing states January 15. Recorded as open dispute.',
+  decided_by: 'maintainer'
+});
+
+const check = verifyRegisterChain([line1]); // { ok: true, errors: [] }
+const history = correctionsForRecord([line1], 'position', 'pos-director-2025');
+```
+
+## 2. Studies: pre-registered surveys and commitment ledgers (`deepepisteme/studies`)
+
+When a deployment runs public surveys, citizen-budget allocations, or inter-annotator reliability studies alongside its corpus, `deepepisteme/studies` enforces methodological transparency before and after data collection:
+
+1. **Pre-registered instrument freeze (`freezeInstrument`, `verifyFrozenInstrument`).** Questions, answer scales, and exclusion rules are validated with `StudyInstrumentSchema` and hashed into a canonical SHA-256 `hash`. Editing a question or relaxing an exclusion rule after launch changes the hash immediately.
+2. **Append-only commitment ledger (`createCommitmentEntry`, `verifyCommitmentLedger`).** Every reporting period logs `received`, `withdrawn`, `replaced`, and `stored` counts linked by `prev_digest` and `digest`. `verifyCommitmentLedger` fails loudly if `received - withdrawn - replaced !== stored`, if periods regress, or if any entry was tampered with.
+3. **Transparent exclusions and deterministic aggregation (`applyExclusions`, `aggregateStudy`).** Exclusions (`withdrawn`, `too-fast`, `incomplete`, `failed-attention`, `duplicate` replacement keeping the latest submission) are applied deterministically and published as explicit counts beside every summary distribution (option counts, shares, mean, median, min, max).
+4. **Inter-annotator reliability (`cohensKappa`, `fleissKappa`).** Pure TypeScript implementations for two-rater and multi-rater agreement scoring over blinded coding runs.
+
+### Example: freeze, verify commitment ledger, and aggregate
+
+```ts
+import {
+  freezeInstrument,
+  createCommitmentEntry,
+  verifyCommitmentLedger,
+  aggregateStudy
+} from 'deepepisteme/studies';
+
+const frozen = freezeInstrument({
+  id: 'priority-survey-2026',
+  version: '1.0.0',
+  title: 'Community Priority Allocation 2026',
+  design_type: 'allocation-online',
+  published_at: '2026-06-01',
+  allocationTotal: 100,
+  questions: [
+    { id: 'q-transit', prompt: 'Share for public transit (%)', type: 'allocation', min: 0, max: 100, required: true }
+  ],
+  exclusions: { minDurationSeconds: 15, requireComplete: true, dropDuplicates: true }
+});
+
+const commit1 = createCommitmentEntry('genesis', {
+  study_id: frozen.instrument.id,
+  period: '2026-06',
+  instrument_hash: frozen.hash,
+  received: 120,
+  withdrawn: 2,
+  replaced: 5,
+  stored: 113
+});
+
+const ledgerCheck = verifyCommitmentLedger([commit1]); // { ok: true, errors: [] }
+const summary = aggregateStudy(frozen.instrument, []);
+```

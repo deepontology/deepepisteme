@@ -2,11 +2,47 @@
 
 [![CI](https://github.com/deepontology/deepepisteme/actions/workflows/ci.yml/badge.svg)](https://github.com/deepontology/deepepisteme/actions/workflows/ci.yml)
 
-DeepEpisteme is the engine of an evidence-graded map of power: the machinery
-that tells a documented fact from a circulating claim at build time, not at
-reading time. Everything about one subject is a deployment, data and not code.
-The engine ships one example deployment, the invented country Ruritania under
-`examples/ruritania/`, and a fork starts by copying it.
+DeepEpisteme is an open-source epistemic engine for evidence-graded knowledge
+ledgers: the machinery that separates a documented fact from a press report, a
+reasoned inference, or a circulating claim at build time, not at reading time.
+Everything about one subject is a deployment (data and configuration, never
+engine code).
+
+The repository ships three example deployments: a country power map
+(`examples/ruritania/`), an AI industry ledger (`examples/deepai/`), and a
+historical and modern finance ledger (`examples/deepfinance/`), plus a project
+scaffolder (`init`), a zero-dependency static site generator (`site`), a local
+Verification Desk (`serve --desk`), optional community corrections (`agora`)
+and pre-registered survey (`studies`) modules, and portable AI subagent
+blueprints (`docs/agents/`).
+
+## Launch a deployment in 60 seconds
+
+```bash
+npx deepepisteme init my-ledger --template ai --name "My Ledger"
+cd my-ledger && npm install
+npm run check
+npm run site
+npm run serve   # local preview + human Verification Desk at /_desk
+```
+
+Available templates: `minimal` (kernel-only), `country`, `ai`, and `finance`.
+Every scaffolded project includes `deployment.ts`, `site.json`, starter YAML
+under `data/`, a `data/contrib/` candidate outbox, `AGENTS.md`, four tailored
+subagent blueprints under `agents/`, and a GitHub Actions workflow.
+
+## Documentation
+
+Full guides live under [docs/](docs/README.md):
+
+- [Getting Started](docs/getting-started.md): from zero to a validated corpus and live static website in 10 minutes.
+- [Deployment Guide](docs/deployment-guide.md): modeling a country, industry, or community archive with `deployment.ts`, `extraKinds`, and `extraRules`.
+- [The Claim Envelope](docs/envelope.md): field-by-field reference for `confidence`, `basis`, `verification`, `sources`, `review`, and `disputes`.
+- [UI Starter Kit](docs/ui-starter.md): customizing `site.json`, editorial themes, Explore, Timeline, Network, Methodology, and zero-JS `/e/<id>` pages + JSON twins.
+- [Operations Guide](docs/ops-guide.md): link/excerpt `precheck`, human Verification Desk (`serve --desk`), canonical `diff`, and CI gates.
+- [Agora and Studies](docs/agora-and-studies.md): opt-in hash-chained public corrections (`deepepisteme/agora`) and pre-registered surveys, commitment ledgers, and kappa (`deepepisteme/studies`).
+- [Architecture](docs/architecture.md): module boundaries, zero-global-state guarantees, and hash determinism.
+- [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
 
 ## The three stages
 
@@ -26,13 +62,17 @@ the handovers that left a gap, and the holders who certainly overlapped. It is a
 derivation, not a rule. The thresholds are the caller's, published beside the
 counts so the counts can be recomputed, and no finding is raised.
 
-## The three layers
+## The layers
 
 | Layer | What belongs in it |
 |---|---|
-| kernel | What a ledger of court cases would need: the time model, the basis ladder, the claim envelope, reviews and disputes, the exception register, the rule runner, canonical bytes and the dataset hash, the splicer, the source, question, hypothesis and verification kinds. `src/kernel/` |
-| atlas | What a map of power of another country would need: seventeen record kinds, one file each under `src/atlas/kinds/`, the default vocabulary a deployment extends or trims, the rules under `src/atlas/rules/`, the name matcher |
-| deployment | One subject: languages, the gazette vocabulary, the registry list, the bounding box, reviewer labels, word lists for the matcher, region kinds, any extra kind or rule. A deployment is an object, never engine code |
+| kernel | What any evidence-graded ledger needs: the time model, the basis ladder, the claim envelope, reviews and disputes, the exception register, the rule runner, canonical bytes and the dataset hash, the splicer, encoding and origin checks, and the source, question, hypothesis and verification kinds. `src/kernel/` |
+| atlas | Opt-in power-map and institutional layer: seventeen record kinds under `src/atlas/kinds/`, default vocabulary and extensible taxonomies, rules under `src/atlas/rules/`, succession chains, narrative consistency, and the bilingual entity matcher. Set `atlas: { include: false }` for kernel-only deployments. |
+| ops | Operational harness: deployment loader, canonical `diff`, live URL/excerpt `precheck`, generalized Verification Desk, and project scaffolder (`init`). `src/ops/` |
+| site | Zero-dependency archival-editorial static site generator (`buildSite`) and local preview + Verification Desk HTTP server (`serveSite`). `src/site/` |
+| agora | Opt-in public corrections register: typed proposals, workflow transitions, hash-chained `corrections.jsonl`, trust policies, rate limits, and splicer application. `src/agora/` |
+| studies | Opt-in pre-registered survey instruments: frozen instrument hashing, digest-chained commitment ledger, deterministic exclusions, aggregation, and Cohen's / Fleiss' kappa. `src/studies/` |
+| deployment | One subject: languages, primary-source vocabulary, registries, bounding box, reviewer labels, matcher word lists, custom `extraKinds` and `extraRules`. A deployment is an object, never engine code. |
 
 Nothing is module state. `createEngine(deployment)` returns functions closed
 over one deployment, so two engines in one process cannot see each other.
@@ -44,13 +84,19 @@ A deployment is one object, validated by `createEngine` before anything runs
 to copy is `examples/ruritania/deployment.ts`.
 
 - `name`, `time` (`floor`, `cutoff`, `beforeWindowYears`, `approxSlackDays`)
-- `translatedLocales`, `sourceLanguages` (must include `en`)
-- `gazette`: `vocabulary` and `sourcePrefixes`, what counts as a primary source
-- `registry`: `label`, `idLabel` and the `registries` a company registration may name
-- `bbox`, `reviewerLabels`, `index` (the basis discount weights)
-- `vocabulary`: starts from `atlasDefaults.vocabulary`, extended or trimmed
-- `matcher`: `particles`, `functionWords`, `splittablePrefixes`, `surnameHeads`
-- `extraKinds`, `extraRules`: kinds and rules only this deployment has
+- `translatedLocales` (optional, defaults to empty), `sourceLanguages` (non-empty, no duplicates)
+- `defaultSourceLanguage` (optional, defaults to `en`; must be one of `sourceLanguages`)
+- `gazette` (optional): `vocabulary` and `sourcePrefixes`, what counts as a primary source. `primarySource` is an alias with the same shape. When both are omitted, the primary-source check is disabled
+- `registry` (optional): `label`, `idLabel` and the `registries` a company registration may name; when omitted, no registries are named
+- `bbox` (optional, validated when present: finite numbers, `-180 <= lonMin <= lonMax <= 180`, `-90 <= latMin <= latMax <= 90`)
+- `reviewerLabels` (optional, defaults to empty), `index` (optional, defaults to `atlasDefaults.index`: the basis discount weights)
+- `atlas` (optional, defaults to `{ include: true }`): set `atlas: { include: false }` to build an engine with only the kernel kinds and rules
+- `vocabulary`: required when the atlas is included, optional when it is not. Starts from `atlasDefaults.vocabulary`, extended or trimmed. `layers`, `institutionTypes` and `relationshipTypes` must be non-empty and `edgeDirection` must match `relationshipTypes`; `influenceChannels`, `agreementKinds`, `placeKinds` and `regionKinds` may be empty or omitted
+- `taxonomies` (optional): override lists such as `eventCategories`, `contractKinds` or `companyStatuses`; each provided list must be non-empty with no duplicates
+- `moneyYearRange` (optional): `{ min, max }` finite integers with `min <= max`; defaults to `DEFAULT_MONEY_YEAR_RANGE`
+- `matcher` (optional, each list defaults to empty): `particles`, `functionWords`, `splittablePrefixes`, `surnameHeads`
+- `matcherOptions` (optional): default matcher options, merged under the options of each `engine.match` call
+- `extraKinds`, `extraRules`: kinds and rules only this deployment has. An extra kind may not reuse a kernel kind name, or an atlas kind name when the atlas is included. A claim-bearing extra kind may set `requiresSources: true` to require a cited source (V12), and may set `dated` to receive full interval resolution
 
 A deployment directory carries `deployment.ts` (default-exporting the
 object) and `data/`, one YAML list per registered kind named by the kind's
@@ -60,16 +106,27 @@ break a named rule on purpose until a date: list them in
 engine reports the entry when its deadline passes instead of silently
 dropping it.
 
-## Running check
+## CLI commands
 
 ```bash
+npx deepepisteme init <dir> --template <minimal|country|ai|finance> --name "<Name>"
 npx deepepisteme check examples/ruritania
+npx deepepisteme check examples/deepai
+npx deepepisteme check examples/deepfinance
+npx deepepisteme build examples/ruritania --out dist
+npx deepepisteme site examples/deepai --out dist-site
+npx deepepisteme serve examples/deepai --port 4173 --desk
+npx deepepisteme diff before/dataset.json after/dataset.json
+npx deepepisteme precheck examples/deepai --out precheck.jsonl
 ```
 
-`<dir>` is a deployment directory as above. The command loads the
-deployment, parses every record, resolves and validates them, and exits 0
-when no finding is an error, printing warnings as it goes. It exits 1 naming
-every finding otherwise, and 2 when the directory is not a deployment.
+- `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).
+- `check`: loads the deployment, parses, resolves, and validates every record; exits `0` when clean (printing warnings), `1` on validation errors, and `2` when the directory is not a deployment.
+- `build`: runs `check`, fails closed without writing on any error, and emits `dataset.json` (with canonical `datasetHash`), `sources.csv`, `interval-trims.json`, and `llms.txt` into `--out` (default `<dir>/dist`).
+- `site`: runs `check` and generates the complete zero-dependency static website (Overview, Explore + Inspector, Events 3-face Growth-Rings/Timeline/List, Timeline, Network 3-mode Map/Dots/Matrix, 3D Orthographic Globe, 6-Index Rankings with live weight sliders, Methodology, global `Cmd+K` / `/` Search Palette, zero-JS `/e/<slug>/` pages + `/e/<slug>.json` twins, `sitemap.xml`, `llms.txt`, and dataset exports) into `--out` (default `<dir>/dist-site`).
+- `serve`: builds the site and serves it over local HTTP (`127.0.0.1`); pass `--desk` to mount the human Verification Desk at `/_desk`.
+- `diff`: prints a canonical semantic diff between two `dataset.json` files (ignoring `meta.generated`).
+- `precheck`: fetches cited source URLs, checks HTTP status and cited excerpts (falling back to Wayback snapshots on dead URLs), and emits JSONL.
 
 ## Adding a rule
 
@@ -93,6 +150,7 @@ this table does not run in the engine.
 | V12 | Every claim record cites at least one source, or is a live exception |
 | V25 | A grade-A claim record cites a tier-1 or tier-2 source, or is a live exception |
 | V27 | A basis override carries a review, reasoning, a falsifier where owed, a source and a reason |
+| V33 | A record marked verified carries a review made by a human as a source check |
 | V4 / V5 | A contract award value is attributed or backed by a tier-1 or tier-2 source |
 | V10 | A place has a parent region, a real owner if it names one, and coordinates for the map |
 | V16 | Duplicate relationships on the same key with overlapping intervals fail |
@@ -106,6 +164,7 @@ this table does not run in the engine.
 | V32 | A vacancy names a known, non-seated office and overlaps no titular holder or other vacancy |
 | V22 | A clamped interval is published with its record |
 | V9 | An influence edge is attached to a position or a documented edge |
+| V14 | Directed edge endpoints have the kinds fixed by the ontology |
 
 ## The claim envelope
 
@@ -117,19 +176,23 @@ field reading, with the rules that read each one and a worked example, is
 ## Imports
 
 The package ships TypeScript source, as its consumers run it. The entry
-points are the exports in `package.json`: `.` (createEngine, createTime,
-atlasDefaults, the types), `./kernel` and `./kernel/time`, the interval
-resolver alone, so a browser bundle that needs only dates pulls in no schema
-library, and `./atlas`, the seventeen record-kind schema factories
-(`personSchema(literals)` and the rest): `z.infer` of a factory's result is the
-record type, which `engine.kinds` does not carry. A consumer that parses one
-record at a time reads the schema `engine.parse` uses from
-`engine.schemaOf(kind, register?)`, closed over the claim envelope and that
-call's exception register (or a function returning it, read at every parse, for
-a schema built once); an unknown kind throws.
+points in `package.json` are:
 
-The v0.1 import paths `deepepisteme/time`, `/claim`, `/validate`, `/emit`,
-`/match`, `/parameters` are replaced by the exports in `package.json`.
+- `.`: `createEngine`, `createTime`, `atlasDefaults`, `atlasTaxonomies`, `DEFAULT_MONEY_YEAR_RANGE`, `createMatcher`, `normalise`, and core types.
+- `./kernel`: domain-neutral kernel modules (`basis`, `time`, `envelope`, `exceptions`, `kinds`, `rules`, `splicer`, `canonical`, `encoding`, `origins`).
+- `./kernel/time`: the interval resolver alone (zero imports, safe for lightweight browser bundles).
+- `./atlas`: the seventeen record-kind schema factories (`personSchema(literals)`, etc.) and narrative consistency helpers (`checkNarrative`, `unreferencedCount`).
+- `./atlas/vocabulary`: browser-safe vocabulary and taxonomy defaults (`atlasDefaults`, `atlasTaxonomies`, `DEFAULT_MONEY_YEAR_RANGE`).
+- `./match`: browser-safe bilingual entity matcher (`createMatcher`, `normalise`).
+- `./ops`: deployment loader, canonical diff, source precheck, Verification Desk, and project scaffolder (`initDeployment`).
+- `./site`: static site generator (`buildSite`), site config/XSS helpers, editorial theme renderer, and local preview/desk server (`startSiteServer`).
+- `./agora`: opt-in public corrections register, workflow transitions, hash chain, governance, and splicer application.
+- `./studies`: opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, aggregation, and Cohen's / Fleiss' kappa.
+
+A consumer that parses one record at a time reads the schema `engine.parse`
+uses from `engine.schemaOf(kind, register?)`, closed over the claim envelope
+and that call's exception register (or a function returning it, read at every
+parse, for a schema built once); an unknown kind throws.
 
 ## Quick start
 

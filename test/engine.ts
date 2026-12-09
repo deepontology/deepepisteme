@@ -1,6 +1,5 @@
 /**
- * test/engine.ts: createEngine: validation, this slice's parts, and the
- * default engine the v0.1 modules delegate to.
+ * test/engine.ts: createEngine: validation and this slice's parts.
  *
  * The envelope checks here are the point of the slice: the exception sets are
  * passed in and may change between parses, with no configure function and no
@@ -11,7 +10,6 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { createEngine, type Deployment, type RawDataset } from '../src/engine.ts';
 import { ruritania } from '../examples/ruritania/deployment.ts';
-import { legacyDeployment, legacyEngine } from '../src/legacy.ts';
 
 let failures = 0;
 let passes = 0;
@@ -52,7 +50,7 @@ assert('parse is built', engine.parse({}, undefined).findings.length === 0);
   assert('check of an empty dataset is ok and carries the resolved dataset', checked.ok && checked.findings.length === 0 && !!checked.resolved);
 }
 assert('kinds is built', engine.kinds.size === 21);
-assert('rules is built', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9');
+assert('rules is built', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14');
 
 // resolve: the interval of every dated record kind, settled the way the
 // consumer's build settles it before emitting.
@@ -197,15 +195,15 @@ assert(
 assert(
   'a duplicate matcher word list entry is refused',
   throwsWith(
-    () => createEngine({ ...ruritania, matcher: { ...ruritania.matcher, surnameHeads: ['ben', 'ben'] } }),
+    () => createEngine({ ...ruritania, matcher: { ...ruritania.matcher!, surnameHeads: ['ben', 'ben'] } }),
     'matcher.surnameHeads has a duplicate entry'
   )
 );
 
 // Deployment validation: a malformed deployment is a programming error.
 {
-  const v = ruritania.vocabulary;
-  const withVocab = (patch: Partial<Deployment['vocabulary']>): Deployment => ({
+  const v = ruritania.vocabulary!;
+  const withVocab = (patch: Partial<NonNullable<Deployment['vocabulary']>>): Deployment => ({
     ...ruritania,
     vocabulary: { ...v, ...patch }
   });
@@ -259,7 +257,7 @@ assert(
       () =>
         createEngine({
           ...ruritania,
-          index: { discount: { ...ruritania.index.discount, reported: 2 } }
+          index: { discount: { ...ruritania.index!.discount, reported: 2 } }
         }),
       'between 0 and 1'
     )
@@ -500,21 +498,6 @@ assert(
   assert('an undefined method is never a claim', over(undefined, []) === false);
 }
 
-// The default engine the v0.1 modules delegate to is the Ruritania deployment
-// in everything those modules read.
-{
-  const fields = ['name', 'time', 'gazette', 'registry', 'bbox', 'index', 'vocabulary', 'matcher'] as const;
-  for (const field of fields) {
-    const a = JSON.stringify(legacyDeployment[field]);
-    const b = JSON.stringify(ruritania[field]);
-    assert(`legacy deployment agrees with Ruritania on ${field}`, a === b, `${a} / ${b}`);
-  }
-  assert(
-    'the legacy engine answers with the Ruritania cutoff',
-    legacyEngine.time.cutoff === createEngine(ruritania).time.cutoff
-  );
-}
-
 // schemaOf: the schema parse() reads a kind with, for a caller that parses one
 // record at a time.
 {
@@ -556,6 +539,9 @@ assert(
 {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string> };
   assert('package.json exports ./atlas', pkg.exports['./atlas'] === './src/atlas/index.ts');
+  assert('package.json exports ./atlas/vocabulary', pkg.exports['./atlas/vocabulary'] === './src/atlas/vocabulary.ts');
+  const vocabulary = await import('../src/atlas/vocabulary.ts');
+  assert('./atlas/vocabulary exports the atlas defaults', !!vocabulary.atlasDefaults && !!vocabulary.atlasTaxonomies);
   const atlas = await import('../src/atlas/index.ts');
   const factories = Object.keys(atlas).filter((name) => /Schema$/.test(name) && name !== 'relationshipRefines');
   assert('./atlas exports the seventeen kind factories', factories.length === 17, factories.join(', '));

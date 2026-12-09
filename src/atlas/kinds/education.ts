@@ -4,6 +4,7 @@
  *
  * `institution` is the graph entity when the school has a record, null when
  * it does not; a school with no record is not a reason to drop the degree.
+ * The kind taxonomy is a literal the deployment may override.
  *
  * Ported from the consumer's schema.
  */
@@ -12,10 +13,17 @@ import { z } from 'zod';
 import { slug } from '../../kernel/envelope.ts';
 import { EvidenceSchema } from '../../kernel/evidence.ts';
 import { claimFields, dateToken, translatable } from '../../kernel/kinds.ts';
+import { atlasTaxonomies } from '../vocabulary.ts';
 import type { AtlasLiterals } from './index.ts';
+
+/** An enum over the deployment's list; an empty list matches nothing. */
+function enumOf(values: readonly string[]) {
+  return values.length > 0 ? z.enum(values as unknown as [string, ...string[]]) : z.never();
+}
 
 /** The education kind's object schema, before the envelope is applied. */
 export function educationSchema(l: AtlasLiterals) {
+  const educationKinds = l.educationKinds ?? atlasTaxonomies.educationKinds;
   return z.strictObject({
     id: slug,
     person: slug,
@@ -26,7 +34,7 @@ export function educationSchema(l: AtlasLiterals) {
     degree_ar: z.string().optional(),
     field: z.string().optional(),
     ...translatable('field', l.translatedLocales),
-    kind: z.enum(['phd', 'masters', 'licence', 'baccalaureate', 'certificate', 'other']),
+    kind: enumOf(educationKinds),
     start: dateToken.optional(),
     end: dateToken.optional(),
     notes: z.array(z.string()).default([]),

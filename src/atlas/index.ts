@@ -10,12 +10,17 @@
  * schemas it parses with come from `engine.schemaOf`, which closes a kind over
  * the claim envelope exactly as `engine.parse` does.
  *
+ * The module also exports the defaults a deployment starts from (the atlas
+ * vocabulary and taxonomies, the money year window), the kinds that must cite
+ * a source, and the dated-kind rows the resolver reads.
+ *
  * This module imports no package beyond zod and the kernel, so it is safe to
  * load from a build script and from a type position alike.
  */
 
 export {
   agreementSchema,
+  ATLAS_REQUIRED_SOURCE_KINDS,
   companySchema,
   contractSchema,
   createAtlasKinds,
@@ -36,3 +41,7 @@ export {
   worldClaimSchema
 } from './kinds/index.ts';
 export type { AtlasLiterals } from './kinds/index.ts';
+export { DATED_KINDS } from './resolve.ts';
+export type { DatedKind } from './resolve.ts';
+export { atlasDefaults, atlasTaxonomies, DEFAULT_MONEY_YEAR_RANGE } from './vocabulary.ts';
+export * from './consistency.ts';

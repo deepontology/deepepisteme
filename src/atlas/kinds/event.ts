@@ -4,7 +4,8 @@
  *
  * Ported from the consumer's schema. Claim-bearing: parse() applies the
  * envelope per call. `sources` is required with at least one entry; the
- * category enum is the kind's own taxonomy, unchanged by a deployment.
+ * category taxonomy is a literal the deployment may override, falling back to
+ * the atlas default.
  */
 
 import { z } from 'zod';
@@ -13,10 +14,17 @@ import { slug } from '../../kernel/envelope.ts';
 import { EvidenceSchema } from '../../kernel/evidence.ts';
 import { DisputeSchema } from '../../kernel/review.ts';
 import { claimAxes, dateToken, translatable } from '../../kernel/kinds.ts';
+import { atlasTaxonomies } from '../vocabulary.ts';
 import type { AtlasLiterals } from './index.ts';
+
+/** An enum over the deployment's list; an empty list matches nothing. */
+function enumOf(values: readonly string[]) {
+  return values.length > 0 ? z.enum(values as unknown as [string, ...string[]]) : z.never();
+}
 
 /** The event kind's object schema, before the envelope is applied. */
 export function eventSchema(l: AtlasLiterals) {
+  const eventCategories = l.eventCategories ?? atlasTaxonomies.eventCategories;
   return z.strictObject({
     id: slug,
     date: dateToken,
@@ -25,19 +33,7 @@ export function eventSchema(l: AtlasLiterals) {
     title_en: z.string().min(3),
     title_fr: z.string().optional(),
     title_ar: z.string().optional(),
-    category: z.enum([
-      'political',
-      'military',
-      'security',
-      'economic',
-      'constitutional',
-      'election',
-      'protest',
-      'legal',
-      'award',
-      'investigation',
-      'media'
-    ]),
+    category: enumOf(eventCategories),
     /** Finer cut than category, for the timeline lanes. */
     subcategory: z.string().optional(),
     /** Place ids. */
@@ -65,7 +61,7 @@ export function eventSchema(l: AtlasLiterals) {
     /** Required for inferred claims. (V18) */
     reasoning: z.string().optional(),
     falsifiable_by: z.string().optional(),
-    /** V27 — why the authored `basis` overrides the grade-implied basis. */
+    /** V27: why the authored `basis` overrides the grade-implied basis. */
     basis_override_reason: z.string().optional(),
     ...claimAxes,
     evidence: z.array(EvidenceSchema).optional(),

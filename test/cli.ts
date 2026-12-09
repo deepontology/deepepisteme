@@ -1,19 +1,22 @@
 /**
- * test/cli.ts: the `deepepisteme check <dir>` command, as a child process.
+ * test/cli.ts: the `deepepisteme check <dir>` and `deepepisteme build <dir>` commands, as child processes.
  *
- * The bin launcher is what a caller runs (`npx deepepisteme check <dir>`), so
- * the test spawns it with node and reads its exit code and output: 0 on the
- * example deployment, 1 on a copy with one record broken. The copy is built
- * in the OS temp directory and removed afterwards; its deployment's imports
- * are rewritten to the engine's absolute paths, because the relative path
- * only resolves inside examples/.
+ * The bin launcher is what a caller runs (`npx deepepisteme check <dir>` /
+ * `npx deepepisteme build <dir>`), so the test spawns it with node and reads
+ * its exit code and output: 0 on the example deployment, 1 on a copy with
+ * one record broken. Copies and build outputs are placed in the OS temp
+ * directory and removed afterwards; a copied deployment's imports are
+ * rewritten to the engine's absolute paths, because the relative path only
+ * resolves inside examples/.
  */
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createEngine } from '../src/engine.ts';
+import ruritania from '../examples/ruritania/deployment.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = join(ROOT, 'bin', 'deepepisteme.js');
@@ -31,54 +34,223 @@ function assert(name: string, cond: boolean, detail = '') {
   }
 }
 
-/** One run of the command, as a child process, from the package root. */
+/** One run of the CLI, as a child process, from the package root. */
+function runCli(args: readonly string[]) {
+  return spawnSync(process.execPath, [BIN, ...args], { cwd: ROOT, encoding: 'utf8' });
+}
+
 function check(dir: string) {
-  return spawnSync(process.execPath, [BIN, 'check', dir], { cwd: ROOT, encoding: 'utf8' });
+  return runCli(['check', dir]);
 }
 
-// Exit 0 on the example deployment, the one a clone ships with.
-{
-  const run = check(join('examples', 'ruritania'));
-  assert('the command exits 0 on the example deployment', run.status === 0, `${run.status} ${run.stdout}${run.stderr}`);
-  assert('the command reports what it checked', /checks clean/.test(run.stdout), `${run.stdout}${run.stderr}`);
+function build(dir: string, outDir?: string) {
+  return runCli(outDir ? ['build', dir, '--out', outDir] : ['build', dir]);
 }
 
-// Exit 1 on a copy with one record broken: a second company carrying the
-// registration number the example already uses, V3's unique half. No schema
-// sees it, so the finding has to come from the rule register.
-{
-  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-check-'));
-  try {
-    const copy = join(work, 'ruritania');
-    cpSync(join(ROOT, 'examples', 'ruritania'), copy, { recursive: true });
+function makeBrokenCopy(work: string): string {
+  const copy = join(work, 'ruritania');
+  cpSync(join(ROOT, 'examples', 'ruritania'), copy, { recursive: true });
 
-    const dep = readFileSync(join(copy, 'deployment.ts'), 'utf8');
-    writeFileSync(
-      join(copy, 'deployment.ts'),
-      dep.replaceAll('../../src/', `${pathToFileURL(join(ROOT, 'src')).href}/`)
-    );
+  const dep = readFileSync(join(copy, 'deployment.ts'), 'utf8');
+  writeFileSync(
+    join(copy, 'deployment.ts'),
+    dep.replaceAll('../../src/', `${pathToFileURL(join(ROOT, 'src')).href}/`)
+  );
 
-    const companies = readFileSync(join(copy, 'data', 'companies.yaml'), 'utf8');
-    writeFileSync(
-      join(copy, 'data', 'companies.yaml'),
-      `${companies}
+  const companies = readFileSync(join(copy, 'data', 'companies.yaml'), 'utf8');
+  writeFileSync(
+    join(copy, 'data', 'companies.yaml'),
+    `${companies}
 - id: ruritania-railways-again
   legal_name_en: "Ruritanian Railways Company (a second record)"
   registration: { registry: company-register, number: "CRN-1001", date: "1962-09-01" }
   sources: [gazette-2022-decree-44]
 `
-    );
+  );
+  return copy;
+}
 
+// 1. check: Exit 0 on the example deployment, the one a clone ships with.
+{
+  const run = check(join('examples', 'ruritania'));
+  assert('check exits 0 on the example deployment', run.status === 0, `${run.status} ${run.stdout}${run.stderr}`);
+  assert('check reports what it checked', /checks clean/.test(run.stdout), `${run.stdout}${run.stderr}`);
+}
+
+// 2. check: Exit 1 on a copy with one record broken (duplicate V3 company).
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-check-'));
+  try {
+    const copy = makeBrokenCopy(work);
     const run = check(copy);
-    assert('the command exits 1 on the broken copy', run.status === 1, `${run.status} ${run.stdout}${run.stderr}`);
+    assert('check exits 1 on the broken copy', run.status === 1, `${run.status} ${run.stdout}${run.stderr}`);
     assert(
-      'the failure names V3 and the record that broke it',
+      'check failure names V3 and the record that broke it',
       /V3/.test(run.stderr) && /ruritania-railways-again/.test(run.stderr),
       run.stderr
     );
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+// 3. build: Two independent builds of examples/ruritania produce identical datasetHash.
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-build-'));
+  try {
+    const out1 = join(work, 'out1');
+    const out2 = join(work, 'out2');
+
+    const run1 = build(join('examples', 'ruritania'), out1);
+    const run2 = build(join('examples', 'ruritania'), out2);
+
+    assert('build exits 0 on the first run', run1.status === 0, `${run1.status} ${run1.stdout}${run1.stderr}`);
+    assert('build exits 0 on the second run', run2.status === 0, `${run2.status} ${run2.stdout}${run2.stderr}`);
+
+    for (const file of ['dataset.json', 'sources.csv', 'interval-trims.json', 'llms.txt']) {
+      assert(`build creates ${file}`, existsSync(join(out1, file)), join(out1, file));
+    }
+
+    const datasetPath1 = join(out1, 'dataset.json');
+    const datasetPath2 = join(out2, 'dataset.json');
+    if (existsSync(datasetPath1) && existsSync(datasetPath2)) {
+      const dataset1 = JSON.parse(readFileSync(datasetPath1, 'utf8')) as {
+        meta: {
+          jurisdiction: string;
+          generated: string;
+          counts: Record<string, number>;
+          datasetHash: string;
+        };
+        position?: Array<{ id: string; basis?: string; interval?: unknown }>;
+      };
+      const dataset2 = JSON.parse(readFileSync(datasetPath2, 'utf8')) as {
+        meta: {
+          jurisdiction: string;
+          generated: string;
+          datasetHash: string;
+        };
+      };
+
+      assert(
+        'dataset.json carries meta.jurisdiction === "Ruritania"',
+        dataset1.meta?.jurisdiction === 'Ruritania',
+        String(dataset1.meta?.jurisdiction)
+      );
+      assert(
+        'dataset.json carries a 64-hex-char meta.datasetHash',
+        /^[0-9a-f]{64}$/.test(dataset1.meta?.datasetHash ?? ''),
+        String(dataset1.meta?.datasetHash)
+      );
+      assert(
+        'datasetHash is identical across two separate builds',
+        dataset1.meta.datasetHash === dataset2.meta.datasetHash,
+        `${dataset1.meta.datasetHash} !== ${dataset2.meta.datasetHash}`
+      );
+
+      const engine = createEngine(ruritania);
+      assert(
+        'datasetHash is recomputable via engine.canonical.hash',
+        engine.canonical.hash(dataset1) === dataset1.meta.datasetHash
+      );
+      assert(
+        'resolved records attach derived basis and interval',
+        Array.isArray(dataset1.position) &&
+          dataset1.position.length > 0 &&
+          dataset1.position.every((p) => typeof p.basis === 'string' && p.interval !== undefined)
+      );
+
+      const csvLines = readFileSync(join(out1, 'sources.csv'), 'utf8').trimEnd().split('\n');
+      assert(
+        'sources.csv starts with expected RFC 4180 header',
+        csvLines[0] === 'id,title,publisher,tier,lang,date,url',
+        csvLines[0]
+      );
+      assert('sources.csv has one row per source', csvLines.length === 1 + (dataset1.meta.counts.source ?? 0));
+
+      const trims = JSON.parse(readFileSync(join(out1, 'interval-trims.json'), 'utf8'));
+      assert('interval-trims.json is a JSON array', Array.isArray(trims));
+
+      const llms = readFileSync(join(out1, 'llms.txt'), 'utf8');
+      assert(
+        'llms.txt names Ruritania, datasetHash, and exported files',
+        llms.includes('Ruritania') &&
+          llms.includes(dataset1.meta.datasetHash) &&
+          llms.includes('dataset.json') &&
+          llms.includes('sources.csv') &&
+          llms.includes('interval-trims.json'),
+        llms
+      );
+
+      assert(
+        'build stdout names dir, outDir, and datasetHash',
+        run1.stdout.includes('ruritania') &&
+          run1.stdout.includes(out1) &&
+          run1.stdout.includes(dataset1.meta.datasetHash),
+        run1.stdout
+      );
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// 4. build: Default --out writes to <dir>/dist.
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-build-default-'));
+  try {
+    const copy = join(work, 'ruritania');
+    cpSync(join(ROOT, 'examples', 'ruritania'), copy, { recursive: true });
+    const dep = readFileSync(join(copy, 'deployment.ts'), 'utf8');
+    writeFileSync(
+      join(copy, 'deployment.ts'),
+      dep.replaceAll('../../src/', `${pathToFileURL(join(ROOT, 'src')).href}/`)
+    );
+    const run = build(copy);
+    assert('build without --out exits 0', run.status === 0, `${run.status} ${run.stdout}${run.stderr}`);
+    assert(
+      'build without --out writes to <dir>/dist/dataset.json',
+      existsSync(join(copy, 'dist', 'dataset.json'))
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// 5. build: Fail-closed on a broken copy (does not write dataset.json).
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-build-broken-'));
+  try {
+    const copy = makeBrokenCopy(work);
+    const brokenOut = join(work, 'broken-out');
+    const run = build(copy, brokenOut);
+
+    assert('build exits 1 on the broken copy', run.status === 1, `${run.status} ${run.stdout}${run.stderr}`);
+    assert(
+      'build failure names V3 and the record that broke it',
+      /V3/.test(run.stderr) && /ruritania-railways-again/.test(run.stderr),
+      run.stderr
+    );
+    assert(
+      'build is fail-closed and does not create dataset.json',
+      !existsSync(join(brokenOut, 'dataset.json'))
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// 6. usage and missing deployment exit 2.
+{
+  const badUsage = runCli(['unknown']);
+  assert('unknown command exits 2', badUsage.status === 2, String(badUsage.status));
+  assert(
+    'unknown command prints usage message',
+    badUsage.stderr.includes('usage: deepepisteme <check|build> <deployment-dir> [--out <dir>]'),
+    badUsage.stderr
+  );
+
+  const missingDir = build(join(tmpdir(), 'deepepisteme-does-not-exist-xyz'));
+  assert('missing deployment exits 2', missingDir.status === 2, String(missingDir.status));
 }
 
 console.log(`\n${passes}/${passes + failures} checks passed\n`);

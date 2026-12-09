@@ -1,0 +1,61 @@
+# DeepFinance: corporate records registered under sec-edgar (V3).
+
+- id: alder-bank
+  legal_name_en: "Alder & Co. Bank N.A."
+  legal_form: "National banking association"
+  registration: { registry: sec-edgar, number: "0001048291", date: "1995-03-01" }
+  cin: "0001048291"
+  status: active
+  founded: "1888-05-01"
+  capital: { amount: 4200000000, currency: USD, date: "2025-12-31" }
+  state_owned: false
+  activities: [commercial lending, institutional custody, treasury underwriting]
+  notes:
+    - "CIK 0001048291 registered on SEC EDGAR."
+  confidence: A
+  sources: [sec-alder-10k-2025]
+
+- id: meridian-capital
+  legal_name_en: "Meridian Capital Partners LP"
+  legal_form: "Limited partnership"
+  registration: { registry: sec-edgar, number: "0001583902", date: "2011-04-12" }
+  cin: "0001583902"
+  status: active
+  founded: "2011-02-01"
+  capital: { amount: 1850000000, currency: USD, date: "2025-12-31" }
+  state_owned: false
+  activities: [credit arbitrage, institutional asset management]
+  notes:
+    - "Files quarterly Form 13F-HR institutional holdings reports."
+  confidence: A
+  sources: [sec-meridian-13f-2025q4]
+
+- id: northstar-clearing
+  legal_name_en: "Northstar Clearing Corporation"
+  legal_form: "C corporation"
+  registration: { registry: sec-edgar, number: "0001764410", date: "2019-05-14" }
+  cin: "0001764410"
+  status: active
+  founded: "2006-09-15"
+  capital: { amount: 950000000, currency: USD, date: "2025-12-31" }
+  state_owned: false
+  activities: [derivatives clearing, tri-party settlement]
+  notes:
+    - "Registered clearing agency with common equity held by clearing members and funds."
+  confidence: A
+  sources: [sec-northstar-s1-2019, sec-northstar-10k-2025]
+
+- id: kestrel-credit
+  legal_name_en: "Kestrel Credit Corp."
+  legal_form: "C corporation"
+  registration: { registry: sec-edgar, number: "0001812095", date: "2016-06-01" }
+  cin: "0001812095"
+  status: liquidated
+  founded: "2016-04-01"
+  capital: { amount: 310000000, currency: USD, date: "2023-12-31" }
+  state_owned: false
+  activities: [structured repo financing, private credit]
+  notes:
+    - "Entered court-supervised liquidation in July 2024."
+  confidence: A
+  sources: [court-kestrel-examiner-2024]

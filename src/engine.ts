@@ -32,7 +32,6 @@ import {
   type VerificationValue
 } from './kernel/basis.ts';
 import {
-  REQUIRED_SOURCE_KINDS,
   SCHEMA_RULE,
   issueRule,
   nonBlank,
@@ -46,7 +45,8 @@ import {
   ReviewSchema as ReviewSchemaT,
   createReviewSchema,
   reviewOverclaims as reviewOverclaimsIn,
-  type GazetteVocabulary
+  type GazetteVocabulary,
+  type PrimarySourceVocabulary
 } from './kernel/review.ts';
 import {
   NO_EXCEPTIONS,
@@ -55,6 +55,7 @@ import {
   type EnvelopeExceptions,
   type ExceptionRegister
 } from './kernel/exceptions.ts';
+import type { DatedKindSpec } from './kernel/kinds.ts';
 import {
   KERNEL_KIND_NAMES,
   createKernelKinds,
@@ -75,7 +76,6 @@ import { hash as canonicalHash, project as canonicalProject, type CanonicalOptio
 import { createMatcher, type MatchEntity, type Matcher, type MatcherOptions } from './atlas/match.ts';
 import { createAtlasKinds, type AtlasLiterals } from './atlas/kinds/index.ts';
 import { ATLAS_RULES } from './atlas/rules/index.ts';
-import { DATED_KINDS } from './atlas/resolve.ts';
 
 export type { ResolvedInterval, Time, TimeParameters };
 export type { BasisValue, ConfidenceValue, VerificationValue };
@@ -93,7 +93,18 @@ export type {
   RuleName
 } from './atlas/match.ts';
 export type { EnvelopeTexts, SourceRelationValue } from './kernel/envelope.ts';
-export type { ReviewSchema } from './kernel/review.ts';
+export type { ReviewSchema, GazetteVocabulary, PrimarySourceVocabulary } from './kernel/review.ts';
+export type { AtlasLiterals } from './atlas/kinds/index.ts';
+export type { DatedKindSpec } from './kernel/kinds.ts';
+export type { SourceException } from './kernel/exceptions.ts';
+export type {
+  CanonicalPosition,
+  ConsistencyIssue,
+  ConsistencyReport,
+  NarrativeClaim,
+  NarrativeReference
+} from './atlas/consistency.ts';
+export type { OriginClass, OriginRule } from './kernel/origins.ts';
 
 // ---------------------------------------------------------------------------------------------
 // The pipeline
@@ -154,18 +165,26 @@ export interface Deployment {
   name: string;
   time: TimeParameters;
 
-  /** Languages prose is translated into. */
-  translatedLocales: readonly string[];
-  /** Languages a source may be written in. */
+  /** Languages prose is translated into. Optional, defaults to an empty list. */
+  translatedLocales?: readonly string[];
+  /** Languages a source may be written in. Non-empty, with no duplicates. */
   sourceLanguages: readonly string[];
+  /** Default source language when a source omits one. Optional, defaults to 'en'. */
+  defaultSourceLanguage?: string;
 
-  /** How a primary source is recognised. */
-  gazette: GazetteVocabulary;
-  registry: { label: string; idLabel: string; registries: readonly string[] };
-  bbox: { lonMin: number; lonMax: number; latMin: number; latMax: number };
+  /**
+   * How a primary source is recognised. Optional; when omitted (and no
+   * primarySource alias is given either), the check is disabled and
+   * reviewOverclaims returns false.
+   */
+  gazette?: GazetteVocabulary;
+  /** Alias for gazette, for subjects whose primary sources are not gazettes. */
+  primarySource?: PrimarySourceVocabulary;
+  registry?: { label?: string; idLabel?: string; registries: readonly string[] };
+  bbox?: { lonMin: number; lonMax: number; latMin: number; latMax: number };
 
-  /** Labels a review may be signed with, beyond a person's handle. */
-  reviewerLabels: readonly string[];
+  /** Labels a review may be signed with, beyond a person's handle. Optional, defaults to empty. */
+  reviewerLabels?: readonly string[];
 
   /**
    * The words an envelope finding carries that a deployment owns: where its
@@ -176,32 +195,62 @@ export interface Deployment {
    */
   envelopeTexts?: EnvelopeTexts;
 
-  /** Scoring parameters used by derived indexes. */
-  index: { discount: Record<BasisValue, number> };
+  /** Scoring parameters used by derived indexes. Optional, defaults to the atlas default index. */
+  index?: { discount: Record<BasisValue, number> };
 
-  /** Vocabulary. Each list starts from the atlas default and may add or drop entries. */
-  vocabulary: {
+  /** Whether the atlas kinds and rules are included. Optional, defaults to included. */
+  atlas?: { include?: boolean };
+
+  /**
+   * Vocabulary. Required when the atlas is included; optional when it is not.
+   * Each list starts from the atlas default and may add or drop entries. The
+   * three core lists must be non-empty when the atlas is included, while the
+   * remaining lists may be empty or omitted.
+   */
+  vocabulary?: {
     layers: readonly string[];
     institutionTypes: readonly string[];
     relationshipTypes: readonly string[];
     edgeDirection: Readonly<Record<string, 'directed' | 'symmetric' | 'contextual'>>;
-    influenceChannels: readonly string[];
-    agreementKinds: readonly string[];
-    placeKinds: readonly string[];
-    regionKinds: readonly string[];
+    influenceChannels?: readonly string[];
+    agreementKinds?: readonly string[];
+    placeKinds?: readonly string[];
+    regionKinds?: readonly string[];
   };
+
+  /** Taxonomy lists a deployment may override. Each provided list must be non-empty. */
+  taxonomies?: {
+    eventCategories?: readonly string[];
+    contractKinds?: readonly string[];
+    contractStatuses?: readonly string[];
+    licenceKinds?: readonly string[];
+    licenceStatuses?: readonly string[];
+    declarationKinds?: readonly string[];
+    declarationStatuses?: readonly string[];
+    educationKinds?: readonly string[];
+    companyStatuses?: readonly string[];
+    financeRelationshipTypes?: readonly string[];
+    influenceRelationshipTypes?: readonly string[];
+  };
+
+  /** The year window money amounts may name. Optional; validated when provided. */
+  moneyYearRange?: { min: number; max: number };
 
   /**
    * Name-matcher word lists: the naming conventions of one deployment's
    * country, in folded form or any form foldable to it. The matcher itself
-   * is engine code (engine.match); these lists are data.
+   * is engine code (engine.match); these lists are data. Optional; each list
+   * defaults to empty.
    */
-  matcher: {
+  matcher?: {
     particles: readonly string[];
     functionWords: readonly string[];
     splittablePrefixes: readonly string[];
     surnameHeads: readonly string[];
   };
+
+  /** Default matcher options, merged under the options of each engine.match call. */
+  matcherOptions?: MatcherOptions;
 
   /** Record kinds only this deployment has. */
   extraKinds?: readonly KindDefinition[];
@@ -256,7 +305,10 @@ export interface Engine {
    * named rules (an id or an id the rule covers), for a caller that still runs
    * the rest itself; an id no rule carries is an error, not a silent no-op.
    */
-  validate(resolved: ResolvedDataset, options?: { only?: readonly string[] }): Finding[];
+  validate(
+    resolved: ResolvedDataset,
+    options?: { only?: readonly string[]; verifiedExceptions?: ReadonlySet<string> }
+  ): Finding[];
   /**
    * The schema `parse` reads a kind's records with: the kind's object schema,
    * closed over the claim envelope for a claim-bearing kind and the register
@@ -295,61 +347,176 @@ function checkList(name: string, list: readonly string[] | undefined): void {
   }
 }
 
+function checkOptionalList(name: string, list: readonly string[] | undefined): void {
+  if (list === undefined) return;
+  if (!Array.isArray(list)) {
+    throw new Error(`deployment: ${name} must be a list`);
+  }
+  if (new Set(list).size !== list.length) {
+    throw new Error(`deployment: ${name} has a duplicate entry`);
+  }
+}
+
 const DIRECTIONS = new Set(['directed', 'symmetric', 'contextual']);
 const BASIS_VALUES: readonly BasisValue[] = ['documented', 'reported', 'inferred', 'unsubstantiated'];
+const ATLAS_KIND_NAMES: readonly string[] = [
+  'institution',
+  'role',
+  'person',
+  'position',
+  'relationship',
+  'event',
+  'era',
+  'agreement',
+  'world-claim',
+  'company',
+  'contract',
+  'licence',
+  'vacancy',
+  'declaration',
+  'education',
+  'place',
+  'group-layer'
+];
+const TAXONOMY_KEYS = [
+  'eventCategories',
+  'contractKinds',
+  'contractStatuses',
+  'licenceKinds',
+  'licenceStatuses',
+  'declarationKinds',
+  'declarationStatuses',
+  'educationKinds',
+  'companyStatuses',
+  'financeRelationshipTypes',
+  'influenceRelationshipTypes'
+] as const;
 
 function validateDeployment(d: Deployment): void {
   if (typeof d?.name !== 'string' || !nonBlank(d.name, 2)) {
     throw new Error('deployment: name must be at least 2 non-blank characters');
   }
 
-  checkList('translatedLocales', d.translatedLocales);
-  checkList('sourceLanguages', d.sourceLanguages);
-  if (!d.sourceLanguages.includes('en')) {
-    throw new Error('deployment: sourceLanguages must include "en", the default the source kind applies');
+  const atlasIncluded = d.atlas?.include !== false;
+  if (d.atlas?.include !== undefined && typeof d.atlas.include !== 'boolean') {
+    throw new Error('deployment: atlas.include must be a boolean when present');
   }
-  checkList('gazette.vocabulary', d.gazette?.vocabulary);
-  checkList('gazette.sourcePrefixes', d.gazette?.sourcePrefixes);
-  checkList('registry.registries', d.registry?.registries);
+
+  checkOptionalList('translatedLocales', d.translatedLocales);
+  checkList('sourceLanguages', d.sourceLanguages);
+  const defaultSourceLanguage = d.defaultSourceLanguage ?? 'en';
+  if (typeof defaultSourceLanguage !== 'string' || !nonBlank(defaultSourceLanguage)) {
+    throw new Error('deployment: defaultSourceLanguage must be a non-blank string when present');
+  }
+  if (!d.sourceLanguages.includes(defaultSourceLanguage)) {
+    throw new Error(
+      `deployment: defaultSourceLanguage "${defaultSourceLanguage}" must be in sourceLanguages; sourceLanguages must include "en", the default the source kind applies`
+    );
+  }
+
+  if (d.gazette !== undefined) {
+    if (!Array.isArray(d.gazette?.vocabulary)) throw new Error('deployment: gazette.vocabulary must be a list');
+    if (!Array.isArray(d.gazette?.sourcePrefixes)) throw new Error('deployment: gazette.sourcePrefixes must be a list');
+    checkOptionalList('gazette.vocabulary', d.gazette.vocabulary);
+    checkOptionalList('gazette.sourcePrefixes', d.gazette.sourcePrefixes);
+  }
+  if (d.primarySource !== undefined) {
+    if (!Array.isArray(d.primarySource?.vocabulary)) throw new Error('deployment: primarySource.vocabulary must be a list');
+    if (!Array.isArray(d.primarySource?.sourcePrefixes)) {
+      throw new Error('deployment: primarySource.sourcePrefixes must be a list');
+    }
+    checkOptionalList('primarySource.vocabulary', d.primarySource.vocabulary);
+    checkOptionalList('primarySource.sourcePrefixes', d.primarySource.sourcePrefixes);
+  }
+  checkOptionalList('registry.registries', d.registry?.registries);
+
+  if (d.bbox !== undefined) {
+    const b = d.bbox as { lonMin?: unknown; lonMax?: unknown; latMin?: unknown; latMax?: unknown };
+    for (const key of ['lonMin', 'lonMax', 'latMin', 'latMax'] as const) {
+      if (typeof b[key] !== 'number' || !Number.isFinite(b[key])) {
+        throw new Error(`deployment: bbox.${key} must be a finite number`);
+      }
+    }
+    const box = b as { lonMin: number; lonMax: number; latMin: number; latMax: number };
+    if (!(-180 <= box.lonMin && box.lonMin <= box.lonMax && box.lonMax <= 180)) {
+      throw new Error('deployment: bbox must satisfy -180 <= lonMin <= lonMax <= 180');
+    }
+    if (!(-90 <= box.latMin && box.latMin <= box.latMax && box.latMax <= 90)) {
+      throw new Error('deployment: bbox must satisfy -90 <= latMin <= latMax <= 90');
+    }
+  }
 
   const v = d.vocabulary;
-  checkList('vocabulary.layers', v?.layers);
-  checkList('vocabulary.institutionTypes', v?.institutionTypes);
-  checkList('vocabulary.relationshipTypes', v?.relationshipTypes);
-  checkList('vocabulary.influenceChannels', v?.influenceChannels);
-  checkList('vocabulary.agreementKinds', v?.agreementKinds);
-  checkList('vocabulary.placeKinds', v?.placeKinds);
-  checkList('vocabulary.regionKinds', v?.regionKinds);
+  if (atlasIncluded) {
+    checkList('vocabulary.layers', v?.layers);
+    checkList('vocabulary.institutionTypes', v?.institutionTypes);
+    checkList('vocabulary.relationshipTypes', v?.relationshipTypes);
+    checkOptionalList('vocabulary.influenceChannels', v?.influenceChannels);
+    checkOptionalList('vocabulary.agreementKinds', v?.agreementKinds);
+    checkOptionalList('vocabulary.placeKinds', v?.placeKinds);
+    checkOptionalList('vocabulary.regionKinds', v?.regionKinds);
+    const vocab = v as NonNullable<typeof v>;
+    const types = new Set(vocab.relationshipTypes);
+    const directed = Object.keys(vocab.edgeDirection ?? {});
+    for (const type of vocab.relationshipTypes) {
+      const dir = vocab.edgeDirection?.[type];
+      if (!dir) throw new Error(`deployment: edgeDirection has no entry for relationship type "${type}"`);
+      if (!DIRECTIONS.has(dir)) {
+        throw new Error(`deployment: edgeDirection["${type}"] is "${dir}", not one of directed, symmetric, contextual`);
+      }
+    }
+    for (const key of directed) {
+      if (!types.has(key)) {
+        throw new Error(`deployment: edgeDirection names "${key}", which is not a relationship type`);
+      }
+    }
+  } else if (v !== undefined) {
+    checkOptionalList('vocabulary.layers', v.layers);
+    checkOptionalList('vocabulary.institutionTypes', v.institutionTypes);
+    checkOptionalList('vocabulary.relationshipTypes', v.relationshipTypes);
+    checkOptionalList('vocabulary.influenceChannels', v.influenceChannels);
+    checkOptionalList('vocabulary.agreementKinds', v.agreementKinds);
+    checkOptionalList('vocabulary.placeKinds', v.placeKinds);
+    checkOptionalList('vocabulary.regionKinds', v.regionKinds);
+  }
 
-  const types = new Set(v.relationshipTypes);
-  const directed = Object.keys(v.edgeDirection ?? {});
-  for (const type of v.relationshipTypes) {
-    const dir = v.edgeDirection?.[type];
-    if (!dir) throw new Error(`deployment: edgeDirection has no entry for relationship type "${type}"`);
-    if (!DIRECTIONS.has(dir)) {
-      throw new Error(`deployment: edgeDirection["${type}"] is "${dir}", not one of directed, symmetric, contextual`);
+  if (d.taxonomies !== undefined) {
+    for (const key of TAXONOMY_KEYS) {
+      if (d.taxonomies[key] !== undefined) checkList(`taxonomies.${key}`, d.taxonomies[key]);
     }
   }
-  for (const key of directed) {
-    if (!types.has(key)) {
-      throw new Error(`deployment: edgeDirection names "${key}", which is not a relationship type`);
+
+  if (d.moneyYearRange !== undefined) {
+    const range = d.moneyYearRange as { min?: unknown; max?: unknown };
+    if (
+      typeof range.min !== 'number' ||
+      typeof range.max !== 'number' ||
+      !Number.isInteger(range.min) ||
+      !Number.isInteger(range.max) ||
+      range.min > range.max
+    ) {
+      throw new Error('deployment: moneyYearRange must be finite integers with min <= max');
     }
   }
 
-  for (const list of ['particles', 'functionWords', 'splittablePrefixes', 'surnameHeads'] as const) {
-    const words = d.matcher?.[list];
-    if (!Array.isArray(words)) throw new Error(`deployment: matcher.${list} must be a list`);
-    if (new Set(words).size !== words.length) {
-      throw new Error(`deployment: matcher.${list} has a duplicate entry`);
+  if (d.matcher !== undefined) {
+    for (const list of ['particles', 'functionWords', 'splittablePrefixes', 'surnameHeads'] as const) {
+      const words = d.matcher?.[list];
+      if (!Array.isArray(words)) throw new Error(`deployment: matcher.${list} must be a list`);
+      if (new Set(words).size !== words.length) {
+        throw new Error(`deployment: matcher.${list} has a duplicate entry`);
+      }
     }
   }
 
-  if (!Array.isArray(d.reviewerLabels)) {
-    throw new Error('deployment: reviewerLabels must be a list (it may be empty)');
-  }
-  for (const label of d.reviewerLabels) {
-    if (typeof label !== 'string' || !nonBlank(label, 2)) {
-      throw new Error('deployment: every reviewer label must be at least 2 non-blank characters');
+  if (d.reviewerLabels !== undefined) {
+    if (!Array.isArray(d.reviewerLabels)) {
+      throw new Error('deployment: reviewerLabels must be a list (it may be empty)');
+    }
+    for (const label of d.reviewerLabels) {
+      if (typeof label !== 'string' || !nonBlank(label, 2)) {
+        throw new Error('deployment: every reviewer label must be at least 2 non-blank characters');
+      }
     }
   }
 
@@ -366,10 +533,12 @@ function validateDeployment(d: Deployment): void {
     }
   }
 
-  for (const basis of BASIS_VALUES) {
-    const weight = d.index?.discount?.[basis];
-    if (typeof weight !== 'number' || !(weight >= 0) || !(weight <= 1)) {
-      throw new Error(`deployment: index.discount.${basis} must be a number between 0 and 1`);
+  if (d.index !== undefined) {
+    for (const basis of BASIS_VALUES) {
+      const weight = d.index?.discount?.[basis];
+      if (typeof weight !== 'number' || !(weight >= 0) || !(weight <= 1)) {
+        throw new Error(`deployment: index.discount.${basis} must be a number between 0 and 1`);
+      }
     }
   }
 
@@ -377,14 +546,17 @@ function validateDeployment(d: Deployment): void {
     const seen = new Set<string>();
     for (const k of d.extraKinds) {
       if (!nonBlank(k.kind)) throw new Error('deployment: extraKinds entries need a kind name');
-      if ((KERNEL_KIND_NAMES as readonly string[]).includes(k.kind)) {
-        throw new Error(`deployment: extraKinds names "${k.kind}", which is a kernel kind`);
-      }
       if (seen.has(k.kind)) throw new Error(`deployment: extraKinds repeats "${k.kind}"`);
       if (k.layer !== 'kernel' && k.layer !== 'atlas' && k.layer !== 'deployment') {
         throw new Error(`deployment: extraKinds "${k.kind}" has no valid layer`);
       }
       if (k.bearsClaims) objectSchemaOf(k);
+      if ((KERNEL_KIND_NAMES as readonly string[]).includes(k.kind)) {
+        throw new Error(`deployment: extraKinds names "${k.kind}", which is a kernel kind`);
+      }
+      if (atlasIncluded && ATLAS_KIND_NAMES.includes(k.kind)) {
+        throw new Error(`deployment: extraKinds names "${k.kind}", which is an atlas kind`);
+      }
       seen.add(k.kind);
     }
   }
@@ -406,40 +578,61 @@ export function createEngine(deployment: Deployment): Engine {
   validateDeployment(deployment);
 
   const time = createTime(deployment.time);
+  const atlasIncluded = deployment.atlas?.include !== false;
+  const translatedLocales = deployment.translatedLocales ?? [];
+  const reviewerLabels = deployment.reviewerLabels ?? [];
+  const gazetteVocabulary: GazetteVocabulary = deployment.gazette ??
+    deployment.primarySource ?? { vocabulary: [], sourcePrefixes: [] };
 
   /** The review schema is the deployment's: its labels decide who may sign. */
-  const review = createReviewSchema(deployment.reviewerLabels);
+  const review = createReviewSchema(reviewerLabels);
 
   const literals: KindLiterals = {
     sourceLanguages: deployment.sourceLanguages,
-    translatedLocales: deployment.translatedLocales,
+    defaultSourceLanguage: deployment.defaultSourceLanguage ?? 'en',
+    translatedLocales,
     review
   };
 
   /** The atlas kinds' literals: the vocabulary and the box are the deployment's. */
   const atlasLiterals: AtlasLiterals = {
     name: deployment.name,
-    translatedLocales: deployment.translatedLocales,
+    translatedLocales,
     review,
-    institutionTypes: deployment.vocabulary.institutionTypes,
-    layers: deployment.vocabulary.layers,
-    relationshipTypes: deployment.vocabulary.relationshipTypes,
-    influenceChannels: deployment.vocabulary.influenceChannels,
-    agreementKinds: deployment.vocabulary.agreementKinds,
-    placeKinds: deployment.vocabulary.placeKinds,
-    registries: deployment.registry.registries,
-    bbox: deployment.bbox
+    institutionTypes: deployment.vocabulary?.institutionTypes ?? [],
+    layers: deployment.vocabulary?.layers ?? [],
+    relationshipTypes: deployment.vocabulary?.relationshipTypes ?? [],
+    influenceChannels: deployment.vocabulary?.influenceChannels,
+    agreementKinds: deployment.vocabulary?.agreementKinds,
+    placeKinds: deployment.vocabulary?.placeKinds,
+    registries: deployment.registry?.registries ?? [],
+    bbox: deployment.bbox,
+    moneyYearRange: deployment.moneyYearRange,
+    eventCategories: deployment.taxonomies?.eventCategories,
+    contractKinds: deployment.taxonomies?.contractKinds,
+    contractStatuses: deployment.taxonomies?.contractStatuses,
+    licenceKinds: deployment.taxonomies?.licenceKinds,
+    licenceStatuses: deployment.taxonomies?.licenceStatuses,
+    declarationKinds: deployment.taxonomies?.declarationKinds,
+    declarationStatuses: deployment.taxonomies?.declarationStatuses,
+    educationKinds: deployment.taxonomies?.educationKinds,
+    companyStatuses: deployment.taxonomies?.companyStatuses,
+    financeRelationshipTypes: deployment.taxonomies?.financeRelationshipTypes,
+    influenceRelationshipTypes: deployment.taxonomies?.influenceRelationshipTypes
   };
 
   const kinds: KindDefinition[] = [
     ...createKernelKinds(literals),
-    ...createAtlasKinds(atlasLiterals),
+    ...(atlasIncluded ? createAtlasKinds(atlasLiterals) : []),
     ...(deployment.extraKinds ?? [])
   ];
   const kindMap: ReadonlyMap<string, KindDefinition> = new Map(kinds.map((k) => [k.kind, k]));
   const claimKinds: ReadonlySet<string> = new Set(kinds.filter((k) => k.bearsClaims).map((k) => k.kind));
+  const sourceRequiredKinds: ReadonlySet<string> = new Set(
+    kinds.filter((k) => k.requiresSources === true).map((k) => k.kind)
+  );
   /** The registries a company registration may name, for the rules that read them. */
-  const registries: ReadonlySet<string> = new Set(deployment.registry.registries);
+  const registries: ReadonlySet<string> = new Set(deployment.registry?.registries ?? []);
 
   const envelope: Envelope = Object.freeze({
     exceptions: NO_EXCEPTIONS,
@@ -448,14 +641,14 @@ export function createEngine(deployment: Deployment): Engine {
     deriveBasis,
     isBasisUpgrade,
     reviewOverclaims: (method: string | undefined, sources: readonly string[]) =>
-      reviewOverclaimsIn(deployment.gazette, method, sources),
+      reviewOverclaimsIn(gazetteVocabulary, method, sources),
     Confidence,
     Basis,
     Verification,
     ReviewSchema: review,
     DisputeSchema,
     slug,
-    requiredSourceKinds: REQUIRED_SOURCE_KINDS
+    requiredSourceKinds: sourceRequiredKinds
   });
 
   /**
@@ -572,8 +765,9 @@ export function createEngine(deployment: Deployment): Engine {
       if (!Number.isNaN(t)) sourceDates.set(source.id, t);
     }
 
-    for (const dated of DATED_KINDS) {
-      for (const record of (records[dated.kind] ?? []) as unknown as Record<string, unknown>[]) {
+    for (const def of [...kindMap.values()].filter((k) => k.dated)) {
+      const dated = def.dated as DatedKindSpec;
+      for (const record of (records[def.kind] ?? []) as unknown as Record<string, unknown>[]) {
         const id = typeof record.id === 'string' ? record.id : '';
         const spec = dated.spec(record);
         const opts = dated.allowEnvelopeTrim
@@ -590,7 +784,7 @@ export function createEngine(deployment: Deployment): Engine {
           findings.push({
             rule: 'V15',
             severity: 'error',
-            record: { kind: dated.kind, id },
+            record: { kind: def.kind, id },
             message: (e as Error).message
           });
           interval = time.resolveInterval(undefined, undefined, opts);
@@ -609,7 +803,7 @@ export function createEngine(deployment: Deployment): Engine {
               findings.push({
                 rule: 'V22',
                 severity: 'warning',
-                record: { kind: dated.kind, id },
+                record: { kind: def.kind, id },
                 message: 'ongoing with no source dated within 90 days of the cutoff — downgraded to last-verified'
               });
             }
@@ -635,7 +829,7 @@ export function createEngine(deployment: Deployment): Engine {
           }
         }
 
-        intervals.set(`${dated.kind}:${id}`, interval);
+        intervals.set(`${def.kind}:${id}`, interval);
       }
     }
 
@@ -654,7 +848,10 @@ export function createEngine(deployment: Deployment): Engine {
    * that throws is a bug in the rule, not a finding about the data, so it is
    * not caught here.
    */
-  function validate(resolved: ResolvedDataset, options?: { only?: readonly string[] }): Finding[] {
+  function validate(
+    resolved: ResolvedDataset,
+    options?: { only?: readonly string[]; verifiedExceptions?: ReadonlySet<string> }
+  ): Finding[] {
     let selected = rules;
     if (options?.only) {
       const known = new Set(rules.flatMap((r) => [r.id, ...(r.covers ?? [])]));
@@ -668,6 +865,8 @@ export function createEngine(deployment: Deployment): Engine {
       exceptions: resolved.exceptions,
       claimKinds,
       registries,
+      sourceRequiredKinds,
+      verifiedExceptions: options?.verifiedExceptions,
       resolved: { index: resolved.index, basis: resolved.basis, intervals: resolved.intervals, cutoff: time.cutoff }
     };
     const findings: Finding[] = [];
@@ -682,7 +881,11 @@ export function createEngine(deployment: Deployment): Engine {
     hash: (dataset: unknown, opts?: CanonicalOptions) => canonicalHash(dataset, opts)
   });
 
-  const rules: readonly Rule[] = Object.freeze([...KERNEL_RULES, ...ATLAS_RULES, ...(deployment.extraRules ?? [])]);
+  const rules: readonly Rule[] = Object.freeze([
+    ...KERNEL_RULES,
+    ...(atlasIncluded ? ATLAS_RULES : []),
+    ...(deployment.extraRules ?? [])
+  ]);
 
   /** Stage 2.5: the schema a kind is parsed with, for a caller that reads records one at a time. */
   function schemaOf(
@@ -704,7 +907,13 @@ export function createEngine(deployment: Deployment): Engine {
    * between engines.
    */
   function match(entities: readonly MatchEntity[], options?: MatcherOptions): Matcher {
-    return createMatcher(entities, deployment.matcher, options);
+    const words = {
+      particles: deployment.matcher?.particles ?? [],
+      functionWords: deployment.matcher?.functionWords ?? [],
+      splittablePrefixes: deployment.matcher?.splittablePrefixes ?? [],
+      surnameHeads: deployment.matcher?.surnameHeads ?? []
+    };
+    return createMatcher(entities, words, { ...deployment.matcherOptions, ...options });
   }
 
   const engine: Engine = {

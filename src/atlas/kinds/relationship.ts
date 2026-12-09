@@ -8,7 +8,9 @@
  * always published: the envelope's findings first, then the edge's own.
  *
  * The `type` vocabulary and the influence channels are the deployment's, read
- * through the literals.
+ * through the literals. The two families the refinements name (influence and
+ * finance) are overridable too; `relationshipRefines` keeps its one-argument
+ * call, answering with the atlas defaults when no literals are passed.
  */
 
 import { z } from 'zod';
@@ -17,10 +19,18 @@ import { slug } from '../../kernel/envelope.ts';
 import { EvidenceSchema } from '../../kernel/evidence.ts';
 import { DisputeSchema } from '../../kernel/review.ts';
 import { claimAxes, dateToken, translatable } from '../../kernel/kinds.ts';
+import { DEFAULT_MONEY_YEAR_RANGE, atlasDefaults, atlasTaxonomies } from '../vocabulary.ts';
 import type { AtlasLiterals } from './index.ts';
+
+/** An enum over the deployment's list; an empty list matches nothing. */
+function enumOf(values: readonly string[]) {
+  return values.length > 0 ? z.enum(values as unknown as [string, ...string[]]) : z.never();
+}
 
 /** The relationship kind's object schema, before the envelope is applied. */
 export function relationshipSchema(l: AtlasLiterals) {
+  const influenceChannels = l.influenceChannels ?? atlasDefaults.vocabulary.influenceChannels;
+  const yearRange = l.moneyYearRange ?? DEFAULT_MONEY_YEAR_RANGE;
   return z.strictObject({
     id: slug,
     from: slug,
@@ -40,7 +50,7 @@ export function relationshipSchema(l: AtlasLiterals) {
     /** Required for inferred claims. */
     reasoning: z.string().optional(),
     falsifiable_by: z.string().optional(),
-    /** V27 — why the authored `basis` overrides the grade-implied basis. */
+    /** V27: why the authored `basis` overrides the grade-implied basis. */
     basis_override_reason: z.string().optional(),
     ...claimAxes,
     evidence: z.array(EvidenceSchema).optional(),
@@ -68,17 +78,17 @@ export function relationshipSchema(l: AtlasLiterals) {
       .strictObject({
         amount: z.number().nonnegative(),
         currency: z.string().regex(/^[A-Z]{3}$/, 'ISO 4217 code'),
-        year: z.number().int().min(1956).max(2030)
+        year: z.number().int().min(yearRange.min).max(yearRange.max)
       })
       .optional(),
     /**
      * Influence metadata: allowed only on the influence families, and
-     * `strength` is an editorial judgment that must state its reasoning (V9) —
+     * `strength` is an editorial judgment that must state its reasoning (V9):
      * the same contract as the `authority` weight on roles.
      */
     influence: z
       .strictObject({
-        channel: z.enum(l.influenceChannels as unknown as [string, ...string[]]),
+        channel: enumOf(influenceChannels),
         strength: z.number().min(0.3).max(1)
       })
       .optional()
@@ -87,16 +97,21 @@ export function relationshipSchema(l: AtlasLiterals) {
 
 /**
  * The four refinements the consumer chains after the envelope, in their
- * published order and with their published messages.
+ * published order and with their published messages. The two families come
+ * from the literals when passed, and from the atlas taxonomy otherwise.
  */
-export function relationshipRefines<S extends z.ZodType>(schema: S): S {
+export function relationshipRefines<S extends z.ZodType>(schema: S, l?: AtlasLiterals): S {
+  const influenceTypes: readonly string[] =
+    l?.influenceRelationshipTypes ?? atlasTaxonomies.influenceRelationshipTypes;
+  const financeTypes: readonly string[] =
+    l?.financeRelationshipTypes ?? atlasTaxonomies.financeRelationshipTypes;
   return schema
     .refine((r) => !((r as { type: string; sources: unknown[] }).type === 'allegation' && (r as { sources: unknown[] }).sources.length === 0), {
       message: 'an allegation must carry a source showing the claim circulates'
     })
     .refine(
       (r) => !(r as { influence?: unknown }).influence ||
-        ['influence', 'reported-influence', 'advisory'].includes((r as { type: string }).type),
+        influenceTypes.includes((r as { type: string }).type),
       {
         message:
           'influence metadata is allowed only on influence-family edges (influence, reported-influence, advisory) — V9'
@@ -108,7 +123,7 @@ export function relationshipRefines<S extends z.ZodType>(schema: S): S {
     .refine(
       (r) =>
         !((r as { finance?: unknown }).finance &&
-          !['funding', 'sponsorship', 'ownership'].includes((r as { type: string }).type)),
+          !financeTypes.includes((r as { type: string }).type)),
       {
         message: 'finance metadata is allowed only on funding, sponsorship and ownership edges (V13)'
       }

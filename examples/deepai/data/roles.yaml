@@ -1,0 +1,36 @@
+# DeepAI roles: canonical offices inside invented institutions.
+
+- id: role-helios-research-director
+  title_en: Director of Research at Helios Research
+  institution: helios-research
+  authority: 80
+  summary: "Led the Astra research programme at Helios Research."
+  sources: [card-helios-astra-system-card]
+
+- id: role-veridian-research-lead
+  title_en: Research Lead at Veridian AI
+  institution: veridian-ai
+  authority: 75
+  summary: "Leads Janus research at Veridian AI."
+  sources: [card-veridian-janus2-system-card]
+
+- id: role-helios-chief-executive
+  title_en: Chief Executive at Helios Research
+  institution: helios-research
+  authority: 90
+  summary: "Chief executive of Helios Research during the Astra launches."
+  sources: [news-compute-wire-2025-board]
+
+- id: role-apex-head-of-partnerships
+  title_en: Head of Partnerships at Apex Compute
+  institution: apex-compute
+  authority: 65
+  summary: "Owns lab partnerships and reserved capacity agreements at Apex Compute."
+  sources: [paper-veridian-janus-report]
+
+- id: role-veridian-chief-technologist
+  title_en: Chief Technologist at Veridian AI
+  institution: veridian-ai
+  authority: 78
+  summary: "Leads evaluation and release decisions for Janus models."
+  sources: [paper-veridian-janus-report]

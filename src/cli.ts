@@ -1,105 +1,284 @@
 /**
- * cli.ts: `deepepisteme check <dir>` — the gate for one deployment directory.
+ * cli.ts: the `deepepisteme` command line.
  *
- *   tsx src/cli.ts check examples/ruritania
+ *   deepepisteme check <dir>
+ *   deepepisteme build <dir> [--out <outDir>]
+ *   deepepisteme site <dir> [--out <outDir>]
+ *   deepepisteme serve <dir> [--port 4173] [--out <outDir>] [--desk]
+ *   deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]
+ *   deepepisteme diff <before.json> <after.json>
+ *   deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]
  *
- * `<dir>` is a deployment directory: a `deployment.ts` that default-exports a
- * Deployment, and a `data/` folder with one YAML list per registered kind
- * (a missing file is zero records, not a failure). Every record goes through
- * the engine's parse stage with the exception register in `<dir>/data/`
- * source-exceptions.yaml, when that file exists, then through resolve and every
- * rule in the engine's register: exit 0 when no finding is an error, exit 1
- * naming every finding otherwise.
+ * `<dir>` is a deployment directory: a `deployment.ts` that default-exports
+ * a Deployment, and a `data/` folder with one YAML list per registered kind
+ * (a missing file is zero records, not a failure). Deployment loading is
+ * shared with the site builder through `ops/loader.ts`.
  *
- * The deployment module is imported by path at run time, so this file names
- * no country and holds no example inside src/.
+ * Exit codes: 0 on success, 1 when a check or build has error findings (or
+ * the operation itself fails), 2 on usage errors and unloadable deployments.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { parse as parseYaml } from 'yaml';
-import { createEngine, type Deployment, type RawDataset } from './engine.ts';
-import type { ExceptionRegister } from './kernel/exceptions.ts';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import type { Finding } from './engine.ts';
+import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
+import { initDeployment, type InitTemplate } from './ops/init.ts';
+import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
+import { precheckSources, type PrecheckSource } from './ops/precheck.ts';
+import { buildSite } from './site/build.ts';
+import { startSiteServer } from './site/serve.ts';
 
-interface RegisterEntry {
-  rule: string;
-  kind: string;
-  id: string;
-  deadline: string;
-  reason: string;
-  implied?: string;
-  authored?: string;
+// The first line stays byte-identical for callers that match on the
+// original check and build usage. The lines after it list the rest.
+const USAGE = [
+  'usage: deepepisteme <check|build> <deployment-dir> [--out <dir>]',
+  '  deepepisteme site <dir> [--out <dir>]',
+  '  deepepisteme serve <dir> [--port 4173] [--out <dir>] [--desk]',
+  '  deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]',
+  '  deepepisteme diff <before.json> <after.json>',
+  '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]'
+].join('\n');
+
+const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
+
+type ParsedArgs =
+  | { command: 'check'; dir: string }
+  | { command: 'build'; dir: string; outDir: string }
+  | { command: 'site'; dir: string; outDir: string }
+  | { command: 'serve'; dir: string; outDir?: string; port: number; desk: boolean }
+  | { command: 'init'; dir: string; template?: InitTemplate; name?: string; force: boolean }
+  | { command: 'diff'; before: string; after: string }
+  | { command: 'precheck'; dir: string; outFile?: string; limit?: number; ids?: readonly string[] };
+
+interface ParsedFlags {
+  values: ReadonlyMap<string, string>;
+  bools: ReadonlySet<string>;
 }
 
-/** The dated escape register, when the deployment ships one. */
-function readRegister(dir: string, cutoff: number): ExceptionRegister | undefined {
-  const path = join(dir, 'data', 'source-exceptions.yaml');
-  if (!existsSync(path)) return undefined;
-  const raw = parseYaml(readFileSync(path, 'utf8'));
-  const entries: RegisterEntry[] = Array.isArray(raw) ? raw : [];
-  const sourceExceptions = new Map<string, { rule: string; expires: string; reason: string }>();
-  const basisOverrides = new Map<string, { reason: string; source: string }>();
-  for (const entry of entries) {
-    if (entry.rule === 'basis-override' && entry.implied && entry.authored) {
-      basisOverrides.set(`${entry.kind}:${entry.id}:${entry.implied}>${entry.authored}`, {
-        reason: entry.reason,
-        source: entry.deadline
-      });
-    } else {
-      sourceExceptions.set(`${entry.kind}:${entry.id}`, {
-        rule: entry.rule,
-        expires: entry.deadline,
-        reason: entry.reason
-      });
+/** Parse `--flag value` and bare `--flag` tokens; anything else is a usage error. */
+function parseFlags(
+  rest: readonly string[],
+  valueFlags: ReadonlySet<string>,
+  boolFlags: ReadonlySet<string>
+): ParsedFlags | null {
+  const values = new Map<string, string>();
+  const bools = new Set<string>();
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i];
+    if (token === undefined || !token.startsWith('--')) return null;
+    if (boolFlags.has(token)) {
+      bools.add(token);
+      continue;
     }
+    if (!valueFlags.has(token)) return null;
+    const value = rest[i + 1];
+    if (value === undefined || value.length === 0) return null;
+    values.set(token, value);
+    i++;
   }
-  return { sourceExceptions, basisOverrides };
+  return { values, bools };
 }
 
-async function main(): Promise<number> {
-  const [command, dir] = process.argv.slice(2);
-  if (command !== 'check' || !dir) {
-    console.error('usage: deepepisteme check <deployment-dir>');
-    return 2;
+function parsePort(text: string | undefined): number | null {
+  if (text === undefined) return 4173;
+  if (!/^\d+$/.test(text)) return null;
+  const port = Number(text);
+  return Number.isInteger(port) && port >= 0 && port <= 65535 ? port : null;
+}
+
+function parsePositiveInt(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function parseArgs(argv: readonly string[]): ParsedArgs | null {
+  const [command, dir, ...rest] = argv;
+
+  if (command === 'diff') {
+    const after = rest[0];
+    if (!dir || dir.startsWith('-') || !after || after.startsWith('-')) {
+      return null;
+    }
+    if (rest.length !== 1) return null;
+    return { command: 'diff', before: dir, after };
   }
 
-  const deploymentPath = join(dir, 'deployment.ts');
+  if (!dir || dir.startsWith('-')) return null;
+
+  if (command === 'check') {
+    if (rest.length > 0) return null;
+    return { command: 'check', dir };
+  }
+
+  if (command === 'build' || command === 'site') {
+    const flags = parseFlags(rest, new Set(['--out']), new Set());
+    if (!flags) return null;
+    const fallback = command === 'build' ? join(dir, 'dist') : join(dir, 'dist-site');
+    return { command, dir, outDir: flags.values.get('--out') ?? fallback };
+  }
+
+  if (command === 'serve') {
+    const flags = parseFlags(rest, new Set(['--port', '--out']), new Set(['--desk']));
+    if (!flags) return null;
+    const port = parsePort(flags.values.get('--port'));
+    if (port === null) return null;
+    const outDir = flags.values.get('--out');
+    return {
+      command: 'serve',
+      dir,
+      port,
+      desk: flags.bools.has('--desk'),
+      ...(outDir !== undefined ? { outDir } : {})
+    };
+  }
+
+  if (command === 'init') {
+    const flags = parseFlags(rest, new Set(['--template', '--name']), new Set(['--force']));
+    if (!flags) return null;
+    const templateText = flags.values.get('--template');
+    if (templateText !== undefined && !(INIT_TEMPLATES as readonly string[]).includes(templateText)) {
+      return null;
+    }
+    const name = flags.values.get('--name');
+    return {
+      command: 'init',
+      dir,
+      force: flags.bools.has('--force'),
+      ...(templateText !== undefined ? { template: templateText as InitTemplate } : {}),
+      ...(name !== undefined && name.length > 0 ? { name } : {})
+    };
+  }
+
+  if (command === 'precheck') {
+    const flags = parseFlags(rest, new Set(['--out', '--limit', '--ids']), new Set());
+    if (!flags) return null;
+    const limitText = flags.values.get('--limit');
+    const limit = limitText === undefined ? undefined : parsePositiveInt(limitText);
+    if (limit === null) return null;
+    const idsText = flags.values.get('--ids');
+    const ids =
+      idsText === undefined
+        ? undefined
+        : idsText
+            .split(',')
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0);
+    if (ids !== undefined && ids.length === 0) return null;
+    const outFile = flags.values.get('--out');
+    return {
+      command: 'precheck',
+      dir,
+      ...(outFile !== undefined ? { outFile } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(ids !== undefined ? { ids } : {})
+    };
+  }
+
+  return null;
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Load one deployment through the shared ops loader. A missing
+ * `deployment.ts` keeps the original CLI wording exactly; any other load
+ * failure is reported on the same line shape and also exits 2.
+ */
+async function tryLoadDeployment(dir: string, command: string): Promise<LoadedDeployment | null> {
+  const deploymentPath = join(resolve(dir), 'deployment.ts');
   if (!existsSync(deploymentPath)) {
-    console.error(`check: ${dir}/deployment.ts not found`);
-    return 2;
+    console.error(`${command}: ${dir}/deployment.ts not found`);
+    return null;
   }
-  const loaded = (await import(pathToFileURL(deploymentPath).href)) as {
-    default: Deployment;
-  };
-  const engine = createEngine(loaded.default);
-
-  const register = readRegister(dir, engine.time.cutoff);
-  const raw: Record<string, unknown[]> = {};
-  for (const def of engine.kinds.values()) {
-    const path = join(dir, 'data', def.file);
-    if (!existsSync(path)) continue;
-    const parsed = parseYaml(readFileSync(path, 'utf8'));
-    raw[def.kind] = Array.isArray(parsed) ? parsed : [];
+  try {
+    return await loadDeployment(dir);
+  } catch (err) {
+    console.error(`${command}: ${errorMessage(err)}`);
+    return null;
   }
+}
 
-  const { findings, resolved } = engine.check(raw as RawDataset, register);
-  const records = resolved?.records ?? engine.parse(raw as RawDataset, register).records;
+/** A finding names its record once: parse findings already carry it in the message, rule findings carry it beside it. */
+function formatFinding(f: Finding): string {
+  const where = f.record ? `${f.record.kind} ${f.record.id}: ` : '';
+  return `${f.rule} ${where && !f.message.startsWith(where) ? where : ''}${f.message}`;
+}
+
+function reportFindings(command: string, findings: readonly Finding[]): boolean {
+  const warnings = findings.filter((f) => f.severity !== 'error');
+  for (const f of warnings) console.log(`  ⚠ ${formatFinding(f)}`);
 
   const errors = findings.filter((f) => f.severity === 'error');
-  /** A finding names its record once: parse findings already carry it in the message, rule findings carry it beside it. */
-  const show = (f: (typeof findings)[number]) => {
-    const where = f.record ? `${f.record.kind} ${f.record.id}: ` : '';
-    return `${f.rule} ${where && !f.message.startsWith(where) ? where : ''}${f.message}`;
-  };
-  const warnings = findings.filter((f) => f.severity !== 'error');
-  for (const f of warnings) console.log(`  ⚠ ${show(f)}`);
-
   if (errors.length > 0) {
-    console.error(`\n  ✗ check failed with ${errors.length} error(s):\n`);
-    for (const f of errors) console.error(`    • ${show(f)}`);
-    return 1;
+    console.error(`\n  ✗ ${command} failed with ${errors.length} error(s):\n`);
+    for (const f of errors) console.error(`    • ${formatFinding(f)}`);
+    return false;
   }
+  return true;
+}
+
+function escapeCsvCell(value: unknown): string {
+  const text = String(value ?? '');
+  if (text.includes(',') || text.includes('"') || text.includes('\n') || text.includes('\r')) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function toCsv(rows: readonly Record<string, unknown>[], columns: readonly string[]): string {
+  const header = columns.join(',');
+  const lines = rows.map((row) => columns.map((col) => escapeCsvCell(row[col])).join(','));
+  return [header, ...lines].join('\n') + '\n';
+}
+
+function buildLlmsTxt(info: {
+  jurisdiction: string;
+  datasetHash: string;
+  counts: Readonly<Record<string, number>>;
+  hasSources: boolean;
+  trimCount: number;
+}): string {
+  const nonEmptyCounts = Object.entries(info.counts)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `- ${kind}: ${count}`);
+
+  const files = [
+    '- dataset.json: resolved dataset with derived basis and intervals',
+    ...(info.hasSources
+      ? ['- sources.csv: source register CSV (id,title,publisher,tier,lang,date,url)']
+      : []),
+    `- interval-trims.json: resolved intervals trimmed or start-clamped at cutoff (${info.trimCount})`,
+    '- llms.txt: concise summary of this dataset'
+  ];
+
+  return [
+    `# ${info.jurisdiction}`,
+    '',
+    `datasetHash: ${info.datasetHash}`,
+    '',
+    'Record counts:',
+    ...(nonEmptyCounts.length > 0 ? nonEmptyCounts : ['- none']),
+    '',
+    'Exported files:',
+    ...files,
+    ''
+  ].join('\n');
+}
+
+async function runCheck(dir: string): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'check');
+  if (!loaded) return 2;
+
+  const { engine, register, raw } = loaded;
+  const { findings, resolved } = engine.check(raw, register);
+  const records = resolved?.records ?? engine.parse(raw, register).records;
+
+  if (!reportFindings('check', findings)) return 1;
 
   const kept = Object.entries(records)
     .filter(([, list]) => list.length > 0)
@@ -109,6 +288,292 @@ async function main(): Promise<number> {
   return 0;
 }
 
-main().then((code) => {
-  process.exit(code);
-});
+async function runBuild(dir: string, outDir: string): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'build');
+  if (!loaded) return 2;
+
+  const { engine, register, raw } = loaded;
+  const { ok, findings, resolved } = engine.check(raw, register);
+  if (!reportFindings('build', findings) || !ok || !resolved) return 1;
+
+  const counts: Record<string, number> = {};
+  const meta = {
+    jurisdiction: engine.deployment.name,
+    generated: new Date().toISOString(),
+    counts,
+    datasetHash: ''
+  };
+  const dataset: Record<string, unknown> = { meta };
+  const trims: { id: string; kind: string; interval: unknown }[] = [];
+
+  for (const kind of engine.kinds.keys()) {
+    const list = resolved.records[kind] ?? [];
+    counts[kind] = list.length;
+    dataset[kind] = list.map((r) => {
+      const key = `${kind}:${r.id}`;
+      const basis = resolved.basis.get(key);
+      const interval = resolved.intervals.get(key);
+      if (interval && (interval.trimmed || interval.startClamped)) {
+        trims.push({ id: r.id, kind, interval });
+      }
+      return {
+        ...r,
+        ...(basis !== undefined ? { basis } : {}),
+        ...(interval !== undefined ? { interval } : {})
+      };
+    });
+  }
+
+  meta.datasetHash = engine.canonical.hash(dataset);
+
+  const resolvedOutDir = resolve(outDir);
+  mkdirSync(resolvedOutDir, { recursive: true });
+  writeFileSync(join(resolvedOutDir, 'dataset.json'), JSON.stringify(dataset, null, 2) + '\n', 'utf8');
+
+  const sources = (resolved.records.source ?? []) as unknown as readonly Record<string, unknown>[];
+  if (sources.length > 0) {
+    const csv = toCsv(sources, ['id', 'title', 'publisher', 'tier', 'lang', 'date', 'url']);
+    writeFileSync(join(resolvedOutDir, 'sources.csv'), csv, 'utf8');
+  }
+
+  writeFileSync(join(resolvedOutDir, 'interval-trims.json'), JSON.stringify(trims, null, 2) + '\n', 'utf8');
+
+  const llms = buildLlmsTxt({
+    jurisdiction: engine.deployment.name,
+    datasetHash: meta.datasetHash,
+    counts,
+    hasSources: sources.length > 0,
+    trimCount: trims.length
+  });
+  writeFileSync(join(resolvedOutDir, 'llms.txt'), llms, 'utf8');
+
+  const kept = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`)
+    .join(', ');
+  console.log(`  ✓ ${dir} built to ${outDir}: ${kept || 'no records'} (hash ${meta.datasetHash})`);
+  return 0;
+}
+
+async function runSite(dir: string, outDir: string): Promise<number> {
+  if (!existsSync(join(resolve(dir), 'deployment.ts'))) {
+    console.error(`site: ${dir}/deployment.ts not found`);
+    return 2;
+  }
+
+  let result;
+  try {
+    result = await buildSite(dir, { outDir });
+  } catch (err) {
+    console.error(`site: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  if (!reportFindings('site', result.findings) || !result.ok) return 1;
+
+  console.log(
+    `  ✓ ${dir} site built to ${outDir}: ${result.recordCount} records (hash ${result.datasetHash ?? ''})`
+  );
+  return 0;
+}
+
+async function runServe(
+  dir: string,
+  opts: { port: number; outDir?: string; desk: boolean }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'serve');
+  if (!loaded) return 2;
+
+  const isTempOut = opts.outDir === undefined;
+  const serveOutDir = opts.outDir ?? mkdtempSync(join(tmpdir(), 'deepepisteme-serve-'));
+
+  let built;
+  try {
+    built = await buildSite(dir, { outDir: serveOutDir });
+  } catch (err) {
+    console.error(`serve: ${errorMessage(err)}`);
+    if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+    return 2;
+  }
+
+  if (!built.ok) {
+    reportFindings('serve', built.findings);
+    if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+    return 1;
+  }
+  reportFindings('serve', built.findings);
+
+  let deskContext: { dir: string; engine: LoadedDeployment['engine']; resolved: NonNullable<ReturnType<LoadedDeployment['engine']['check']>['resolved']> } | undefined;
+  if (opts.desk) {
+    const checked = loaded.engine.check(loaded.raw, loaded.register);
+    if (!checked.ok || !checked.resolved) {
+      if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+      return 1;
+    }
+    deskContext = { dir: loaded.dir, engine: loaded.engine, resolved: checked.resolved };
+  }
+
+  let handle;
+  try {
+    handle = await startSiteServer({
+      siteDir: serveOutDir,
+      port: opts.port,
+      ...(deskContext !== undefined ? { desk: deskContext } : {})
+    });
+  } catch (err) {
+    console.error(`serve: ${errorMessage(err)}`);
+    if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+    return 1;
+  }
+
+  console.log(`  ✓ ${dir} serving at ${handle.url}`);
+  if (opts.desk) console.log(`  ✓ verifying desk at ${handle.url}/_desk`);
+  console.log('  Press Ctrl+C to stop.');
+
+  await new Promise<void>((resolveWait) => {
+    const stop = (): void => resolveWait();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  });
+
+  await handle.close();
+  if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+  return 0;
+}
+
+function runInit(dir: string, opts: { template?: InitTemplate; name?: string; force: boolean }): number {
+  try {
+    const result = initDeployment(dir, {
+      force: opts.force,
+      ...(opts.template !== undefined ? { template: opts.template } : {}),
+      ...(opts.name !== undefined ? { name: opts.name } : {})
+    });
+    console.log(`  ✓ ${dir} initialized (${result.template}): ${result.files.length} files`);
+    return 0;
+  } catch (err) {
+    console.error(`init: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+function readJsonFile(path: string, label: string): { value: unknown } | { error: string } {
+  try {
+    return { value: JSON.parse(readFileSync(path, 'utf8')) as unknown };
+  } catch (err) {
+    return { error: `diff: cannot read ${label} ${path}: ${errorMessage(err)}` };
+  }
+}
+
+function runDiff(beforePath: string, afterPath: string): number {
+  const before = readJsonFile(beforePath, 'before file');
+  if ('error' in before) {
+    console.error(before.error);
+    return 2;
+  }
+  const after = readJsonFile(afterPath, 'after file');
+  if ('error' in after) {
+    console.error(after.error);
+    return 2;
+  }
+  console.log(formatCanonicalDiff(canonicalDiff(before.value, after.value)));
+  return 0;
+}
+
+function isLooseRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function runPrecheck(
+  dir: string,
+  opts: { outFile?: string; limit?: number; ids?: readonly string[] }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'precheck');
+  if (!loaded) return 2;
+
+  const rawSources = loaded.raw['source'] ?? [];
+  let sources: PrecheckSource[] = [];
+  for (const item of rawSources) {
+    if (!isLooseRecord(item)) continue;
+    const id = item['id'];
+    const url = item['url'];
+    if (typeof id !== 'string' || id.length === 0 || typeof url !== 'string' || url.length === 0) continue;
+    const excerpt = item['excerpt'];
+    sources.push({
+      id,
+      url,
+      ...(typeof excerpt === 'string' && excerpt.length > 0 ? { excerpt } : {})
+    });
+  }
+
+  if (opts.ids !== undefined) {
+    const wanted = new Set(opts.ids);
+    sources = sources.filter((source) => wanted.has(source.id));
+  }
+  if (opts.limit !== undefined) {
+    sources = sources.slice(0, opts.limit);
+  }
+
+  let lines;
+  try {
+    lines = await precheckSources(sources);
+  } catch (err) {
+    console.error(`precheck: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  const jsonl = lines.map((line) => JSON.stringify(line)).join('\n') + (lines.length > 0 ? '\n' : '');
+  if (opts.outFile !== undefined) {
+    mkdirSync(dirname(resolve(opts.outFile)), { recursive: true });
+    writeFileSync(opts.outFile, jsonl, 'utf8');
+    console.log(`  ✓ prechecked ${lines.length} source(s) written to ${opts.outFile}`);
+  } else {
+    process.stdout.write(jsonl);
+  }
+  return 0;
+}
+
+async function main(): Promise<number> {
+  const parsed = parseArgs(process.argv.slice(2));
+  if (!parsed) {
+    console.error(USAGE);
+    return 2;
+  }
+
+  switch (parsed.command) {
+    case 'check':
+      return runCheck(parsed.dir);
+    case 'build':
+      return runBuild(parsed.dir, parsed.outDir);
+    case 'site':
+      return runSite(parsed.dir, parsed.outDir);
+    case 'serve':
+      return runServe(parsed.dir, {
+        port: parsed.port,
+        desk: parsed.desk,
+        ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {})
+      });
+    case 'init':
+      return runInit(parsed.dir, {
+        force: parsed.force,
+        ...(parsed.template !== undefined ? { template: parsed.template } : {}),
+        ...(parsed.name !== undefined ? { name: parsed.name } : {})
+      });
+    case 'diff':
+      return runDiff(parsed.before, parsed.after);
+    case 'precheck':
+      return runPrecheck(parsed.dir, {
+        ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
+  }
+}
+
+main()
+  .then((code) => {
+    process.exit(code);
+  })
+  .catch((err: unknown) => {
+    console.error(errorMessage(err));
+    process.exit(2);
+  });

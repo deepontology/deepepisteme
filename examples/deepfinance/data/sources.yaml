@@ -1,0 +1,91 @@
+# Synthetic finance dataset: DeepFinance example sources (not real).
+# Tiers: 1=primary regulatory/court/central bank, 2=institutional archive/research,
+#        3=established financial journalism, 4=regional business press.
+
+- id: sec-alder-10k-2025
+  title: "Alder & Co. Bank Form 10-K for Fiscal Year 2025"
+  publisher: "U.S. Securities and Exchange Commission (EDGAR)"
+  date: "2026-04-15"
+  url: https://example.invalid/edgar/alder-10k-2025
+  tier: 1
+  lang: en
+
+- id: sec-meridian-13f-2025q4
+  title: "Meridian Capital Partners Form 13F-HR for Q4 2025"
+  publisher: "U.S. Securities and Exchange Commission (EDGAR)"
+  date: "2026-04-10"
+  url: https://example.invalid/edgar/meridian-13f-2025q4
+  tier: 1
+  lang: en
+
+- id: sec-northstar-s1-2019
+  title: "Northstar Clearing Corp Form S-1 Registration Statement"
+  publisher: "U.S. Securities and Exchange Commission (EDGAR)"
+  date: "2019-05-14"
+  url: https://example.invalid/edgar/northstar-s1-2019
+  tier: 1
+  lang: en
+
+- id: sec-northstar-10k-2025
+  title: "Northstar Clearing Corp Form 10-K for Fiscal Year 2025"
+  publisher: "U.S. Securities and Exchange Commission (EDGAR)"
+  date: "2026-03-20"
+  url: https://example.invalid/edgar/northstar-10k-2025
+  tier: 1
+  lang: en
+
+- id: fomc-minutes-2023-07
+  title: "FOMC Minutes of the July 25-26, 2023 Policy Meeting"
+  publisher: "Federal Monetary Board"
+  date: "2023-08-16"
+  url: https://example.invalid/fomc/minutes-2023-07
+  tier: 1
+  lang: en
+
+- id: fomc-minutes-2026-04
+  title: "FOMC Minutes of the April 28-29, 2026 Policy Meeting"
+  publisher: "Federal Monetary Board"
+  date: "2026-04-29"
+  url: https://example.invalid/fomc/minutes-2026-04
+  tier: 1
+  lang: en
+
+- id: court-kestrel-examiner-2024
+  title: "Court Examiner Report on Kestrel Credit Corp. Liquidity Controls (Docket 24-1180)"
+  publisher: "District Bankruptcy Court"
+  date: "2024-09-12"
+  url: https://example.invalid/court/24-1180-examiner
+  tier: 1
+  lang: en
+
+- id: alder-archive-ledger-1930
+  title: "Reconstruction of the 1929 Alder-Harborbridge Syndicate Credit Line"
+  publisher: "Economic History Archive"
+  date: "1930-03-01"
+  url: https://example.invalid/archive/alder-1929-ledger
+  tier: 2
+  lang: en
+
+- id: bis-clearing-review-2024
+  title: "Cross-Margining Concentration in Northstar Clearing Corp"
+  publisher: "Clearing Stability Institute"
+  date: "2024-11-20"
+  url: https://example.invalid/csi/northstar-2024
+  tier: 2
+  lang: en
+
+- id: financial-chronicle-2024-06
+  title: "Kestrel Credit halts redemptions amid margin shortfall"
+  publisher: "Financial Chronicle"
+  date: "2024-06-18"
+  url: https://example.invalid/chronicle/kestrel-2024-06
+  tier: 3
+  lang: en
+
+- id: harbor-gazette-2025-02
+  title: "Regional lenders weigh deposit competition after 2023 tightening"
+  publisher: "Harbor Business Gazette"
+  date: "2025-02-05"
+  url: https://example.invalid/harbor-gazette/2025-02
+  tier: 4
+  lang: en

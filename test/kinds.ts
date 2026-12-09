@@ -76,7 +76,7 @@ assert(
 
 {
   const example = {
-    source: readList('data/sources.yaml'),
+    source: readList('examples/ruritania/data/sources.yaml'),
     question: readList('examples/ruritania/data/questions.yaml'),
     hypothesis: readList('examples/ruritania/data/hypotheses.yaml'),
     verification: readList('examples/ruritania/data/verifications.yaml')
@@ -263,8 +263,16 @@ const positionSchema = z.strictObject({
 
 const claimDeployment: Deployment = {
   ...ruritania,
+  atlas: { include: false },
   extraKinds: [
-    { kind: 'position', file: 'positions.yaml', schema: positionSchema, bearsClaims: true, layer: 'deployment' }
+    {
+      kind: 'position',
+      file: 'positions.yaml',
+      schema: positionSchema,
+      bearsClaims: true,
+      layer: 'deployment',
+      requiresSources: true
+    }
   ]
 };
 const claims = createEngine(claimDeployment);
@@ -531,7 +539,8 @@ function only(findings: { rule: string; record?: { kind: string; id: string }; m
           confidence: z.enum(['A', 'B', 'C', 'D']).default('B')
         }),
         bearsClaims: true,
-        layer: 'deployment'
+        layer: 'deployment',
+        requiresSources: true
       }
     ]
   });
@@ -557,8 +566,10 @@ function only(findings: { rule: string; record?: { kind: string; id: string }; m
     JSON.stringify(registered.findings)
   );
   assert(
-    'the required kinds number fourteen and include the vacancy',
-    withVacancy.envelope.requiredSourceKinds.size === 14 && withVacancy.envelope.requiredSourceKinds.has('vacancy')
+    'the required kinds are the kinds that declare requiresSources, including the vacancy',
+    withVacancy.envelope.requiredSourceKinds.size === 2 &&
+      withVacancy.envelope.requiredSourceKinds.has('vacancy') &&
+      withVacancy.envelope.requiredSourceKinds.has('position')
   );
 }
 

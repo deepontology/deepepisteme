@@ -107,29 +107,35 @@ export const DisputeSchema = z.strictObject({
   resolved_at: z.string().optional()
 });
 
-/** What a deployment says counts as a primary gazette source. */
+/** What a deployment says counts as a primary source / gazette source. */
 export interface GazetteVocabulary {
   vocabulary: readonly string[];
   sourcePrefixes: readonly string[];
 }
+
+/** Domain-neutral alias for GazetteVocabulary (e.g. SEC filings, model cards). */
+export type PrimarySourceVocabulary = GazetteVocabulary;
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
- * A review note may not claim a gazette verification without a gazette source.
- * The vocabulary and the source prefixes are the deployment's.
+ * A review note may not claim a primary-source / gazette verification without
+ * citing a matching source. The vocabulary and source prefixes are the
+ * deployment's; an empty vocabulary disables the check.
  */
 export function reviewOverclaims(
   gazette: GazetteVocabulary,
   method: string | undefined,
   sources: readonly string[]
 ): boolean {
+  if (!method || gazette.vocabulary.length === 0) return false;
   const claimsGazette = new RegExp(`\\b(${gazette.vocabulary.map(escapeRegex).join('|')})\\b`, 'i');
-  const gazetteSource = new RegExp(`^(${gazette.sourcePrefixes.map(escapeRegex).join('|')})`);
-  if (!method || !claimsGazette.test(method)) return false;
+  if (!claimsGazette.test(method)) return false;
   if (/\bnot\b[^.]{0,40}\b(verified|checked)\b/i.test(method)) return false;
+  if (gazette.sourcePrefixes.length === 0) return true;
+  const gazetteSource = new RegExp(`^(${gazette.sourcePrefixes.map(escapeRegex).join('|')})`);
   return !sources.some((s) => gazetteSource.test(s));
 }
 

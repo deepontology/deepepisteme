@@ -15,3 +15,5 @@ export * from './evidence.ts';
 export * from './rules.ts';
 export * from './canonical.ts';
 export * from './splicer.ts';
+export * from './encoding.ts';
+export * from './origins.ts';

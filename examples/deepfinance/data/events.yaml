@@ -1,0 +1,58 @@
+# DeepFinance: causally linked financial events, including a disputed scandal record.
+
+- id: ev-fmb-rate-hike-2023
+  date: "2023-07-26"
+  title_en: "Monetary Board raises policy rate by 25 basis points"
+  category: rate-decision
+  subcategory: "monetary tightening"
+  impact: { layer: [banking, markets, regulators] }
+  actors: [claire-sorensen]
+  institutions: [federal-reserve-board]
+  documents: ["fomc-minutes-2023-07"]
+  consequences: [ev-kestrel-liquidity-scandal-2024]
+  rupture: false
+  summary: "The Federal Monetary Board lifted its benchmark overnight rate target range by 25 basis points in July 2023."
+  confidence: A
+  sources: [fomc-minutes-2023-07]
+
+- id: ev-kestrel-liquidity-scandal-2024
+  date: "2024-06-18"
+  title_en: "Kestrel Credit liquidity shortfall and collateral dispute"
+  category: scandal
+  subcategory: "collateral misrepresentation"
+  impact: { layer: [funds, markets] }
+  actors: [julian-kerr]
+  institutions: [kestrel-credit, northstar-clearing]
+  documents: ["court-kestrel-examiner-2024"]
+  causes: [ev-fmb-rate-hike-2023]
+  consequences: [ev-sec-enforcement-kestrel-2024]
+  rupture: true
+  summary: "Kestrel Credit Corp. halted investor redemptions after margin calls exposed an unhedged duration mismatch in its repo book."
+  confidence: A
+  disputes:
+    - claim: "Kestrel management stated in a June 2024 investor notice that collateral haircuts were temporary market dislocations rather than valuation shortfalls."
+      held_by: "Kestrel Credit Corp. management (Julian Kerr)"
+      source: financial-chronicle-2024-06
+      assessment: "Contradicted by the September 2024 bankruptcy examiner docket showing off-balance-sheet repo pledges omitted from Q1 2024 risk reports."
+      status: rejected
+  review:
+    by: "Filing verification pass"
+    date: "2024-10-02"
+    method: "source-check"
+    actor: "human"
+    note: "Cross-checked examiner docket 24-1180 against June 2024 investor notice."
+  sources: [court-kestrel-examiner-2024, financial-chronicle-2024-06]
+
+- id: ev-sec-enforcement-kestrel-2024
+  date: "2024-10-15"
+  title_en: "Market Oversight Commission files civil enforcement action on Kestrel controls"
+  category: enforcement
+  subcategory: "disclosure violation"
+  impact: { layer: [regulators, funds] }
+  actors: [julian-kerr]
+  institutions: [securities-commission, kestrel-credit]
+  documents: ["court-kestrel-examiner-2024"]
+  causes: [ev-kestrel-liquidity-scandal-2024]
+  summary: "Regulators charged Kestrel Credit Corp. and its former CFO with misstating repo collateral liquidity."
+  confidence: A
+  sources: [court-kestrel-examiner-2024]

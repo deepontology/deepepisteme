@@ -1,0 +1,21 @@
+# DeepAI agreements: safety pledges and licensing between invented
+# parties. Parties are institution ids from institutions.yaml.
+
+- id: agr-helios-veridian-safety-pledge
+  title_en: "Joint safety pledge between Helios Research and Veridian AI"
+  kind: safety-pledge
+  parties: [helios-research, veridian-ai]
+  signed: "2025-10-02"
+  in_force: "2025-10-02"
+  summary: "Both labs committed to publish pre-release safety evaluations for frontier models."
+  confidence: B
+  sources: [paper-joint-safety-pledge-2025]
+
+- id: agr-apex-veridian-licensing
+  title_en: "Compute licensing agreement between Apex Compute and Veridian AI"
+  kind: licensing
+  parties: [apex-compute, veridian-ai]
+  signed: "2024-09-03"
+  summary: "Veridian AI licensed reserved accelerator capacity from Apex Compute for Janus training runs."
+  confidence: B
+  sources: [paper-veridian-janus-report]

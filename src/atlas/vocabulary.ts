@@ -187,3 +187,72 @@ export const atlasDefaults = {
   },
   index: defaultIndex
 };
+
+/**
+ * The year window a money amount may name when the deployment states none.
+ * It is the window the ported consumer's records were authored in.
+ */
+export const DEFAULT_MONEY_YEAR_RANGE = Object.freeze({ min: 1956, max: 2030 });
+
+/**
+ * The taxonomies a record kind owns rather than a deployment.
+ *
+ * These lists sit beside `atlasDefaults` instead of inside it: a deployment's
+ * vocabulary is the eight keys `atlasDefaults.vocabulary` has always carried,
+ * and a consumer that checks that key set must keep seeing exactly those.
+ * Every list here is a default a deployment may override through the atlas
+ * literals; omitting the override keeps the list below byte for byte.
+ */
+export const atlasTaxonomies = Object.freeze({
+  eventCategories: [
+    'political',
+    'military',
+    'security',
+    'economic',
+    'constitutional',
+    'election',
+    'protest',
+    'legal',
+    'award',
+    'investigation',
+    'media'
+  ] as const,
+  contractKinds: [
+    'procurement',
+    'ppp',
+    'concession',
+    'privatisation',
+    'service',
+    'construction'
+  ] as const,
+  contractStatuses: [
+    'advertised',
+    'awarded',
+    'signed',
+    'annulled',
+    'finished',
+    'cancelled',
+    'sued',
+    'unknown'
+  ] as const,
+  licenceKinds: ['spectrum', 'banking', 'mineral', 'media', 'import-export'] as const,
+  licenceStatuses: ['active', 'expired', 'suspended', 'revoked'] as const,
+  declarationKinds: [
+    'asset-declaration',
+    'income',
+    'member-of-something',
+    'dgi-file'
+  ] as const,
+  declarationStatuses: ['available', 'referred', 'sealed', 'destroyed'] as const,
+  educationKinds: ['phd', 'masters', 'licence', 'baccalaureate', 'certificate', 'other'] as const,
+  companyStatuses: [
+    'active',
+    'dissolved',
+    'liquidated',
+    'dormant',
+    'confiscated',
+    'delisted'
+  ] as const,
+  financeRelationshipTypes: ['funding', 'sponsorship', 'ownership'] as const,
+  influenceRelationshipTypes: ['influence', 'reported-influence', 'advisory'] as const
+});
