@@ -614,15 +614,18 @@ function packageJsonFor(name: string, template: InitTemplate, spec: string): str
         type: 'module',
         scripts: {
           check: 'deepepisteme check .',
+          'check:links': 'deepepisteme precheck .',
           build: 'deepepisteme build . --out dist',
           site: 'deepepisteme site . --out dist-site',
           serve: 'deepepisteme serve . --desk',
-          precheck: 'deepepisteme precheck .',
           diff: 'deepepisteme diff'
         },
         dependencies: {
           deepepisteme: engineDep,
           zod: '^4.0.0'
+        },
+        devDependencies: {
+          tsx: '^4.19.0'
         }
       },
       null,
@@ -652,7 +655,7 @@ function readmeFor(template: InitTemplate, name: string): string {
     '- `npm run build` writes the static dataset (`dataset.json`, `sources.csv`, `llms.txt`) to `dist/`.',
     '- `npm run site` generates the full static website (Explore, Timeline, Network, Methodology, and `/e/<id>` pages + JSON twins) in `dist-site/`.',
     '- `npm run serve` serves the site locally with the human Verification Desk at `/_desk`.',
-    '- `npm run precheck` verifies live external URLs and cited excerpts.',
+    '- `npm run check:links` verifies live external URLs and cited excerpts.',
     '',
     '## Working with AI agents',
     '',
@@ -707,11 +710,11 @@ function agentsMdFor(template: InitTemplate, name: string): string {
     '## Required commands',
     '',
     '```sh',
-    'npm run check      # must exit 0 before finishing any change',
-    'npm run build      # deterministic dataset.json + sources.csv + llms.txt',
-    'npm run site       # full static website in dist-site/',
-    'npm run precheck   # check live URLs and cited excerpts',
-    'npm run serve      # local preview + human Verification Desk at /_desk',
+    'npm run check        # must exit 0 before finishing any change',
+    'npm run check:links  # check live URLs and cited excerpts (separate from check)',
+    'npm run build        # deterministic dataset.json + sources.csv + llms.txt',
+    'npm run site         # full static website in dist-site/',
+    'npm run serve        # local preview + human Verification Desk at /_desk',
     '```',
     ''
   ].join('\n');
@@ -808,7 +811,7 @@ function auditorBlueprintFor(name: string): string {
     '## Audit sequence',
     '',
     '1. Run `npm run check` and summarize errors and warnings grouped by rule ID.',
-    '2. Run `npm run precheck` and report dead URLs, blocked hosts, and excerpt mismatches.',
+    '2. Run `npm run check:links` and report dead URLs, blocked hosts, and excerpt mismatches.',
     '3. When comparing builds, run `npx deepepisteme diff <before.json> <after.json>` and confirm only intended records moved.',
     '4. Flag grade-A claims resting on a single secondary/syndicated origin, expiring `source-exceptions.yaml` rows, unreviewed `data/contrib/` files, and top high-risk unverified records.',
     '5. Hand off human verification with `npm run serve` (Verification Desk at `/_desk`). Never simulate human sign-off.',

@@ -130,12 +130,22 @@ async function testInitTemplate(template: InitTemplate, name: string) {
     JSON.stringify(site)
   );
 
-  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+    scripts?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
   const scripts = pkg.scripts ?? {};
   assert(
-    template + ': package.json has check, build, site, serve, precheck and diff scripts',
-    ['check', 'build', 'site', 'serve', 'precheck', 'diff'].every((k) => typeof scripts[k] === 'string' && scripts[k].length > 0),
+    template + ': package.json has check, check:links, build, site, serve and diff scripts (and no npm precheck hook)',
+    ['check', 'check:links', 'build', 'site', 'serve', 'diff'].every(
+      (k) => typeof scripts[k] === 'string' && scripts[k].length > 0
+    ) && scripts.precheck === undefined,
     JSON.stringify(scripts)
+  );
+  assert(
+    template + ': package.json declares tsx in devDependencies',
+    typeof pkg.devDependencies?.tsx === 'string' && pkg.devDependencies.tsx.length > 0,
+    JSON.stringify(pkg.devDependencies)
   );
 
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');

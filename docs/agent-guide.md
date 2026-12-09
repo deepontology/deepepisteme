@@ -8,8 +8,8 @@ This guide is written for AI coding agents (and the humans supervising them) wor
 2. **Never invent sources, URLs, or quotes.** Every `sources[]` entry must exist in `data/sources.yaml` with an `http(s)` URL that was actually fetched or read. Archive links on `web.archive.org` must be full 14-digit timestamped snapshots (`V29`), never year-only lookups.
 3. **Never silently overwrite a contradiction.** If two sources disagree on a date, role, or fact, keep the stronger-sourced reading and record the competing claim in `disputes[]` with `held_by` and `source`.
 4. **Never author `basis` to bypass a weak grade.** Let the engine derive `basis` from `confidence` and `verification`. An explicit `basis` stronger than the grade implies is an override (`V27`) and fails unless it carries a review, `reasoning`, `falsifiable_by`, a source, and `basis_override_reason`.
-5. **Respect date precision (`V21`).** Do not invent a day when the source gives a month or year. Use `YYYY`, `YYYY-MM`, `~YYYY`, `<=YYYY`, `>=YYYY`, `?`, `ongoing`, or `verified:YYYY-MM-DD`.
-6. **Use strict schemas (`V19`, `V28`).** Undeclared keys fail the build. Check `deployment.ts` and the kind schema before adding any field.
+5. **Respect date precision (`V21`) and the 90-day `ongoing` window.** Do not invent a day when the source gives a month or year. Use `YYYY`, `YYYY-MM`, `~YYYY`, `<=YYYY`, `>=YYYY`, `?`, `ongoing`, or `verified:YYYY-MM-DD`. For current positions or ties whose latest source is older than 90 days before `time.cutoff`, use `end: "verified:YYYY-MM-DD"` instead of `ongoing` to avoid `V22` downgrade warnings.
+6. **Use strict schemas (`V19`, `V28`).** Undeclared keys fail the build. Check [Record Schemas Reference](schemas-reference.md) and `deployment.ts` before adding any field.
 7. **Edit existing YAML through `engine.splicer` when updating single records.** Do not reformat whole YAML files when touching one record; small diffs keep human review honest.
 
 ## Fast workflow for an agent building a new deployment
