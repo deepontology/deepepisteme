@@ -17,6 +17,9 @@ export interface SiteDatasetMeta {
   generated: string;
   counts: Record<string, number>;
   datasetHash: string;
+  layers?: readonly string[];
+  bbox?: { lonMin: number; lonMax: number; latMin: number; latMax: number };
+  indexWeights?: { discount: Readonly<Record<string, number>> };
 }
 
 export interface SiteDataset {
@@ -591,8 +594,11 @@ export function writeRecordPages(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     `  <url><loc>${escapeHtml(`${originBase}/`)}</loc></url>`,
     `  <url><loc>${escapeHtml(`${originBase}/explore/`)}</loc></url>`,
+    `  <url><loc>${escapeHtml(`${originBase}/events/`)}</loc></url>`,
     `  <url><loc>${escapeHtml(`${originBase}/timeline/`)}</loc></url>`,
     `  <url><loc>${escapeHtml(`${originBase}/network/`)}</loc></url>`,
+    `  <url><loc>${escapeHtml(`${originBase}/globe/`)}</loc></url>`,
+    `  <url><loc>${escapeHtml(`${originBase}/rankings/`)}</loc></url>`,
     `  <url><loc>${escapeHtml(`${originBase}/methodology/`)}</loc></url>`,
     ...entries.map(
       (entry) => `  <url><loc>${escapeHtml(`${originBase}/e/${entry.slug}/`)}</loc></url>`

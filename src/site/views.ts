@@ -5,7 +5,7 @@
  * interpolated data value passes through escapeHtml, and every external URL
  * passes through safeHref. Interactive pages (explore, timeline, network)
  * mount semantic containers driven by assets/app.js while offering noscript
- * fallbacks to the published JSON exports.
+ * fallbacks to the published JSON exports. Interactive pages (explore, events, timeline, network, globe, rankings)
  */
 
 import type { Engine } from '../engine.ts';
@@ -89,6 +89,93 @@ function fallbackStyles(): string {
 .network-tooltip { margin-top: 0.65rem; min-height: 1.4rem; font-size: 0.86rem; color: var(--muted, #57534e); }
 .record-card-btn { text-align: left; cursor: pointer; font: inherit; width: 100%; }
 .footer-inner { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: center; justify-content: space-between; }
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; margin: 1.25rem 0 2rem; }
+.feature-card { display: flex; flex-direction: column; gap: 0.45rem; background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 1.1rem 1.2rem; text-decoration: none; color: var(--ink, #1c1917); box-shadow: var(--shadow, none); }
+.feature-card:hover { border-color: var(--accent, #1d4ed8); }
+.events-head, .network-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.view-switch { display: inline-flex; border: 1px solid var(--hairline, #e7e5e4); border-radius: 999px; background: var(--card, #fff); padding: 0.2rem; gap: 0.2rem; }
+.view-switch-btn { font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; border: 0; border-radius: 999px; padding: 0.35rem 0.9rem; background: transparent; color: var(--muted, #57534e); }
+.view-switch-btn:hover { color: var(--ink, #1c1917); }
+.view-switch-btn.active { background: var(--accent, #1d4ed8); color: #fff; }
+.rings-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 0.75rem 1rem; margin: 1rem 0; }
+.rings-controls[hidden] { display: none; }
+.rings-lens-wrap { display: flex; flex: 1 1 280px; align-items: center; gap: 0.75rem; }
+.rings-lens-slider { flex: 1 1 180px; accent-color: var(--accent, #1d4ed8); cursor: ew-resize; }
+.rings-play-btn, .zoom-btn { font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; background: var(--bg, #faf9f6); color: var(--ink, #1c1917); border: 1px solid var(--hairline, #e7e5e4); border-radius: 8px; padding: 0.35rem 0.8rem; }
+.rings-play-btn:hover, .zoom-btn:hover { border-color: var(--accent, #1d4ed8); color: var(--accent, #1d4ed8); }
+.rings-play-btn[aria-pressed="true"] { background: var(--accent, #1d4ed8); border-color: var(--accent, #1d4ed8); color: #fff; }
+.rings-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1rem; align-items: start; margin: 1rem 0 2rem; }
+.rings-layout.rings-layout-single { grid-template-columns: minmax(0, 1fr); }
+.events-stage { background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 1rem; min-height: 360px; position: relative; }
+.rings-svg { width: 100%; height: auto; display: block; max-height: 760px; }
+.rings-sidebar { background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 0.85rem; max-height: 760px; overflow-y: auto; }
+.rings-sidebar[hidden] { display: none; }
+.rings-side-item { display: flex; flex-direction: column; gap: 0.15rem; width: 100%; text-align: left; font: inherit; padding: 0.55rem 0.65rem; border: 0; border-bottom: 1px solid var(--hairline, #e7e5e4); background: transparent; color: var(--ink, #1c1917); cursor: pointer; border-radius: 6px; }
+.rings-side-item:hover, .rings-side-item.active { background: rgba(127, 127, 127, 0.08); }
+.network-stage-bar { display: flex; justify-content: flex-end; margin-bottom: 0.65rem; }
+.network-zoom-controls { display: inline-flex; gap: 0.35rem; }
+.network-zoom-controls[hidden] { display: none; }
+.network-compare-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; background: var(--card, #fff); border: 1px solid var(--accent, #1d4ed8); border-radius: var(--radius, 10px); padding: 0.65rem 1rem; margin: 0.85rem 0; font-size: 0.9rem; }
+.network-compare-banner[hidden] { display: none; }
+.network-common circle { stroke: var(--accent, #1d4ed8); stroke-width: 3; }
+.matrix-wrap { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.matrix-table { border-collapse: separate; border-spacing: 3px; width: auto; }
+.matrix-cell { width: 2.6rem; height: 2.6rem; border: 1px solid var(--hairline, #e7e5e4); border-radius: 6px; cursor: pointer; font: inherit; font-size: 0.82rem; font-weight: 650; background: var(--bg, #faf9f6); color: var(--ink, #1c1917); display: inline-flex; align-items: center; justify-content: center; }
+.matrix-cell[data-step="1"] { background: rgba(29, 78, 216, 0.14); }
+.matrix-cell[data-step="2"] { background: rgba(29, 78, 216, 0.28); }
+.matrix-cell[data-step="3"] { background: rgba(29, 78, 216, 0.45); color: #fff; }
+.matrix-cell[data-step="4"] { background: rgba(29, 78, 216, 0.66); color: #fff; }
+.matrix-cell[data-step="5"] { background: rgba(29, 78, 216, 0.88); color: #fff; }
+.matrix-cell.active { outline: 2px solid var(--accent, #1d4ed8); outline-offset: 2px; }
+.matrix-cell:disabled { opacity: 0.4; cursor: default; }
+.matrix-detail { border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 0.9rem 1rem; background: var(--bg, #faf9f6); }
+.matrix-tie-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--hairline, #e7e5e4); }
+.matrix-tie-btn { flex: 1; text-align: left; background: transparent; border: 0; font: inherit; color: var(--ink, #1c1917); cursor: pointer; padding: 0.2rem 0; }
+.matrix-show-btn { font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; border: 1px solid var(--hairline, #e7e5e4); border-radius: 6px; padding: 0.25rem 0.6rem; background: var(--card, #fff); color: var(--ink, #1c1917); }
+.matrix-show-btn:hover { border-color: var(--accent, #1d4ed8); color: var(--accent, #1d4ed8); }
+.palette-trigger { display: inline-flex; align-items: center; gap: 0.45rem; font: inherit; font-size: 0.85rem; cursor: pointer; color: var(--ink, #1c1917); background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: 999px; padding: 0.35rem 0.8rem; }
+.palette-trigger:hover { border-color: var(--accent, #1d4ed8); color: var(--accent, #1d4ed8); }
+.palette-kbd { font-family: var(--mono, monospace); font-size: 0.75em; padding: 0.05rem 0.38rem; border-radius: 4px; border: 1px solid var(--hairline, #e7e5e4); background: var(--bg, #faf9f6); color: var(--muted, #57534e); }
+.palette-backdrop[hidden] { display: none !important; }
+.palette-backdrop { position: fixed; inset: 0; background: rgba(28, 25, 23, 0.52); z-index: 80; display: flex; align-items: flex-start; justify-content: center; padding: 10vh 1rem 2rem; }
+.palette-modal { width: min(640px, 100%); max-height: 75vh; display: flex; flex-direction: column; background: var(--card, #fff); color: var(--ink, #1c1917); border: 1px solid var(--border, #e7e5e4); border-radius: var(--radius, 10px); box-shadow: var(--shadow, 0 12px 32px rgba(0,0,0,0.2)); overflow: hidden; }
+.palette-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 0.9rem; border-bottom: 1px solid var(--hairline, #e7e5e4); }
+.palette-input { flex: 1; font: inherit; font-size: 1rem; color: var(--ink, #1c1917); background: transparent; border: 0; outline: none; min-width: 0; }
+.palette-close { font: inherit; font-family: var(--mono, monospace); font-size: 0.76rem; cursor: pointer; color: var(--muted, #57534e); background: var(--bg, #faf9f6); border: 1px solid var(--hairline, #e7e5e4); border-radius: 6px; padding: 0.2rem 0.5rem; }
+.palette-status { padding: 0.4rem 0.9rem; font-size: 0.78rem; color: var(--muted, #57534e); border-bottom: 1px solid var(--hairline, #e7e5e4); background: var(--bg, #faf9f6); }
+.palette-list { overflow-y: auto; padding: 0.35rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.palette-item { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; text-align: left; font: inherit; padding: 0.55rem 0.7rem; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink, #1c1917); cursor: pointer; }
+.palette-item:hover, .palette-item.active { background: var(--surface-hover, rgba(127, 127, 127, 0.08)); border-color: var(--accent, #1d4ed8); }
+.palette-item-main { display: flex; flex-direction: column; min-width: 0; }
+.palette-item-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item-sub { font-size: 0.78rem; color: var(--muted, #57534e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item-badges { display: inline-flex; gap: 0.35rem; align-items: center; flex-shrink: 0; }
+.globe-shell, .rankings-shell { margin: 1.5rem 0 2rem; }
+.globe-toolbar, .rankings-toolbar { display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; align-items: center; background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 0.9rem 1rem; margin: 1.25rem 0; box-shadow: var(--shadow, none); }
+.globe-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1rem; align-items: start; margin: 1rem 0 2rem; }
+.globe-stage { background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 1rem; box-shadow: var(--shadow, none); min-height: 440px; }
+.globe-svg { width: 100%; height: auto; display: block; max-height: 640px; cursor: grab; touch-action: none; user-select: none; }
+.globe-svg:active { cursor: grabbing; }
+.globe-sidebar { background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 0.85rem; max-height: 640px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; }
+.globe-side-item { display: flex; flex-direction: column; gap: 0.15rem; width: 100%; text-align: left; font: inherit; padding: 0.55rem 0.65rem; border: 1px solid var(--hairline, #e7e5e4); background: var(--bg, #faf9f6); color: var(--ink, #1c1917); cursor: pointer; border-radius: 8px; }
+.globe-side-item:hover, .globe-side-item.active { border-color: var(--accent, #1d4ed8); background: var(--surface-hover, rgba(127,127,127,0.08)); }
+.globe-tooltip { margin-top: 0.65rem; min-height: 1.4rem; font-size: 0.86rem; color: var(--muted, #57534e); }
+.globe-empty-note { margin-top: 0.75rem; padding: 0.75rem 0.9rem; border: 1px dashed var(--hairline, #e7e5e4); border-radius: 8px; background: var(--bg, #faf9f6); color: var(--muted, #57534e); font-size: 0.88rem; }
+.rankings-weights[hidden] { display: none !important; }
+.rankings-weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem 1.25rem; background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); padding: 1rem 1.15rem; margin: 0 0 1rem; box-shadow: var(--shadow, none); }
+.weight-slider-row { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.86rem; }
+.weight-slider-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.weight-slider-row input[type="range"] { width: 100%; accent-color: var(--accent, #1d4ed8); cursor: ew-resize; }
+.rankings-note { margin: 0 0 1rem; padding: 0.7rem 0.95rem; border-left: 3px solid var(--accent, #1d4ed8); background: var(--card, #fff); border-radius: 6px; font-size: 0.88rem; color: var(--muted, #57534e); }
+.rankings-table-wrap { overflow-x: auto; background: var(--card, #fff); border: 1px solid var(--hairline, #e7e5e4); border-radius: var(--radius, 10px); box-shadow: var(--shadow, none); }
+.rankings-table { width: 100%; border-collapse: collapse; border: 0; }
+.rankings-sort-btn { font: inherit; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted, #57534e); background: transparent; border: 0; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 0.25rem; }
+.rankings-sort-btn:hover, .rankings-sort-btn.active { color: var(--accent, #1d4ed8); }
+.rankings-row { cursor: pointer; }
+.rankings-row:hover { background: var(--surface-hover, rgba(127, 127, 127, 0.06)); }
+.rankings-bar-track { width: 100%; min-width: 58px; height: 6px; border-radius: 999px; background: var(--bg, #faf9f6); border: 1px solid var(--hairline, #e7e5e4); overflow: hidden; margin-top: 0.22rem; }
+.rankings-bar-fill { height: 100%; background: var(--accent, #1d4ed8); border-radius: 999px; }
+@media (max-width: 900px) { .rings-layout, .matrix-wrap, .globe-layout { grid-template-columns: 1fr; } }
 </style>`;
 }
 
@@ -112,8 +199,11 @@ export function renderShell(opts: RenderShellOptions): string {
   const navItems: { id: string; label: string; href: string }[] = [
     { id: 'overview', label: 'Overview', href: homeHref },
     { id: 'explore', label: 'Explore', href: `${rootPrefix}explore/` },
+    { id: 'events', label: 'Events', href: `${rootPrefix}events/` },
     { id: 'timeline', label: 'Timeline', href: `${rootPrefix}timeline/` },
     { id: 'network', label: 'Network', href: `${rootPrefix}network/` },
+    { id: 'globe', label: 'Globe', href: `${rootPrefix}globe/` },
+    { id: 'rankings', label: 'Rankings', href: `${rootPrefix}rankings/` },
     { id: 'methodology', label: 'Methodology', href: `${rootPrefix}methodology/` }
   ];
 
@@ -192,6 +282,7 @@ export function renderShell(opts: RenderShellOptions): string {
         ${coreLinks}
         ${extraLinks}
       </nav>
+      <button id="palette-trigger" class="palette-trigger" type="button" aria-label="Search records">Search <kbd class="palette-kbd">/</kbd></button>
       <button id="theme-toggle" class="theme-toggle theme-switch" type="button" aria-label="Toggle light or dark theme">Dark mode</button>
     </div>
   </header>
@@ -200,6 +291,17 @@ ${bodyHtml}
   </main>
   <div id="inspector-backdrop" class="inspector-backdrop" hidden></div>
   <aside id="inspector" class="inspector inspector-drawer drawer" aria-label="Record inspector" hidden></aside>
+  <div id="search-palette" class="palette-backdrop" hidden role="dialog" aria-modal="true" aria-label="Search corpus">
+    <div class="palette-modal">
+      <div class="palette-head">
+        <label class="sr-only" for="palette-input">Search records and sources</label>
+        <input id="palette-input" class="palette-input" type="search" placeholder="Search records, IDs, layers, sources..." autocomplete="off">
+        <button id="palette-close" class="palette-close" type="button" aria-label="Close search">Esc</button>
+      </div>
+      <div id="palette-status" class="palette-status" aria-live="polite"></div>
+      <div id="palette-list" class="palette-list" role="listbox"></div>
+    </div>
+  </div>
   <footer class="site-footer">
     <div class="footer-inner">
       <div>
@@ -339,6 +441,36 @@ export function renderOverviewPage(
   </div>
 </section>
 
+<section aria-label="Interactive visualizations">
+  <h2>Interactive views</h2>
+  <div class="feature-grid">
+    <a class="feature-card card" href="events/">
+      <span class="record-kind">Events</span>
+      <h3 class="record-title">Events Growth-Rings</h3>
+      <p class="summary">Tree cross-section radar with Year Lens slider, animated growth front, rupture scars, and causal chords.</p>
+      <div class="record-meta"><span class="badge">Rings | Timeline | List</span></div>
+    </a>
+    <a class="feature-card card" href="network/">
+      <span class="record-kind">Network</span>
+      <h3 class="record-title">3-Mode Power Network</h3>
+      <p class="summary">Analytical layer swimlanes, interactive dot constellation, and layer-by-layer matrix with shared-neighbor compare.</p>
+      <div class="record-meta"><span class="badge">Map | Dots | Matrix</span></div>
+    </a>
+    <a class="feature-card card" href="globe/">
+      <span class="record-kind">Geography</span>
+      <h3 class="record-title">3D World Globe</h3>
+      <p class="summary">Orthographic sphere projecting plotted places, international hubs, and basis-styled great-circle arcs.</p>
+      <div class="record-meta"><span class="badge">Rotate | Zoom | Arcs</span></div>
+    </a>
+    <a class="feature-card card" href="rankings/">
+      <span class="record-kind">Indices</span>
+      <h3 class="record-title">6-Index Rankings</h3>
+      <p class="summary">Authority, proximity, survival, brokerage, reach, and influence scores with live weight sliders and basis floor.</p>
+      <div class="record-meta"><span class="badge">Live Weights | 6 Indices</span></div>
+    </a>
+  </div>
+</section>
+
 <section class="basis-breakdown basis-bar-wrap" aria-label="Epistemic basis breakdown">
   <h2>Epistemic basis distribution</h2>
   <p class="muted">Claims keep their epistemic kind rather than collapsing weak attribution into verified fact.</p>
@@ -449,6 +581,102 @@ export function renderExplorePage(
 }
 
 /**
+ * Render the interactive Events page with 3 switchable faces (Rings, Timeline, List),
+ * Year Lens slider, "Watch it grow" control, category/basis filters, and sidebar.
+ */
+export function renderEventsPage(dataset: SiteDataset, config: SiteConfig): string {
+  const hash = datasetHashOf(dataset);
+  const categorySet = new Set<string>();
+  const eventList = Array.isArray((dataset as Record<string, unknown>).event)
+    ? ((dataset as Record<string, unknown>).event as unknown[])
+    : [];
+  for (const item of eventList) {
+    if (!isRecord(item)) continue;
+    const cat = asString(item.category);
+    if (cat) categorySet.add(cat);
+  }
+  if (categorySet.size === 0) {
+    for (const [kind, list] of Object.entries(dataset)) {
+      if (kind === 'meta' || !Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!isRecord(item)) continue;
+        const cat = asString(item.category);
+        if (cat) categorySet.add(cat);
+      }
+    }
+  }
+  const categories = Array.from(categorySet).sort();
+
+  const categoryChips = categories
+    .map(
+      (cat) =>
+        `<button class="chip filter-chip" type="button" data-events-category="${escapeHtml(cat)}" aria-pressed="false">${escapeHtml(cat)}</button>`
+    )
+    .join('\n      ');
+
+  const basisChips = BASIS_ORDER.map(
+    (basis) =>
+      `<button class="chip basis-chip filter-chip" type="button" data-events-basis="${basis}" data-basis="${basis}" aria-pressed="false">${basis}</button>`
+  ).join('\n      ');
+
+  return `<section class="events-shell" aria-label="Events visualization">
+  <p class="eyebrow">${escapeHtml(config.title)} &middot; Events</p>
+  <div class="events-head">
+    <div>
+      <h1>Events &amp; Growth Rings</h1>
+      <p class="muted">Concentric rings mark each year from core to bark. Rupture scars radiate outward and causal chords trace linked turning points.</p>
+    </div>
+    <div class="view-switch" role="group" aria-label="Events view mode">
+      <button class="view-switch-btn active" type="button" data-events-face="rings" aria-pressed="true">Rings</button>
+      <button class="view-switch-btn" type="button" data-events-face="timeline" aria-pressed="false">Timeline</button>
+      <button class="view-switch-btn" type="button" data-events-face="list" aria-pressed="false">List</button>
+    </div>
+  </div>
+  ${hash ? `<p><span class="dataset-hash hash-pill"><span class="hash-label">Dataset</span> <span class="hash">${escapeHtml(hash)}</span></span></p>` : ''}
+
+  <div class="toolbar filter-toolbar" role="search">
+    <div class="toolbar-group">
+      <label class="sr-only" for="events-search">Search events</label>
+      <input id="events-search" class="search-input" type="search" placeholder="Search events by title, summary, or participant...">
+      <span id="events-status" class="result-count" aria-live="polite">Loading events...</span>
+    </div>
+    ${
+      categories.length > 0
+        ? `<div class="toolbar-group chip-row" aria-label="Filter events by category">
+      <span class="toolbar-label">Category</span>
+      <button class="chip filter-chip active" type="button" data-events-category="" aria-pressed="true">All</button>
+      ${categoryChips}
+    </div>`
+        : ''
+    }
+    <div class="toolbar-group chip-row" aria-label="Filter events by basis">
+      <span class="toolbar-label">Basis</span>
+      <button class="chip basis-chip filter-chip active" type="button" data-events-basis="" aria-pressed="true">All</button>
+      ${basisChips}
+    </div>
+  </div>
+
+  <div id="rings-controls" class="rings-controls">
+    <label class="rings-lens-wrap" for="rings-lens">
+      <span class="toolbar-label">Year Lens</span>
+      <input type="range" id="rings-lens" class="rings-lens-slider" min="2000" max="2026" step="0.05" value="2000">
+      <span id="rings-lens-readout" class="mono rings-lens-readout">All years</span>
+    </label>
+    <button type="button" id="rings-play" class="rings-play-btn" aria-pressed="false">Watch it grow</button>
+  </div>
+
+  <div id="rings-layout" class="rings-layout">
+    <div id="events-stage" class="events-stage"></div>
+    <aside id="events-sidebar" class="rings-sidebar" aria-label="Visible events"></aside>
+  </div>
+
+  <noscript>
+    <div class="empty-state">JavaScript is required for interactive event rings. Browse the static <a href="../records-index.json">records-index.json</a>.</div>
+  </noscript>
+</section>`;
+}
+
+/**
  * Render the interactive Timeline page showing interval uncertainty envelopes and certainty cores.
  */
 export function renderTimelinePage(
@@ -506,13 +734,23 @@ export function renderTimelinePage(
 }
 
 /**
- * Render the interactive Network page with basis stroke toggles, legend, and SVG stage.
+ * Render the interactive Network page with 3 switchable modes (Map, Dots, Matrix),
+ * basis stroke toggles, compare banner, zoom controls, and stage.
  */
 export function renderNetworkPage(config: SiteConfig, datasetHash: string): string {
-  return `<section aria-label="Relationship and position network">
+  return `<section class="network-shell" aria-label="Relationship and position network">
   <p class="eyebrow">${escapeHtml(config.title)} &middot; Network</p>
-  <h1>Entity and claim network</h1>
-  <p class="muted">Nodes connect across relationships and held positions. Edge stroke encodes epistemic basis rather than treating all links as equally established.</p>
+  <div class="network-head">
+    <div>
+      <h1>Entity and claim network</h1>
+      <p class="muted">Nodes connect across analytical layers, relationships, and held positions. Edge stroke encodes epistemic basis rather than treating all links as equally established.</p>
+    </div>
+    <div class="view-switch" role="group" aria-label="Network view mode">
+      <button class="view-switch-btn active" type="button" data-network-view="map" aria-pressed="true">Map</button>
+      <button class="view-switch-btn" type="button" data-network-view="dots" aria-pressed="false">Dots</button>
+      <button class="view-switch-btn" type="button" data-network-view="matrix" aria-pressed="false">Matrix</button>
+    </div>
+  </div>
   ${datasetHash ? `<p><span class="dataset-hash hash-pill"><span class="hash-label">Dataset</span> <span class="hash">${escapeHtml(datasetHash)}</span></span></p>` : ''}
 
   <div class="toolbar filter-toolbar">
@@ -530,9 +768,18 @@ export function renderNetworkPage(config: SiteConfig, datasetHash: string): stri
     </div>
   </div>
 
-  <div class="network network-graph-wrap">
+  <div id="network-compare-banner" class="network-compare-banner" hidden></div>
+
+  <div class="network network-graph-wrap network-canvas-wrap">
+    <div class="network-stage-bar">
+      <div id="network-zoom-controls" class="network-zoom-controls" role="group" aria-label="Zoom controls">
+        <button type="button" class="zoom-btn network-zoom-btn" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" class="zoom-btn network-zoom-btn" data-zoom="out" aria-label="Zoom out">-</button>
+        <button type="button" class="zoom-btn network-zoom-btn" data-zoom="reset" aria-label="Reset view">Reset</button>
+      </div>
+    </div>
     <div id="network-stage" class="network-stage"></div>
-    <p id="network-tooltip" class="network-tooltip">Hover a node or edge to inspect connections; click to open the inspector.</p>
+    <p id="network-tooltip" class="network-tooltip">Hover a node or edge to inspect connections; click to open the inspector, or Shift+click to compare two nodes.</p>
     <ul class="network-legend basis-line-legend" aria-label="Edge stroke legend">
       <li class="legend-line-item"><span class="line-sample line-solid" aria-hidden="true"></span><span>documented (solid)</span></li>
       <li class="legend-line-item"><span class="line-sample line-dashed" aria-hidden="true"></span><span>reported (dashed)</span></li>
@@ -542,6 +789,122 @@ export function renderNetworkPage(config: SiteConfig, datasetHash: string): stri
   </div>
   <noscript>
     <div class="empty-state">JavaScript is required for the interactive network graph. Inspect edges in <a href="../dataset.json">dataset.json</a>.</div>
+  </noscript>
+</section>`;
+}
+
+/**
+ * Render the interactive 3D Orthographic Globe page plotting coordinates, hubs,
+ * country links, and basis-styled great-circle arcs.
+ */
+export function renderGlobePage(dataset: SiteDataset, config: SiteConfig): string {
+  const hash = datasetHashOf(dataset);
+  const basisChips = BASIS_ORDER.map(
+    (basis) =>
+      `<button class="chip basis-chip filter-chip" type="button" data-globe-basis="${basis}" data-basis="${basis}" aria-pressed="false">${basis}</button>`
+  ).join('\n      ');
+
+  return `<section class="globe-shell" aria-label="3D orthographic globe">
+  <p class="eyebrow">${escapeHtml(config.title)} &middot; Globe</p>
+  <h1>3D World Globe</h1>
+  <p class="muted">Orthographic projection of plotted places, international ties, and great-circle arcs styled by epistemic basis. Drag to rotate, scroll to zoom, or click any pin or arc.</p>
+  ${hash ? `<p><span class="dataset-hash hash-pill"><span class="hash-label">Dataset</span> <span class="hash">${escapeHtml(hash)}</span></span></p>` : ''}
+
+  <div class="globe-toolbar" role="region" aria-label="Globe controls">
+    <div class="toolbar-group">
+      <button id="globe-spin" class="rings-play-btn" type="button" aria-pressed="true">Pause spin</button>
+      <div class="network-zoom-controls" style="position:static;flex-direction:row;" role="group" aria-label="Globe zoom controls">
+        <button type="button" class="zoom-btn" data-globe-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" class="zoom-btn" data-globe-zoom="out" aria-label="Zoom out">-</button>
+        <button type="button" class="zoom-btn" data-globe-zoom="reset" aria-label="Reset view">Reset</button>
+      </div>
+      <span id="globe-status" class="result-count" aria-live="polite">Loading globe...</span>
+    </div>
+    <div class="toolbar-group chip-row" aria-label="Filter globe by basis">
+      <span class="toolbar-label">Basis</span>
+      <button class="chip basis-chip filter-chip active" type="button" data-globe-basis="" aria-pressed="true">All</button>
+      ${basisChips}
+    </div>
+  </div>
+
+  <div class="globe-layout">
+    <div id="globe-stage" class="globe-stage"></div>
+    <aside id="globe-sidebar" class="globe-sidebar" aria-label="Plotted locations and arcs"></aside>
+  </div>
+
+  <noscript>
+    <div class="empty-state">JavaScript is required for the interactive 3D globe. Browse geographic fields in <a href="../dataset.json">dataset.json</a>.</div>
+  </noscript>
+</section>`;
+}
+
+/**
+ * Render the interactive Six-Index Rankings page with live weight sliders,
+ * entity kind filters, basis floor selector, and sortable scoreboard.
+ */
+export function renderRankingsPage(dataset: SiteDataset, config: SiteConfig): string {
+  const hash = datasetHashOf(dataset);
+  const weightDefs: readonly { key: string; label: string }[] = [
+    { key: 'authority', label: 'Authority' },
+    { key: 'proximity', label: 'Proximity' },
+    { key: 'survival', label: 'Survival' },
+    { key: 'brokerage', label: 'Brokerage' },
+    { key: 'reach', label: 'Reach' },
+    { key: 'influence', label: 'Influence' }
+  ];
+
+  const slidersHtml = weightDefs
+    .map(
+      (w) => `<div class="weight-slider-row">
+      <div class="weight-slider-head">
+        <label for="weight-${w.key}">${escapeHtml(w.label)}</label>
+        <span class="mono" data-weight-readout="${w.key}">1.0</span>
+      </div>
+      <input id="weight-${w.key}" type="range" min="0" max="3" step="0.1" value="1.0" data-weight-key="${w.key}">
+    </div>`
+    )
+    .join('\n    ');
+
+  return `<section class="rankings-shell" aria-label="Six-index entity rankings">
+  <p class="eyebrow">${escapeHtml(config.title)} &middot; Rankings</p>
+  <h1>Six-Index Rankings</h1>
+  <p class="muted">Compare people, institutions, and companies across six normalized structural dimensions discounted by epistemic basis.</p>
+  ${hash ? `<p><span class="dataset-hash hash-pill"><span class="hash-label">Dataset</span> <span class="hash">${escapeHtml(hash)}</span></span></p>` : ''}
+
+  <div class="rankings-toolbar" role="region" aria-label="Rankings filters and weight controls">
+    <div class="toolbar-group chip-row" aria-label="Filter by entity kind">
+      <span class="toolbar-label">Kind</span>
+      <button class="chip kind-chip filter-chip active" type="button" data-rankings-kind="" aria-pressed="true">All</button>
+      <button class="chip kind-chip filter-chip" type="button" data-rankings-kind="person" aria-pressed="false">Person</button>
+      <button class="chip kind-chip filter-chip" type="button" data-rankings-kind="institution" aria-pressed="false">Institution</button>
+      <button class="chip kind-chip filter-chip" type="button" data-rankings-kind="company" aria-pressed="false">Company</button>
+      <span id="rankings-status" class="result-count" aria-live="polite">Computing rankings...</span>
+    </div>
+    <div class="toolbar-group">
+      <label class="toolbar-label" for="rankings-basis-floor">Basis floor</label>
+      <select id="rankings-basis-floor">
+        <option value="unsubstantiated">All bases (unsubstantiated+)</option>
+        <option value="inferred">Inferred and above</option>
+        <option value="reported">Reported and above</option>
+        <option value="documented">Documented only</option>
+      </select>
+      <button id="rankings-weights-toggle" class="chip" type="button" aria-expanded="false" aria-controls="rankings-weights">Adjust weights</button>
+      <button id="rankings-weights-reset" class="chip" type="button">Reset weights</button>
+    </div>
+  </div>
+
+  <div id="rankings-weights" class="rankings-weights" hidden>
+    ${slidersHtml}
+  </div>
+
+  <p class="rankings-note">Why rankings shift: composite scores depend on how you weight formal authority, network proximity, survival span, cross-layer brokerage, institutional reach, and influence channels, as well as the minimum epistemic basis floor you accept. Adjust the sliders to inspect which entities remain prominent under different assumptions.</p>
+
+  <div class="rankings-table-wrap">
+    <div id="rankings-stage"></div>
+  </div>
+
+  <noscript>
+    <div class="empty-state">JavaScript is required to compute and weight the six-index rankings. Browse entities in <a href="../records-index.json">records-index.json</a>.</div>
   </noscript>
 </section>`;
 }

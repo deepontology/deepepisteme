@@ -8,10 +8,13 @@ Running `npx deepepisteme site <dir> --out dist-site` validates your corpus (fai
 
 ```text
 dist-site/
-  index.html              # Overview: stats, basis breakdown bar, kind directory, disputes, downloads
-  explore/index.html      # Live search, kind/basis/confidence/verification filters, Inspector drawer
+  index.html              # Overview: stats, basis breakdown bar, feature launch cards, kind directory, disputes, downloads
+  explore/index.html      # Live search, kind/basis/confidence/verification filters, slide-over Inspector drawer
+  events/index.html       # 3-face Events visualizer: circular Growth-Rings radar (Year Lens + Watch it grow + causal chords), Timeline, List
   timeline/index.html     # Chronicle view: certainty cores + uncertainty envelopes for all dated kinds
-  network/index.html      # Interactive entity-relationship SVG graph styled by basis line grammar
+  network/index.html      # 3-mode Network visualizer: analytical layer swimlanes (Map + Compare), Constellation (Dots + pan/zoom), Layer Matrix (5-step heat grid)
+  globe/index.html        # Interactive 3D Orthographic Globe: drag-to-rotate (north-up), coastlines, place pins, and great-circle arcs
+  rankings/index.html     # 6-Index analytical Rankings (authority, proximity, survival, brokerage, reach, influence) with live weight sliders
   methodology/index.html  # Auto-generated epistemic contract: basis ladder, source tiers, active rules, hash
   e/<id>/index.html       # Zero-JS crawlable archival page per record (all kinds, including extraKinds)
   e/<id>.json             # Machine-readable JSON twin per record
@@ -21,20 +24,29 @@ dist-site/
   interval-trims.json     # Clamped interval disclosures (V22)
   llms.txt                # Plain-text summary for language models
   sitemap.xml             # Search engine sitemap
-  assets/style.css        # Editorial archival stylesheet (light + dark mode, print styles)
-  assets/app.js           # Zero-dependency vanilla ES module client
+  assets/style.css        # OKLCH Ember Dark + Paper Light archival stylesheet (print styles included)
+  assets/app.js           # Zero-dependency vanilla ES module client + global Cmd+K / '/' Search Palette
 ```
 
-### Visual grammar
+### Visual grammar and OKLCH color system
 
-Every view shares DeepEpisteme's epistemic visual contract:
+The stylesheet uses DeepEpisteme's OKLCH Ember Dark + Paper Light token system so analytical layer hues remain perceptually uniform for any deployment's `vocabulary.layers[]`, while epistemic basis uses a clear traffic ramp paired with non-color stroke grammar:
 
-- **Documented**: solid stroke (`#15803d`), full weight.
-- **Reported**: dashed stroke (`#1d4ed8`).
-- **Inferred**: dotted stroke (`#b45309`).
-- **Unsubstantiated**: faint sparse stroke (`#b91c1c`).
+- **Documented**: solid stroke (OKLCH green hue `150`), full weight.
+- **Reported**: dashed stroke (OKLCH amber-gold hue `95`).
+- **Inferred**: dotted stroke (OKLCH warm ochre hue `55`).
+- **Unsubstantiated**: faint sparse stroke (OKLCH muted rust hue `20`).
 
-All per-record pages (`/e/<id>/`) and the Overview and Methodology pages work with JavaScript completely disabled. The Explore, Timeline, and Network views enhance cleanly in the browser with no external CDN requests.
+All per-record pages (`/e/<id>/`) and the Overview and Methodology pages work with JavaScript completely disabled. The Explore, Events, Timeline, Network, Globe, Rankings, and global `Cmd+K` / `/` Search Palette enhance cleanly in the browser with zero external CDN requests.
+
+### Pure visualization geometry exports
+
+Custom frontends (SvelteKit, React, Astro) can also import the exact zero-dependency visualization math directly from `deepepisteme/site`:
+
+- `rings.ts`: `geometry`, `layout`, `weights`, `arc`, `chord`, `smooth`, `growthClock` (Growth-Rings circular event geometry).
+- `matrix.ts`: `buildLayerMatrix`, `heatStep`, `layerHue` (layer-by-layer matrix counts and uniform OKLCH wheel hues).
+- `globe.ts`: `projectOrtho`, `greatCircleArc`, `applyGlobeDrag`, `WORLD_CONTINENTS`, `COUNTRY_CENTROIDS`, `initialGlobeCenter`.
+- `indices.ts`: `computeEntityIndices`, `compositeScore`, `rankEntities`, `INDEX_KEYS`.
 
 ## Customizing your site (`site.json`)
 

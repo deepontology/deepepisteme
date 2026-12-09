@@ -25,10 +25,13 @@ You are the **Site Builder** subagent for a DeepEpisteme deployment. Your job is
    npx deepepisteme site . --out dist
    ```
 4. **Verify every published surface** in `dist/`:
-   - `index.html` (Overview with basis bar, kind directory, hash pill, disputes preview, exports)
+   - `index.html` (Overview with basis bar, launch cards, kind directory, hash pill, disputes preview, exports)
    - `explore/index.html` (multi-facet search and filter + slide-over Inspector)
+   - `events/index.html` (3-face Growth-Rings radar with Year Lens + Watch it grow + causal chords, Timeline, List)
    - `timeline/index.html` (Chronicle with uncertainty envelopes and certainty cores)
-   - `network/index.html` (entity relationship graph with basis-coded edge styles)
+   - `network/index.html` (3-mode entity graph: analytical layer swimlanes Map + Compare, Dots constellation + pan/zoom, and 5-step heat Layer Matrix)
+   - `globe/index.html` (interactive 3D orthographic globe with place pins and great-circle arcs)
+   - `rankings/index.html` (6 separate analytical indices with live weight sliders)
    - `methodology/index.html` (auto-generated epistemic contract and full rule register)
    - `e/<slug>/index.html` and `e/<slug>.json` (zero-JS permanent record page + machine-readable JSON twin for every record)
    - `dataset.json`, `records-index.json`, `sources.csv`, `interval-trims.json`, `llms.txt`, `sitemap.xml`

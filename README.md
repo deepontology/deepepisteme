@@ -123,7 +123,7 @@ npx deepepisteme precheck examples/deepai --out precheck.jsonl
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).
 - `check`: loads the deployment, parses, resolves, and validates every record; exits `0` when clean (printing warnings), `1` on validation errors, and `2` when the directory is not a deployment.
 - `build`: runs `check`, fails closed without writing on any error, and emits `dataset.json` (with canonical `datasetHash`), `sources.csv`, `interval-trims.json`, and `llms.txt` into `--out` (default `<dir>/dist`).
-- `site`: runs `check` and generates the complete zero-dependency static website (Overview, Explore + Inspector, Timeline, Network, Methodology, zero-JS `/e/<slug>/` pages + `/e/<slug>.json` twins, `sitemap.xml`, `llms.txt`, and dataset exports) into `--out` (default `<dir>/dist-site`).
+- `site`: runs `check` and generates the complete zero-dependency static website (Overview, Explore + Inspector, Events 3-face Growth-Rings/Timeline/List, Timeline, Network 3-mode Map/Dots/Matrix, 3D Orthographic Globe, 6-Index Rankings with live weight sliders, Methodology, global `Cmd+K` / `/` Search Palette, zero-JS `/e/<slug>/` pages + `/e/<slug>.json` twins, `sitemap.xml`, `llms.txt`, and dataset exports) into `--out` (default `<dir>/dist-site`).
 - `serve`: builds the site and serves it over local HTTP (`127.0.0.1`); pass `--desk` to mount the human Verification Desk at `/_desk`.
 - `diff`: prints a canonical semantic diff between two `dataset.json` files (ignoring `meta.generated`).
 - `precheck`: fetches cited source URLs, checks HTTP status and cited excerpts (falling back to Wayback snapshots on dead URLs), and emits JSONL.

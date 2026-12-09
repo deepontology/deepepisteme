@@ -22,10 +22,13 @@ import { loadSiteConfig, SiteConfigSchema, type SiteConfig } from './config.ts';
 import { writeRecordPages, type SiteDataset } from './records.ts';
 import { renderStylesheet } from './theme.ts';
 import {
+  renderEventsPage,
   renderExplorePage,
+  renderGlobePage,
   renderMethodologyPage,
   renderNetworkPage,
   renderOverviewPage,
+  renderRankingsPage,
   renderShell,
   renderTimelinePage,
   type OverviewSummary
@@ -135,7 +138,15 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
   const config: SiteConfig = SiteConfigSchema.parse({ ...baseConfig, ...(opts?.config ?? {}) });
 
   const counts: Record<string, number> = {};
-  const meta = {
+  const meta: {
+    jurisdiction: string;
+    generated: string;
+    counts: Record<string, number>;
+    datasetHash: string;
+    layers?: readonly string[];
+    bbox?: { lonMin: number; lonMax: number; latMin: number; latMax: number };
+    indexWeights?: { discount: Readonly<Record<string, number>> };
+  } = {
     jurisdiction: engine.deployment.name,
     generated: new Date().toISOString(),
     counts,
@@ -162,7 +173,15 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
     });
   }
 
+  // Compute canonical datasetHash before attaching site-only meta fields so hash inputs stay unchanged.
   meta.datasetHash = engine.canonical.hash(dataset);
+  meta.layers = [...(engine.deployment.vocabulary?.layers ?? [])];
+  if (engine.deployment.bbox !== undefined) {
+    meta.bbox = engine.deployment.bbox;
+  }
+  if (engine.deployment.index !== undefined) {
+    meta.indexWeights = engine.deployment.index;
+  }
   const siteDataset = dataset as unknown as SiteDataset;
   const datasetHash = meta.datasetHash;
 
@@ -222,6 +241,17 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
     })
   );
   writePage(
+    'events',
+    renderShell({
+      config,
+      pageTitle: 'Events',
+      activeNav: 'events',
+      rootPrefix: '../',
+      bodyHtml: renderEventsPage(siteDataset, config),
+      datasetHash
+    })
+  );
+  writePage(
     'timeline',
     renderShell({
       config,
@@ -240,6 +270,28 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
       activeNav: 'network',
       rootPrefix: '../',
       bodyHtml: renderNetworkPage(config, datasetHash),
+      datasetHash
+    })
+  );
+  writePage(
+    'globe',
+    renderShell({
+      config,
+      pageTitle: 'Globe',
+      activeNav: 'globe',
+      rootPrefix: '../',
+      bodyHtml: renderGlobePage(siteDataset, config),
+      datasetHash
+    })
+  );
+  writePage(
+    'rankings',
+    renderShell({
+      config,
+      pageTitle: 'Rankings',
+      activeNav: 'rankings',
+      rootPrefix: '../',
+      bodyHtml: renderRankingsPage(siteDataset, config),
       datasetHash
     })
   );

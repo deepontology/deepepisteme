@@ -16,6 +16,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Script } from 'node:vm';
 import { loadDeployment } from '../src/ops/loader.ts';
 import { buildSite } from '../src/site/build.ts';
 import { startSiteServer } from '../src/site/serve.ts';
@@ -83,8 +84,11 @@ function makeBrokenCopy(work: string): string {
 const CORE_FILES: readonly string[] = [
   'index.html',
   'explore/index.html',
+  'events/index.html',
   'timeline/index.html',
   'network/index.html',
+  'globe/index.html',
+  'rankings/index.html',
   'methodology/index.html',
   'assets/style.css',
   'assets/app.js',
@@ -197,10 +201,77 @@ async function main(): Promise<void> {
       }
 
       const sitemap = readFileSync(join(out, 'sitemap.xml'), 'utf8');
-      for (const loc of ['/explore/', '/timeline/', '/network/', '/methodology/', '/e/']) {
+      for (const loc of ['/explore/', '/events/', '/timeline/', '/network/', '/globe/', '/rankings/', '/methodology/', '/e/']) {
         assert(`${example.name}: sitemap includes ${loc}`, sitemap.includes(`<loc>${loc}`));
       }
       assert(`${example.name}: sitemap includes the root page`, sitemap.includes('<loc>/</loc>'));
+
+      const eventsHtml = readFileSync(join(out, 'events', 'index.html'), 'utf8');
+      assert(
+        `${example.name}: events/index.html renders face switchers and rings controls`,
+        eventsHtml.includes('data-events-face="rings"') &&
+          eventsHtml.includes('data-events-face="timeline"') &&
+          eventsHtml.includes('data-events-face="list"') &&
+          eventsHtml.includes('id="rings-lens"') &&
+          eventsHtml.includes('id="rings-play"')
+      );
+
+      const networkHtml = readFileSync(join(out, 'network', 'index.html'), 'utf8');
+      assert(
+        `${example.name}: network/index.html renders view switchers and zoom controls`,
+        networkHtml.includes('data-network-view="map"') &&
+          networkHtml.includes('data-network-view="dots"') &&
+          networkHtml.includes('data-network-view="matrix"') &&
+          networkHtml.includes('data-zoom="in"') &&
+          networkHtml.includes('data-zoom="out"') &&
+          networkHtml.includes('data-zoom="reset"')
+      );
+
+      const globeHtml = readFileSync(join(out, 'globe', 'index.html'), 'utf8');
+      assert(
+        `${example.name}: globe/index.html renders stage, spin toggle and zoom controls`,
+        globeHtml.includes('id="globe-stage"') &&
+          globeHtml.includes('id="globe-spin"') &&
+          globeHtml.includes('data-globe-zoom="in"') &&
+          globeHtml.includes('data-globe-zoom="out"') &&
+          globeHtml.includes('data-globe-zoom="reset"')
+      );
+
+      const rankingsHtml = readFileSync(join(out, 'rankings', 'index.html'), 'utf8');
+      const weightSliderCount = (rankingsHtml.match(/data-weight-key=/g) ?? []).length;
+      assert(
+        `${example.name}: rankings/index.html renders six weight sliders`,
+        weightSliderCount === 6 &&
+          ['authority', 'proximity', 'survival', 'brokerage', 'reach', 'influence'].every((key) =>
+            rankingsHtml.includes(`data-weight-key="${key}"`)
+          ) &&
+          rankingsHtml.includes('id="rankings-stage"') &&
+          rankingsHtml.includes('id="rankings-weights-toggle"') &&
+          rankingsHtml.includes('id="rankings-weights-reset"')
+      );
+
+      const overviewHtml = readFileSync(join(out, 'index.html'), 'utf8');
+      assert(
+        `${example.name}: shell pages carry the search palette and trigger`,
+        overviewHtml.includes('id="search-palette"') &&
+          overviewHtml.includes('id="palette-trigger"') &&
+          overviewHtml.includes('id="palette-input"') &&
+          globeHtml.includes('id="search-palette"') &&
+          globeHtml.includes('id="palette-trigger"') &&
+          rankingsHtml.includes('id="search-palette"') &&
+          rankingsHtml.includes('id="palette-trigger"')
+      );
+
+      const appJs = readFileSync(join(out, 'assets', 'app.js'), 'utf8');
+      let jsValid = false;
+      let jsErr = '';
+      try {
+        new Script(appJs);
+        jsValid = true;
+      } catch (err) {
+        jsErr = err instanceof Error ? err.message : String(err);
+      }
+      assert(`${example.name}: assets/app.js parses cleanly as valid JS`, jsValid, jsErr);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -260,6 +331,24 @@ async function main(): Promise<void> {
           assert('serve: GET /explore/ is 200', exploreResp.status === 200, String(exploreResp.status));
           const exploreText = await exploreResp.text();
           assert('serve: /explore/ renders the explorer', exploreText.includes('Explore'));
+
+          const eventsResp = await fetch(`${handle.url}/events/`);
+          assert('serve: GET /events/ is 200', eventsResp.status === 200, String(eventsResp.status));
+          const eventsText = await eventsResp.text();
+          assert('serve: /events/ renders the events rings page', eventsText.includes('rings-lens'));
+
+          const globeResp = await fetch(`${handle.url}/globe/`);
+          assert('serve: GET /globe/ is 200', globeResp.status === 200, String(globeResp.status));
+          const globeText = await globeResp.text();
+          assert('serve: /globe/ renders the globe stage', globeText.includes('globe-stage') && globeText.includes('globe-spin'));
+
+          const rankingsResp = await fetch(`${handle.url}/rankings/`);
+          assert('serve: GET /rankings/ is 200', rankingsResp.status === 200, String(rankingsResp.status));
+          const rankingsText = await rankingsResp.text();
+          assert(
+            'serve: /rankings/ renders the rankings stage and weight sliders',
+            rankingsText.includes('rankings-stage') && rankingsText.includes('data-weight-key="authority"')
+          );
 
           const cssResp = await fetch(`${handle.url}/assets/style.css`);
           assert('serve: GET /assets/style.css is 200', cssResp.status === 200, String(cssResp.status));
