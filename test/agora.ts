@@ -21,14 +21,18 @@ import {
   ProposalStatus,
   RegisterOutcome,
   PROPOSAL_TRANSITIONS,
+  TERMINAL_PROPOSAL_STATES,
   assertReviewerNotAuthor,
   assertTransition,
+  buildCorrectionsIndex,
   canTransition,
   classifySourceConflict,
   computeRegisterLineHash,
   correctionsForRecord,
   createRegisterLine,
+  isTerminalStatus,
   parseRegisterJsonl,
+  sweepLapsedProposals,
   verifyRegisterChain,
   type CorrectionRegisterLine,
   type CreateRegisterLineInput,
@@ -81,10 +85,11 @@ assert(
     'erratum,supersede,dispute,add-source,regrade,add-record,resolve-dispute'
 );
 assert(
-  'ProposalStatus carries the nine states',
+  'ProposalStatus carries the fourteen states',
   ProposalStatus.options.join(',') ===
-    'screening,open,accepted,rejected,dispute-recorded,withdrawn,stale,lapsed,applied'
+    'submitted,screened,declined,open,needs-source,withdrawn,lapsed,accepted,disputed,rejected,applied,stale,superseded,closed'
 );
+assert('ProposalStatus has fourteen options', ProposalStatus.options.length === 14);
 assert(
   'CorrectionOrigin carries the three origins',
   CorrectionOrigin.options.join(',') === 'community,research-pass,maintainer'
@@ -100,7 +105,7 @@ function proposalFor(intent: ProposalIntentValue, overrides: Record<string, unkn
     id: 'prop-1',
     target: { kind: 'claim', id: 'rec-a' },
     intent,
-    status: 'screening',
+    status: 'submitted',
     changes: [{ field: 'title', old: 'Old title', new: 'New title' }],
     sources: ['source-1'],
     reason: 'The cited source states the new value plainly',
@@ -185,15 +190,20 @@ assert('weakest new source (5 > 1): dispute', classifySourceConflict(1, 5) === '
 console.log('\n  -- the state machine --\n');
 
 const legal: Record<ProposalStatusValue, readonly ProposalStatusValue[]> = {
-  screening: ['open', 'rejected', 'withdrawn'],
-  open: ['accepted', 'rejected', 'dispute-recorded', 'withdrawn', 'stale', 'lapsed'],
-  accepted: ['applied', 'stale'],
-  rejected: [],
-  'dispute-recorded': [],
+  submitted: ['screened', 'open', 'declined', 'withdrawn'],
+  screened: ['open', 'declined', 'withdrawn'],
+  declined: [],
+  open: ['needs-source', 'accepted', 'disputed', 'rejected', 'withdrawn', 'lapsed', 'superseded'],
+  'needs-source': ['open', 'rejected', 'withdrawn', 'lapsed'],
   withdrawn: [],
-  stale: ['open'],
   lapsed: [],
-  applied: []
+  accepted: ['applied', 'stale', 'rejected', 'superseded'],
+  disputed: ['applied', 'stale', 'closed'],
+  rejected: [],
+  applied: [],
+  stale: ['open', 'closed', 'superseded'],
+  superseded: [],
+  closed: []
 };
 
 for (const status of ProposalStatus.options) {
@@ -214,11 +224,13 @@ for (const from of ProposalStatus.options) {
 }
 
 const terminals: readonly ProposalStatusValue[] = [
-  'rejected',
+  'declined',
   'withdrawn',
   'lapsed',
+  'rejected',
   'applied',
-  'dispute-recorded'
+  'superseded',
+  'closed'
 ];
 for (const from of terminals) {
   assert(
@@ -232,17 +244,31 @@ for (const from of terminals) {
   );
 }
 assert(
-  'assertTransition allows screening -> open',
-  !throwsWith(() => assertTransition('screening', 'open'), 'not allowed')
+  'assertTransition allows submitted -> open',
+  !throwsWith(() => assertTransition('submitted', 'open'), 'not allowed')
 );
 assert(
-  'assertTransition refuses screening -> accepted',
-  throwsWith(() => assertTransition('screening', 'accepted'), 'screening -> accepted')
+  'assertTransition refuses submitted -> accepted',
+  throwsWith(() => assertTransition('submitted', 'accepted'), 'submitted -> accepted')
 );
 assert(
-  'assertTransition refuses open -> screening',
-  throwsWith(() => assertTransition('open', 'screening'), 'not allowed')
+  'assertTransition refuses open -> submitted',
+  throwsWith(() => assertTransition('open', 'submitted'), 'not allowed')
 );
+assert(
+  'TERMINAL_PROPOSAL_STATES is exactly the seven terminal states',
+  TERMINAL_PROPOSAL_STATES.size === 7 &&
+    terminals.every((s) => TERMINAL_PROPOSAL_STATES.has(s)) &&
+    ProposalStatus.options.every(
+      (s) => TERMINAL_PROPOSAL_STATES.has(s) === terminals.includes(s)
+    )
+);
+for (const status of ProposalStatus.options) {
+  assert(
+    `isTerminalStatus(${status}) is ${terminals.includes(status)}`,
+    isTerminalStatus(status) === terminals.includes(status)
+  );
+}
 
 assert(
   'a reviewer cannot decide their own proposal',
@@ -422,6 +448,99 @@ assert(
   correctionsForRecord(withRecA, 'claim', 'rec-unknown').length === 0
 );
 
+// buildCorrectionsIndex
+const indexByTarget = buildCorrectionsIndex(withRecA);
+assert(
+  'buildCorrectionsIndex groups by kind:id newest-first',
+  (indexByTarget.get('claim:rec-a') ?? []).map((l) => l.seq).join(',') === '4,2,1' &&
+    (indexByTarget.get('claim:rec-b') ?? []).map((l) => l.seq).join(',') === '3',
+  [...indexByTarget.entries()].map(([k, v]) => `${k}=${v.map((l) => l.seq).join(',')}`).join('; ')
+);
+assert(
+  'buildCorrectionsIndex lookup for an untouched record is undefined',
+  indexByTarget.get('claim:rec-unknown') === undefined
+);
+assert(
+  'buildCorrectionsIndex sorts newest-first even from unsorted input',
+  (buildCorrectionsIndex([...withRecA].reverse()).get('claim:rec-a') ?? [])
+    .map((l) => l.seq)
+    .join(',') === '4,2,1'
+);
+assert('buildCorrectionsIndex of no lines is empty', buildCorrectionsIndex([]).size === 0);
+
+// origin_class without commit
+const anonLine = createRegisterLine(
+  line4.hash,
+  5,
+  lineInput({
+    id: 'cr-20261205-0005',
+    date: '2026-12-05',
+    origin_class: 'anonymous-community'
+  })
+);
+assert('origin_class is carried on the line', anonLine.origin_class === 'anonymous-community');
+assert('a line with origin_class may omit commit', !('commit' in anonLine) || anonLine.commit === undefined);
+assert(
+  'origin_class lines validate and recompute',
+  CorrectionRegisterLineSchema.safeParse(anonLine).success &&
+    computeRegisterLineHash(anonLine) === anonLine.hash
+);
+assert(
+  'origin_class accepts the documented example classes',
+  ['anonymous-community', 'maintainer', 'reviewer', 'subject', 'external', 'custom-class'].every(
+    (oc) => CorrectionRegisterLineSchema.safeParse({ ...line1, origin_class: oc }).success
+  )
+);
+assert(
+  'origin_class survives a JSONL round-trip',
+  parseRegisterJsonl(`${JSON.stringify(anonLine)}\n`)[0]?.origin_class === 'anonymous-community'
+);
+assert(
+  'verifyRegisterChain accepts a chain carrying origin_class',
+  verifyRegisterChain([...withRecA, anonLine]).ok
+);
+
+// sweepLapsedProposals
+const sweepNow = '2026-12-31T00:00:00.000Z';
+const sweepInput: Array<{ id: string; status: ProposalStatusValue; updated_at: string }> = [
+  { id: 'p-old-open', status: 'open', updated_at: '2026-11-30T00:00:00.000Z' },
+  { id: 'p-old-needs', status: 'needs-source', updated_at: '2026-11-01T00:00:00.000Z' },
+  { id: 'p-recent-open', status: 'open', updated_at: '2026-12-20T00:00:00.000Z' },
+  { id: 'p-exact-open', status: 'open', updated_at: '2026-12-01T00:00:00.000Z' },
+  { id: 'p-old-accepted', status: 'accepted', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-submitted', status: 'submitted', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-screened', status: 'screened', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-disputed', status: 'disputed', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-stale', status: 'stale', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-closed', status: 'closed', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-applied', status: 'applied', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-old-declined', status: 'declined', updated_at: '2026-01-01T00:00:00.000Z' },
+  { id: 'p-bad-date', status: 'open', updated_at: 'not-a-date' }
+];
+assert(
+  'sweepLapsedProposals defaults to 30 days and only sweeps open/needs-source',
+  sweepLapsedProposals(sweepInput, sweepNow).join(',') === 'p-old-open,p-old-needs',
+  sweepLapsedProposals(sweepInput, sweepNow).join(',')
+);
+assert(
+  'sweepLapsedProposals honours a custom threshold',
+  sweepLapsedProposals(sweepInput, sweepNow, 10).join(',') ===
+    'p-old-open,p-old-needs,p-recent-open,p-exact-open',
+  sweepLapsedProposals(sweepInput, sweepNow, 10).join(',')
+);
+assert(
+  'sweepLapsedProposals with a huge threshold sweeps nothing',
+  sweepLapsedProposals(sweepInput, sweepNow, 10000).length === 0
+);
+assert('sweepLapsedProposals of no proposals is empty', sweepLapsedProposals([], sweepNow).length === 0);
+assert(
+  'sweepLapsedProposals accepts date-only timestamps',
+  sweepLapsedProposals(
+    [{ id: 'p-date-only', status: 'open', updated_at: '2026-11-01' }],
+    sweepNow
+  ).join(',') === 'p-date-only'
+);
+
 // ---------------------------------------------------------------------------
 // The mode gate
 // ---------------------------------------------------------------------------
@@ -451,13 +570,33 @@ for (const mode of modes) {
 
 console.log('\n  -- the trust policy --\n');
 
-assert('default policy: level 0 may not erratum', !canPerformWithTrust(0, 'erratum'));
+assert('default policy: level 0 may erratum', canPerformWithTrust(0, 'erratum'));
 assert('default policy: level 1 may erratum', canPerformWithTrust(1, 'erratum'));
-assert('default policy: level 0 may not dispute', !canPerformWithTrust(0, 'dispute'));
+assert('default policy: level 0 may dispute', canPerformWithTrust(0, 'dispute'));
 assert('default policy: level 1 may dispute', canPerformWithTrust(1, 'dispute'));
-assert('default policy: level 1 may not supersede rule check', canPerformWithTrust(1, 'supersede'));
-assert('default policy: level 0 may not add-source', !canPerformWithTrust(0, 'add-source'));
+assert('default policy: level 0 may supersede', canPerformWithTrust(0, 'supersede'));
+assert('default policy: level 1 may supersede', canPerformWithTrust(1, 'supersede'));
+assert('default policy: level 0 may add-source', canPerformWithTrust(0, 'add-source'));
 assert('default policy: level 1 may add-source', canPerformWithTrust(1, 'add-source'));
+assert('default policy: level 0 may not add-record', !canPerformWithTrust(0, 'add-record'));
+assert('default policy: level 0 may not regrade', !canPerformWithTrust(0, 'regrade'));
+assert('default policy: level 0 may not resolve-dispute', !canPerformWithTrust(0, 'resolve-dispute'));
+assert(
+  'default policy: level 0 intents are exactly erratum/supersede/dispute/add-source',
+  ProposalIntent.options.filter((i) => canPerformWithTrust(0, i)).join(',') ===
+    'erratum,supersede,dispute,add-source'
+);
+assert(
+  'default policy: level 2 unlocks add-record/regrade/resolve-dispute',
+  ProposalIntent.options.every((i) => canPerformWithTrust(2, i)) &&
+    DEFAULT_TRUST_POLICY.erratum === 0 &&
+    DEFAULT_TRUST_POLICY.supersede === 0 &&
+    DEFAULT_TRUST_POLICY.dispute === 0 &&
+    DEFAULT_TRUST_POLICY['add-source'] === 0 &&
+    DEFAULT_TRUST_POLICY['add-record'] === 2 &&
+    DEFAULT_TRUST_POLICY.regrade === 2 &&
+    DEFAULT_TRUST_POLICY['resolve-dispute'] === 2
+);
 assert('default policy: level 1 may not add-record', !canPerformWithTrust(1, 'add-record'));
 assert('default policy: level 2 may add-record', canPerformWithTrust(2, 'add-record'));
 assert('default policy: level 1 may not regrade', !canPerformWithTrust(1, 'regrade'));
@@ -490,7 +629,14 @@ assert(
 );
 assert(
   'intents a policy does not name keep the default',
-  !canPerformWithTrust(0, 'dispute', { erratum: 0 })
+  !canPerformWithTrust(0, 'add-record', { erratum: 0 }) &&
+    canPerformWithTrust(0, 'dispute', { erratum: 0 })
+);
+assert(
+  'meetsTrust alias agrees with canPerformWithTrust',
+  typeof agora.meetsTrust === 'function' &&
+    agora.meetsTrust(0, 'erratum') === canPerformWithTrust(0, 'erratum') &&
+    agora.meetsTrust(0, 'add-record') === canPerformWithTrust(0, 'add-record')
 );
 
 // ---------------------------------------------------------------------------
@@ -751,6 +897,21 @@ assert(
     typeof agora.applyProposalToYaml === 'function' &&
     typeof agora.classifySourceConflict === 'function' &&
     agora.ProposalIntent === ProposalIntent
+);
+assert(
+  'the barrel exports the 14-state helpers',
+  typeof agora.isTerminalStatus === 'function' &&
+    typeof agora.sweepLapsedProposals === 'function' &&
+    typeof agora.buildCorrectionsIndex === 'function' &&
+    agora.TERMINAL_PROPOSAL_STATES === TERMINAL_PROPOSAL_STATES &&
+    agora.TERMINAL_PROPOSAL_STATES.has('closed') &&
+    !agora.TERMINAL_PROPOSAL_STATES.has('open')
+);
+
+// V33 guard: applying proposals never writes verification verified by itself.
+assert(
+  'applying a clean proposal does not set verification verified',
+  clean.ok && !clean.text.includes('verification: verified')
 );
 
 console.log(`\n  ${passes} passed, ${failures} failed\n`);

@@ -58,10 +58,10 @@ export type TrustPolicy = Partial<Record<ProposalIntentValue, TrustLevel>> & {
 
 export const DEFAULT_TRUST_POLICY: Readonly<Record<ProposalIntentValue, TrustLevel>> =
   Object.freeze({
-    erratum: 1,
-    supersede: 1,
-    dispute: 1,
-    'add-source': 1,
+    erratum: 0,
+    supersede: 0,
+    dispute: 0,
+    'add-source': 0,
     regrade: 2,
     'add-record': 2,
     'resolve-dispute': 2
@@ -79,6 +79,9 @@ export function canPerformWithTrust(
     DEFAULT_TRUST_POLICY[intent];
   return level >= required;
 }
+
+/** Alias for canPerformWithTrust. */
+export const meetsTrust = canPerformWithTrust;
 
 // ---------------------------------------------------------------------------
 // Rate limiting

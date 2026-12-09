@@ -35,20 +35,35 @@ export const ProposalIntent = z.enum([
 export type ProposalIntentValue = z.infer<typeof ProposalIntent>;
 
 export const ProposalStatus = z.enum([
-  'screening',
+  'submitted',
+  'screened',
+  'declined',
   'open',
-  'accepted',
-  'rejected',
-  'dispute-recorded',
+  'needs-source',
   'withdrawn',
-  'stale',
   'lapsed',
-  'applied'
+  'accepted',
+  'disputed',
+  'rejected',
+  'applied',
+  'stale',
+  'superseded',
+  'closed'
 ]);
 export type ProposalStatusValue = z.infer<typeof ProposalStatus>;
+export type ProposalStatus = ProposalStatusValue;
 
 export const CorrectionOrigin = z.enum(['community', 'research-pass', 'maintainer']);
 export type CorrectionOriginValue = z.infer<typeof CorrectionOrigin>;
+
+/**
+ * Privacy-preserving origin class for a register line. Examples include
+ * 'anonymous-community', 'maintainer', 'reviewer', 'subject' and 'external'.
+ * This is a class label only: it must never carry a personal handle or email.
+ * Typed as a plain non-empty string so deployments may use their own labels.
+ */
+export const CorrectionOriginClass = z.string().min(1);
+export type CorrectionOriginClassValue = z.infer<typeof CorrectionOriginClass>;
 
 export const RegisterOutcome = z.enum([
   'applied',
@@ -132,6 +147,7 @@ export const CorrectionRegisterLineSchema = z.strictObject({
   sources: z.array(z.string().min(1)),
   reason: nonBlankMin10,
   decided_by: z.string().min(1),
+  origin_class: z.string().min(1).optional(),
   commit: z.string().min(1).optional(),
   prev_hash: z.union([z.literal('genesis'), hashHex]),
   hash: hashHex
@@ -165,30 +181,84 @@ export function classifySourceConflict(
 /**
  * Every legal transition, and only those.
  *
- * Terminal states (rejected, withdrawn, lapsed, applied, dispute-recorded)
- * have zero outgoing transitions. A stale proposal goes back to open for
- * re-review once its old values are refreshed from the current record.
+ * Terminal states (declined, withdrawn, lapsed, rejected, applied,
+ * superseded, closed) have zero outgoing transitions. A stale proposal
+ * goes back to open for re-review once its old values are refreshed from
+ * the current record.
  */
 export const PROPOSAL_TRANSITIONS: Readonly<
   Record<ProposalStatusValue, readonly ProposalStatusValue[]>
 > = Object.freeze({
-  screening: Object.freeze(['open', 'rejected', 'withdrawn'] as const),
+  submitted: Object.freeze(['screened', 'open', 'declined', 'withdrawn'] as const),
+  screened: Object.freeze(['open', 'declined', 'withdrawn'] as const),
+  declined: Object.freeze([] as const),
   open: Object.freeze([
+    'needs-source',
     'accepted',
+    'disputed',
     'rejected',
-    'dispute-recorded',
     'withdrawn',
-    'stale',
-    'lapsed'
+    'lapsed',
+    'superseded'
   ] as const),
-  accepted: Object.freeze(['applied', 'stale'] as const),
-  rejected: Object.freeze([] as const),
-  'dispute-recorded': Object.freeze([] as const),
+  'needs-source': Object.freeze(['open', 'rejected', 'withdrawn', 'lapsed'] as const),
   withdrawn: Object.freeze([] as const),
-  stale: Object.freeze(['open'] as const),
   lapsed: Object.freeze([] as const),
-  applied: Object.freeze([] as const)
+  accepted: Object.freeze(['applied', 'stale', 'rejected', 'superseded'] as const),
+  disputed: Object.freeze(['applied', 'stale', 'closed'] as const),
+  rejected: Object.freeze([] as const),
+  applied: Object.freeze([] as const),
+  stale: Object.freeze(['open', 'closed', 'superseded'] as const),
+  superseded: Object.freeze([] as const),
+  closed: Object.freeze([] as const)
 });
+
+export const TERMINAL_PROPOSAL_STATES: ReadonlySet<ProposalStatusValue> = Object.freeze(
+  new Set<ProposalStatusValue>([
+    'declined',
+    'withdrawn',
+    'lapsed',
+    'rejected',
+    'applied',
+    'superseded',
+    'closed'
+  ])
+);
+
+export function isTerminalStatus(status: ProposalStatusValue): boolean {
+  return TERMINAL_PROPOSAL_STATES.has(status);
+}
+
+/**
+ * Pure write-path sweep: ids of proposals in 'open' or 'needs-source'
+ * whose updated_at is older than lapseAfterDays days relative to nowIso.
+ * Callers transition those ids to 'lapsed' on the write path, so no cron
+ * job is needed. Invalid timestamps are skipped.
+ */
+export function sweepLapsedProposals(
+  proposals: readonly {
+    id: string;
+    status: ProposalStatusValue;
+    updated_at?: string;
+    updatedAt?: string;
+  }[],
+  nowIso: string,
+  lapseAfterDays: number = 30
+): string[] {
+  const nowMs = Date.parse(nowIso);
+  if (Number.isNaN(nowMs) || !Number.isFinite(lapseAfterDays)) return [];
+  const thresholdMs = lapseAfterDays * 24 * 60 * 60 * 1000;
+  const ids: string[] = [];
+  for (const proposal of proposals) {
+    if (proposal.status !== 'open' && proposal.status !== 'needs-source') continue;
+    const stamp = proposal.updated_at ?? proposal.updatedAt;
+    if (stamp === undefined) continue;
+    const updatedMs = Date.parse(stamp);
+    if (Number.isNaN(updatedMs)) continue;
+    if (nowMs - updatedMs > thresholdMs) ids.push(proposal.id);
+  }
+  return ids;
+}
 
 export function canTransition(
   from: ProposalStatusValue,
@@ -272,6 +342,7 @@ export function createRegisterLine(
     sources: input.sources,
     reason: input.reason,
     decided_by: input.decided_by,
+    ...(input.origin_class !== undefined ? { origin_class: input.origin_class } : {}),
     ...(input.commit !== undefined ? { commit: input.commit } : {}),
     prev_hash: prevHash as CorrectionRegisterLine['prev_hash']
   };
@@ -346,4 +417,26 @@ export function correctionsForRecord(
   return lines
     .filter((line) => line.target.kind === kind && line.target.id === id)
     .sort((a, b) => b.seq - a.seq);
+}
+
+/**
+ * Group register lines by target as `${target_kind}:${target_id}`, each
+ * group newest-first by seq descending, so static record-page builders can
+ * render a per-record Corrections section with an O(1) lookup.
+ */
+export function buildCorrectionsIndex(
+  lines: readonly CorrectionRegisterLine[]
+): ReadonlyMap<string, CorrectionRegisterLine[]> {
+  const index = new Map<string, CorrectionRegisterLine[]>();
+  const sorted = [...lines].sort((a, b) => b.seq - a.seq);
+  for (const line of sorted) {
+    const key = `${line.target.kind}:${line.target.id}`;
+    const existing = index.get(key);
+    if (existing) {
+      existing.push(line);
+    } else {
+      index.set(key, [line]);
+    }
+  }
+  return index;
 }
