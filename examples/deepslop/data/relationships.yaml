@@ -1,0 +1,780 @@
+# Candidate relationships for Deep Slop (researcher pass).
+# Types and directions come from deployment.ts. Board edges point from
+# the person to the institution. Funding and investment amounts appear
+# only where the cited source states the figure.
+
+- id: rel-altman-founded-openai
+  from: sam-altman
+  to: openai
+  type: founder
+  start: "2015-12-11"
+  end: "verified:2025-08-07"
+  description: "Sam Altman co-founded OpenAI at its December 2015 launch."
+  confidence: A
+  sources: [card-openai-founding-2015, card-gpt5-2025]
+
+- id: rel-brockman-founded-openai
+  from: greg-brockman
+  to: openai
+  type: founder
+  start: "2015-12-11"
+  end: "verified:2025-08-07"
+  description: "Greg Brockman co-founded OpenAI at its December 2015 launch."
+  confidence: B
+  sources: [card-openai-founding-2015, card-gpt5-2025]
+
+- id: rel-sutskever-founded-openai
+  from: ilya-sutskever
+  to: openai
+  type: founder
+  start: "2015-12-11"
+  end: "2024-05-14"
+  description: "Ilya Sutskever co-founded OpenAI and served as a research leader there until May 2024."
+  confidence: B
+  sources: [card-openai-founding-2015, news-siliconangle-sutskever-2024]
+
+- id: rel-musk-founded-openai
+  from: elon-musk
+  to: openai
+  type: founder
+  start: "2015-12-11"
+  end: "2018"
+  description: "Elon Musk co-founded OpenAI in 2015. He left the board in 2018 and later founded rival lab xAI."
+  confidence: C
+  attributed_to: "OpenAI founding announcement and later reporting on Musk's 2018 board departure"
+  reasoning: "The founding role is in the December 2015 announcement. The 2018 departure year is widely reported but no departure document is cited in this corpus, so the edge ends at year precision and stays grade C."
+  falsifiable_by: "An OpenAI filing naming different board tenure dates for Musk would revise this record."
+  sources: [card-openai-founding-2015]
+
+- id: rel-dario-founded-anthropic
+  from: dario-amodei
+  to: anthropic
+  type: founder
+  start: "2021-01"
+  end: "verified:2025-05-22"
+  description: "Dario Amodei co-founded Anthropic in early 2021 after leaving OpenAI."
+  confidence: B
+  sources: [card-anthropic-company, card-claude4-2025]
+
+- id: rel-daniela-founded-anthropic
+  from: daniela-amodei
+  to: anthropic
+  type: founder
+  start: "2021-01"
+  end: "verified:2024-03-04"
+  description: "Daniela Amodei co-founded Anthropic in early 2021 after leaving OpenAI."
+  confidence: B
+  sources: [card-anthropic-company, card-claude3-2024]
+
+- id: rel-hassabis-founded-deepmind
+  from: demis-hassabis
+  to: google-deepmind
+  type: founder
+  start: "2010"
+  end: "verified:2024-10-09"
+  description: "Demis Hassabis co-founded DeepMind in London in 2010 and led it after the Google acquisition."
+  confidence: A
+  sources: [card-deepmind-about, nobel-chemistry-2024]
+
+- id: rel-lecun-founded-fair
+  from: yann-lecun
+  to: meta-fair
+  type: founder
+  subtype: "founded FAIR in 2013"
+  start: "2013-12"
+  end: "~2025-12"
+  description: "Yann LeCun founded FAIR for Facebook in late 2013 and led it as chief AI scientist until the end of 2025."
+  confidence: B
+  sources: [news-cnbc-lecun-leaves-2025, news-reuters-lecun-leaves-2025]
+
+- id: rel-musk-founded-xai
+  from: elon-musk
+  to: xai
+  type: founder
+  start: "2023-03"
+  end: "verified:2025-07-09"
+  description: "Elon Musk founded xAI in March 2023."
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: rel-mensch-founded-mistral
+  from: arthur-mensch
+  to: mistral-ai
+  type: founder
+  start: "2023-04"
+  end: "verified:2024-07-24"
+  description: "Arthur Mensch co-founded Mistral AI in Paris in April 2023."
+  confidence: A
+  sources: [card-mistral-about]
+
+- id: rel-liang-founded-deepseek
+  from: liang-wenfeng
+  to: deepseek
+  type: founder
+  start: "2023"
+  end: "verified:2025-01-27"
+  description: "Liang Wenfeng founded DeepSeek in 2023 out of the High-Flyer organisation."
+  confidence: B
+  sources: [paper-deepseek-v3-2024, card-deepseek-home]
+
+- id: rel-sutskever-founded-ssi
+  from: ilya-sutskever
+  to: safe-superintelligence
+  type: founder
+  start: "2024-06-19"
+  end: "verified:2024-06-19"
+  description: "Ilya Sutskever co-founded Safe Superintelligence Inc. in June 2024."
+  confidence: B
+  sources: [card-ssi-2024, news-reuters-sutskever-ssi-2024]
+
+- id: rel-gross-founded-ssi
+  from: daniel-gross
+  to: safe-superintelligence
+  type: founder
+  start: "2024-06-19"
+  end: "verified:2024-06-19"
+  description: "Daniel Gross co-founded Safe Superintelligence Inc. with Ilya Sutskever and Daniel Levy in June 2024."
+  confidence: B
+  sources: [card-ssi-2024, news-reuters-sutskever-ssi-2024]
+
+- id: rel-murati-founded-tml
+  from: mira-murati
+  to: thinking-machines-lab
+  type: founder
+  start: "2025-02-18"
+  end: "verified:2025-02-18"
+  description: "Mira Murati founded Thinking Machines Lab and announced it in February 2025."
+  confidence: A
+  sources: [card-thinkingmachines-2025, news-techcrunch-tml-2025]
+
+- id: rel-wang-founded-scale
+  from: alexandr-wang
+  to: scale-ai
+  type: founder
+  start: "2016"
+  end: "2025-06-12"
+  description: "Alexandr Wang founded Scale AI in 2016 and led it until joining Meta in June 2025."
+  confidence: A
+  sources: [card-scale-about, news-cnbc-scale-meta-2025]
+
+- id: rel-delangue-founded-hf
+  from: clem-delangue
+  to: hugging-face
+  type: founder
+  start: "2016"
+  end: "verified:2023-07-18"
+  description: "Clem Delangue co-founded Hugging Face and leads it as chief executive."
+  confidence: B
+  sources: [card-hf-llama2-2023]
+
+- id: rel-christiano-founded-arc
+  from: paul-christiano
+  to: alignment-research-center
+  type: founder
+  start: "2021"
+  end: "?"
+  description: "Paul Christiano founded the Alignment Research Center in 2021."
+  confidence: B
+  sources: [card-arc-home]
+
+- id: rel-karpathy-founded-eurekalabs
+  from: andrej-karpathy
+  to: eurekalabs
+  type: founder
+  start: "2024-07"
+  end: "verified:2026-12-09"
+  description: "Andrej Karpathy founded Eureka Labs in July 2024."
+  confidence: B
+  sources: [card-eurekalabs-home]
+
+- id: rel-feifei-founded-worldlabs
+  from: fei-fei-li
+  to: world-labs
+  type: founder
+  start: "2024-09"
+  end: "verified:2026-12-09"
+  description: "Fei-Fei Li co-founded World Labs in 2024 to pursue spatial intelligence systems."
+  confidence: B
+  sources: [card-worldlabs-atlas, hai-home]
+
+- id: rel-huang-founded-nvidia
+  from: jensen-huang
+  to: nvidia
+  type: founder
+  start: ">=2010"
+  end: "verified:2025-09-22"
+  description: "Jensen Huang co-founded NVIDIA in 1993 and has led it as chief executive throughout the corpus period."
+  confidence: A
+  sources: [card-nvidia-openai-2025]
+
+- id: rel-schulman-openai-employment
+  from: john-schulman
+  to: openai
+  type: employment
+  start: "2016"
+  end: "2024-08-05"
+  description: "John Schulman worked at OpenAI from 2016, including as a lead architect of ChatGPT post-training, until August 2024."
+  confidence: B
+  sources: [card-chatgpt-2022]
+
+- id: rel-schulman-anthropic-employment
+  from: john-schulman
+  to: anthropic
+  type: employment
+  description: "John Schulman joined Anthropic in August 2024 after leaving OpenAI to focus on alignment research."
+  start: "2024-08-05"
+  end: "2025-02"
+  confidence: C
+  attributed_to: "Reporting on Schulman's move from OpenAI to Anthropic in August 2024 and departure in February 2025"
+  reasoning: "No Anthropic announcement page for Schulman is cited in this corpus, so this tenure stays grade C with attribution."
+  falsifiable_by: "An Anthropic announcement with different employment dates for Schulman would revise this record."
+  sources: [news-techcrunch-tml-2025]
+
+- id: rel-schulman-tml-employment
+  from: john-schulman
+  to: thinking-machines-lab
+  type: employment
+  subtype: "co-founder"
+  start: "2025-02-18"
+  end: "verified:2025-02-18"
+  description: "John Schulman joined Thinking Machines Lab as a co-founder when it launched in February 2025."
+  confidence: B
+  sources: [news-techcrunch-tml-2025, card-thinkingmachines-2025]
+
+- id: rel-leike-openai-employment
+  from: jan-leike
+  to: openai
+  type: employment
+  description: "Jan Leike worked on alignment at OpenAI until his resignation in May 2024 as superalignment co-lead."
+  start: "2017"
+  end: "2024-05"
+  confidence: C
+  attributed_to: "SiliconANGLE report on the May 2024 OpenAI departures"
+  reasoning: "The May 2024 resignation is reported directly. The 2017 start year is not directly sourced in this corpus, so the whole edge stays grade C."
+  falsifiable_by: "An OpenAI biography or filing with a different start year for Leike would revise this record."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: rel-leike-anthropic-employment
+  from: jan-leike
+  to: anthropic
+  type: employment
+  description: "Jan Leike joined Anthropic in May 2024 to work on alignment science after resigning from OpenAI."
+  start: "2024-05"
+  end: "?"
+  confidence: C
+  attributed_to: "SiliconANGLE and Reuters reporting on the May 2024 OpenAI departures"
+  reasoning: "Leike's move to Anthropic is reported in contemporaneous coverage of his resignation. No Anthropic announcement page is cited in this corpus."
+  falsifiable_by: "An Anthropic announcement naming Leike's start date or departure would revise this record."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: rel-sutskever-openai-employment
+  from: ilya-sutskever
+  to: openai
+  type: employment
+  start: "2015-12-11"
+  end: "2024-05-14"
+  description: "Ilya Sutskever worked at OpenAI from its founding until his resignation in May 2024, including as chief scientist."
+  confidence: B
+  sources: [news-siliconangle-sutskever-2024, card-openai-founding-2015]
+
+- id: rel-murati-openai-employment
+  from: mira-murati
+  to: openai
+  type: employment
+  start: "2016"
+  end: "2024-09-25"
+  description: "Mira Murati worked at OpenAI from 2016 and served as chief technology officer until September 2024."
+  confidence: B
+  sources: [news-reuters-murati-leaves-2024]
+
+- id: rel-karpathy-openai-employment
+  from: andrej-karpathy
+  to: openai
+  type: employment
+  start: "2023"
+  end: "2024-02"
+  description: "Andrej Karpathy returned to OpenAI in 2023 for a second spell and left in February 2024 before founding Eureka Labs."
+  confidence: C
+  attributed_to: "Reporting on Karpathy's 2023 return to OpenAI and February 2024 departure"
+  reasoning: "No OpenAI announcement page for Karpathy's return is cited in this corpus. The Eureka Labs founding is sourced from its own site, so this edge stays grade C with attribution."
+  falsifiable_by: "An OpenAI announcement with different dates for Karpathy's second spell would revise this record."
+  sources: [card-eurekalabs-home]
+
+- id: rel-jumper-deepmind-employment
+  from: john-jumper
+  to: google-deepmind
+  type: employment
+  start: "2017"
+  end: "verified:2024-10-09"
+  description: "John Jumper has worked at Google DeepMind since 2017 and co-led the AlphaFold 2 programme."
+  confidence: B
+  sources: [paper-alphafold2-2021, nobel-chemistry-2024]
+
+- id: rel-christiano-openai-employment
+  from: paul-christiano
+  to: openai
+  type: employment
+  start: "2017"
+  end: "2021"
+  description: "Paul Christiano led alignment research at OpenAI before founding the Alignment Research Center in 2021."
+  confidence: C
+  attributed_to: "Alignment Research Center background material and reporting on Christiano's move"
+  reasoning: "No OpenAI biography page for Christiano is cited in this corpus, so the OpenAI tenure stays grade C with attribution and year precision."
+  falsifiable_by: "An OpenAI biography with different tenure dates for Christiano would revise this record."
+  sources: [card-arc-home]
+
+- id: rel-wang-meta-employment
+  from: alexandr-wang
+  to: meta
+  type: employment
+  subtype: "leads Superintelligence Labs"
+  start: "2025-06-12"
+  end: "verified:2025-06-12"
+  description: "Alexandr Wang left Scale AI in June 2025 to lead Meta's Superintelligence Labs effort."
+  confidence: B
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: rel-suleyman-microsoft-employment
+  from: mustafa-suleyman
+  to: microsoft
+  type: employment
+  description: "Mustafa Suleyman joined Microsoft in March 2024 to lead its consumer AI organisation as chief executive of Microsoft AI."
+  subtype: "chief executive of Microsoft AI"
+  start: "2024-03-19"
+  end: "?"
+  confidence: C
+  verification: needs-primary-source
+  attributed_to: "Contemporaneous reporting of the March 2024 Microsoft appointment"
+  reasoning: "No Microsoft announcement page for the appointment is cited in this corpus, so this record is flagged needs-primary-source and graded C."
+  falsifiable_by: "A Microsoft announcement with a different appointment date or title for Suleyman would revise this record."
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: rel-altman-board-openai-2015
+  from: sam-altman
+  to: openai
+  type: board
+  start: "2015-12-11"
+  end: "2023-11-17"
+  description: "Sam Altman served on the OpenAI board from the founding until the board removed him as chief executive in November 2023."
+  confidence: B
+  sources: [card-openai-founding-2015, news-reuters-openai-ouster-2023]
+
+- id: rel-altman-board-openai-2024
+  from: sam-altman
+  to: openai
+  type: board
+  start: "2024-03-08"
+  end: "verified:2025-08-07"
+  description: "Sam Altman rejoined the OpenAI board in March 2024 after the board review following the November 2023 crisis."
+  confidence: B
+  sources: [card-openai-about, card-gpt5-2025]
+
+- id: rel-taylor-board-openai
+  from: bret-taylor
+  to: openai
+  type: board
+  subtype: "board chair"
+  start: "2023-11"
+  end: "verified:2025-08-07"
+  description: "Bret Taylor joined the OpenAI board in November 2023 and chaired the board formed after the crisis."
+  confidence: B
+  sources: [news-reuters-altman-return-2023, card-openai-about]
+
+- id: rel-hoffman-board-openai
+  from: reid-hoffman
+  to: openai
+  type: board
+  start: ">=2019"
+  end: "2024-04"
+  description: "Reid Hoffman served on the OpenAI board and stepped down in April 2024."
+  confidence: C
+  attributed_to: "Reporting on OpenAI board composition changes in 2023 and 2024"
+  reasoning: "No OpenAI board roster document is cited in this corpus, so the tenure stays grade C with attribution."
+  falsifiable_by: "An OpenAI governance filing with different board dates for Hoffman would revise this record."
+  sources: [card-openai-about, news-reuters-altman-return-2023]
+
+- id: rel-toner-board-openai
+  from: helen-toner
+  to: openai
+  type: board
+  start: "2021"
+  end: "2023-11-17"
+  description: "Helen Toner served on the OpenAI board and departed during the November 2023 board crisis."
+  confidence: C
+  attributed_to: "Reuters reporting on OpenAI board changes in November 2023"
+  reasoning: "No OpenAI board roster document is cited in this corpus, so the tenure stays grade C with attribution."
+  falsifiable_by: "An OpenAI board roster naming Toner with different tenure dates would revise this record."
+  sources: [news-reuters-openai-ouster-2023, news-reuters-altman-return-2023]
+
+- id: rel-microsoft-funding-openai
+  from: microsoft
+  to: openai
+  type: funding
+  subtype: "partnership investment from 2019, extended January 2023"
+  start: "2019-07"
+  end: "?"
+  description: "Microsoft invested in OpenAI from 2019 and extended the partnership in January 2023 under a multiyear investment arrangement whose 2023 announcement does not state a single total figure."
+  confidence: B
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: rel-amazon-funding-anthropic-2023
+  from: amazon
+  to: anthropic
+  type: funding
+  subtype: "initial commitment of up to $4 billion"
+  start: "2023-09-25"
+  end: "2024-11-21"
+  description: "Amazon announced an investment of up to $4 billion in Anthropic in September 2023 for a minority ownership position."
+  confidence: A
+  finance: { amount: 4000000000, currency: USD, year: 2023 }
+  sources: [card-amazon-anthropic-2023]
+
+- id: rel-amazon-funding-anthropic-2024
+  from: amazon
+  to: anthropic
+  type: funding
+  subtype: "additional $4 billion investment"
+  start: "2024-11-22"
+  end: "?"
+  description: "Amazon invested a further $4 billion in Anthropic in November 2024 and Anthropic named AWS its primary training partner."
+  confidence: A
+  finance: { amount: 4000000000, currency: USD, year: 2024 }
+  sources: [card-amazon-anthropic-2024]
+
+- id: rel-google-funding-anthropic
+  from: google
+  to: anthropic
+  type: funding
+  subtype: "commitment of up to $2 billion"
+  start: "2023-10-27"
+  end: "?"
+  description: "Google agreed to invest up to $2 billion in Anthropic in October 2023, alongside a cloud partnership reported at the same time."
+  confidence: B
+  finance: { amount: 2000000000, currency: USD, year: 2023 }
+  sources: [news-reuters-google-anthropic-2023]
+
+- id: rel-softbank-funding-openai
+  from: softbank-group
+  to: openai
+  type: funding
+  subtype: "Stargate financial lead"
+  start: "2025-01-21"
+  end: "?"
+  description: "SoftBank was named a Stargate founding partner and financial lead for the joint venture announced in January 2025."
+  confidence: B
+  sources: [card-stargate-2025]
+
+- id: rel-nvidia-investment-openai
+  from: nvidia
+  to: openai
+  type: investment
+  subtype: "letter of intent for up to $100 billion progressively"
+  start: "2025-09-22"
+  end: "?"
+  description: "NVIDIA announced a non-binding letter of intent to invest up to $100 billion in OpenAI progressively as at least 10 gigawatts of NVIDIA systems are deployed."
+  confidence: A
+  finance: { amount: 100000000000, currency: USD, year: 2025 }
+  sources: [card-openai-nvidia-2025, card-nvidia-openai-2025]
+
+- id: rel-meta-ownership-scale
+  from: meta
+  to: scale-ai
+  type: ownership
+  subtype: "49 percent stake"
+  start: "2025-06-12"
+  end: "?"
+  description: "Meta invested $14.3 billion for a 49 percent stake in Scale AI in June 2025, with Alexandr Wang joining Meta to lead Superintelligence Labs."
+  confidence: B
+  equity: { pct: 49, direct: true }
+  finance: { amount: 14300000000, currency: USD, year: 2025 }
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: rel-google-ownership-deepmind
+  from: google
+  to: google-deepmind
+  type: ownership
+  subtype: "acquired January 2014"
+  start: "2014-01-26"
+  end: "verified:2024-10-09"
+  description: "Google acquired DeepMind in January 2014 and DeepMind remains its London based AI lab."
+  confidence: B
+  equity: { pct: 100, direct: true }
+  sources: [news-techcrunch-deepmind-2014, card-deepmind-about]
+
+- id: rel-microsoft-partnership-openai
+  from: microsoft
+  to: openai
+  type: partnership
+  subtype: "Azure partnership"
+  start: "2019-07"
+  end: "?"
+  description: "Microsoft and OpenAI formed a technology partnership in 2019 that ties OpenAI model deployment to Microsoft Azure, extended in January 2023."
+  confidence: A
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: rel-amazon-partnership-anthropic
+  from: amazon
+  to: anthropic
+  type: partnership
+  subtype: "AWS training partnership"
+  start: "2023-09-25"
+  end: "verified:2024-11-22"
+  description: "Amazon and Anthropic formed a strategic collaboration in 2023 under which Anthropic builds on AWS Trainium and other AWS services."
+  confidence: A
+  sources: [card-amazon-anthropic-2023, card-amazon-anthropic-2024]
+
+- id: rel-google-partnership-anthropic
+  from: google
+  to: anthropic
+  type: partnership
+  subtype: "Google Cloud and TPU partnership"
+  start: "2023-10-27"
+  end: "?"
+  description: "Google and Anthropic formed a cloud partnership in 2023 for Anthropic to train and deploy Claude models on Google Cloud TPUs and GPUs."
+  confidence: B
+  sources: [news-reuters-google-anthropic-2023]
+
+- id: rel-openai-nvidia-partnership
+  from: openai
+  to: nvidia
+  type: partnership
+  subtype: "10 gigawatt letter of intent"
+  start: "2025-09-22"
+  end: "?"
+  description: "OpenAI and NVIDIA announced a letter of intent in September 2025 to deploy at least 10 gigawatts of NVIDIA systems for OpenAI infrastructure."
+  confidence: A
+  sources: [card-openai-nvidia-2025, card-nvidia-openai-2025]
+
+- id: rel-openai-oracle-partnership
+  from: openai
+  to: oracle
+  type: partnership
+  subtype: "Stargate founding partner"
+  start: "2025-01-21"
+  end: "?"
+  description: "Oracle was named a founding equity partner of the Stargate joint venture announced in January 2025."
+  confidence: B
+  sources: [card-stargate-2025]
+
+- id: rel-openai-softbank-partnership
+  from: openai
+  to: softbank-group
+  type: partnership
+  subtype: "Stargate founding partner"
+  start: "2025-01-21"
+  end: "?"
+  description: "SoftBank was named a founding equity partner of the Stargate joint venture announced in January 2025."
+  confidence: B
+  sources: [card-stargate-2025]
+
+- id: rel-meta-hf-partnership
+  from: meta
+  to: hugging-face
+  type: partnership
+  subtype: "Llama 2 community distribution"
+  start: "2023-07-18"
+  end: "?"
+  description: "Meta distributed Llama 2 open weights with Hugging Face hosting community versions of the models at launch."
+  confidence: B
+  sources: [card-hf-llama2-2023, paper-llama2-2023]
+
+- id: rel-anthropic-customer-amazon
+  from: anthropic
+  to: amazon
+  type: customer
+  subtype: "AWS primary training partner"
+  start: "2023-09-25"
+  end: "verified:2024-11-22"
+  description: "Anthropic named Amazon Web Services its primary training partner and trains its largest models on AWS Trainium chips."
+  confidence: A
+  sources: [card-amazon-anthropic-2024]
+
+- id: rel-anthropic-customer-google
+  from: anthropic
+  to: google
+  type: customer
+  subtype: "Google Cloud TPU training"
+  start: "2023-10-27"
+  end: "?"
+  description: "Anthropic trains and deploys Claude models on Google Cloud TPUs and GPUs under its cloud partnership with Google."
+  confidence: B
+  sources: [news-reuters-google-anthropic-2023]
+
+- id: rel-openai-customer-microsoft
+  from: openai
+  to: microsoft
+  type: customer
+  subtype: "Azure cloud partner"
+  start: "2023-01-23"
+  end: "?"
+  description: "OpenAI runs its model deployment on Microsoft Azure under the partnership extended in January 2023."
+  confidence: B
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: rel-deepseek-customer-nvidia
+  from: deepseek
+  to: nvidia
+  type: customer
+  subtype: "H800 training clusters"
+  start: "2024-12-26"
+  end: "verified:2025-01-20"
+  description: "DeepSeek-V3 and DeepSeek-R1 training used NVIDIA H800 accelerator clusters, with GPU hours and rental cost assumptions stated in the V3 technical report."
+  confidence: B
+  sources: [paper-deepseek-v3-2024, paper-deepseek-r1-2025]
+
+- id: rel-xai-customer-nvidia
+  from: xai
+  to: nvidia
+  type: customer
+  subtype: "Colossus cluster accelerators"
+  start: "2024"
+  end: "verified:2025-07-09"
+  description: "xAI trained Grok models on the Colossus cluster built from NVIDIA accelerators in Memphis."
+  confidence: C
+  attributed_to: "xAI Grok 4 announcement reporting on Colossus training infrastructure"
+  reasoning: "The Grok 4 announcement describes training on Colossus. The specific accelerator vendor attribution rests on contemporaneous reporting of the cluster build rather than a contract record, so the edge stays grade C."
+  falsifiable_by: "An xAI infrastructure filing naming a different accelerator supplier for Colossus would revise this record."
+  sources: [card-grok4-2025]
+
+- id: rel-ukaisi-oversight-deepmind
+  from: uk-aisi
+  to: google-deepmind
+  type: oversight
+  start: "2023-11"
+  end: "?"
+  description: "The UK AI Security Institute evaluates frontier models from major labs including Google DeepMind under access arrangements established after the Bletchley summit."
+  confidence: B
+  sources: [uk-aisi-home, gov-bletchley-2023]
+
+- id: rel-ukaisi-oversight-anthropic
+  from: uk-aisi
+  to: anthropic
+  type: oversight
+  start: "2023-11"
+  end: "?"
+  description: "The UK AI Security Institute evaluates frontier models from major labs including Anthropic under access arrangements established after the Bletchley summit."
+  confidence: B
+  sources: [uk-aisi-home, gov-bletchley-2023]
+
+- id: rel-caisi-oversight-openai
+  from: us-caisi
+  to: openai
+  type: oversight
+  start: "2023-11"
+  end: "?"
+  description: "The United States AI Safety Institute at NIST, later renamed CAISI, conducts pre-deployment evaluations of frontier models including models from OpenAI."
+  confidence: B
+  sources: [nist-caisi-home]
+
+- id: rel-euai-oversight-deepmind
+  from: eu-ai-office
+  to: google-deepmind
+  type: oversight
+  start: "2024-08-01"
+  end: "?"
+  description: "The EU AI Office oversees general purpose AI model obligations under the EU AI Act, which apply to model providers including Google DeepMind."
+  confidence: B
+  sources: [eurlex-ai-act-2024, ec-ai-topics]
+
+- id: rel-euai-regulatory-meta
+  from: eu-ai-office
+  to: meta
+  type: regulatory-authority
+  start: "2024-08-01"
+  end: "?"
+  description: "The EU AI Office is the competent authority for GPAI obligations under the AI Act for providers including Meta. Meta declined to sign the voluntary GPAI Code of Practice in July 2025 while remaining subject to the Act."
+  confidence: B
+  sources: [eurlex-ai-act-2024, ec-ai-topics]
+
+- id: rel-openai-member-fmf
+  from: openai
+  to: frontier-model-forum
+  type: membership
+  start: "2023-07"
+  end: "?"
+  description: "OpenAI is a founding member of the Frontier Model Forum created in July 2023."
+  confidence: B
+  sources: [fmf-home]
+
+- id: rel-anthropic-member-fmf
+  from: anthropic
+  to: frontier-model-forum
+  type: membership
+  start: "2023-07"
+  end: "?"
+  description: "Anthropic is a founding member of the Frontier Model Forum created in July 2023."
+  confidence: B
+  sources: [fmf-home]
+
+- id: rel-deepmind-member-fmf
+  from: google-deepmind
+  to: frontier-model-forum
+  type: membership
+  start: "2023-07"
+  end: "?"
+  description: "Google is a founding member of the Frontier Model Forum in its DeepMind capacity, created in July 2023."
+  confidence: B
+  sources: [fmf-home]
+
+- id: rel-microsoft-member-fmf
+  from: microsoft
+  to: frontier-model-forum
+  type: membership
+  start: "2023-07"
+  end: "?"
+  description: "Microsoft is a founding member of the Frontier Model Forum created in July 2023."
+  confidence: B
+  sources: [fmf-home]
+
+- id: rel-feifei-affiliation-hai
+  from: fei-fei-li
+  to: stanford-hai
+  type: affiliation
+  subtype: "founding co-director"
+  start: "2019"
+  end: "?"
+  description: "Fei-Fei Li served as a founding co-director of Stanford HAI from its 2019 launch."
+  confidence: B
+  sources: [hai-home]
+
+- id: rel-anthropic-metr-collaboration
+  from: anthropic
+  to: metr
+  type: research-collaboration
+  subtype: "frontier capability evaluations"
+  start: "2024"
+  end: "?"
+  description: "METR has conducted pre-deployment evaluations of frontier models including Anthropic models."
+  confidence: C
+  attributed_to: "METR published evaluation reporting on frontier model assessments"
+  reasoning: "METR's site describes its evaluation work for frontier labs. The specific Anthropic collaboration is reported rather than documented in a cited contract, so the edge stays grade C."
+  falsifiable_by: "A METR model assessment listing naming no Anthropic models would revise this record."
+  sources: [metr-home]
+
+- id: rel-openai-anthropic-competition
+  from: openai
+  to: anthropic
+  type: competition
+  subtype: "frontier model race"
+  start: "2024-03-04"
+  end: "?"
+  description: "OpenAI and Anthropic compete directly at the frontier of reasoning and coding models, with Claude and GPT releases benchmarking against each other from 2024."
+  confidence: C
+  attributed_to: "Frontier model release announcements from both labs, 2024 to 2025"
+  reasoning: "Competition is an analytical reading of parallel frontier releases and benchmark tables rather than a documented contract, so the edge stays grade C."
+  falsifiable_by: "A joint statement or merger record between the two labs would end this competition reading."
+  sources: [card-claude3-2024, card-gpt5-2025]
+
+- id: rel-openai-deepmind-competition
+  from: openai
+  to: google-deepmind
+  type: competition
+  subtype: "frontier model race"
+  start: "2023-12-06"
+  end: "?"
+  description: "OpenAI and Google DeepMind compete directly at the frontier, with Gemini releases positioned against GPT models from December 2023."
+  confidence: C
+  attributed_to: "Frontier model release announcements from both labs, 2023 to 2025"
+  reasoning: "Competition is an analytical reading of parallel frontier releases rather than a documented contract, so the edge stays grade C."
+  falsifiable_by: "A joint statement or merger record between the two labs would end this competition reading."
+  sources: [card-gemini-2023, card-gpt5-2025]

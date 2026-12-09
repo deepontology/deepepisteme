@@ -1,0 +1,76 @@
+# Candidate hypotheses for Deep Slop (researcher pass).
+# Every hypothesis carries reasoning, a falsifier, and evidence items
+# tested against named parts of that falsifier.
+
+- id: h-open-weights-follow-proprietary
+  label: "Open weights releases follow proprietary frontier releases within months"
+  statement: "Between December 2023 and August 2025, each proprietary frontier release recorded in this ledger (Gemini 1.0, Claude 3 Opus, GPT-5) was followed within 180 days by an open weights release from Meta, Mistral AI or DeepSeek reporting results on a comparable public benchmark."
+  support: moderate
+  reasoning: "The release dates in model-releases.yaml show Llama 2 in July 2023, Mixtral in December 2023 days after Gemini 1.0, Llama 3.1 405B and Mistral Large 2 in July 2024, and DeepSeek-V3 and R1 in December 2024 and January 2025. The pattern is visible in the ledger's own dates, but the benchmark comparability clause is judged by this dataset rather than by a single independent ranking, so support stays moderate."
+  falsifiable_by: "A dated release record showing a proprietary flagship in the window with no Meta, Mistral or DeepSeek open weights release in the following 180 days, or a Meta, Mistral or DeepSeek release log showing the claimed releases did not occur, would refute this statement."
+  sources: [paper-llama2-2023, paper-mixtral-2024, paper-deepseek-v3-2024, card-gemini-2023, card-claude3-2024, card-gpt5-2025]
+  evidence:
+    - falsifier_part: "a proprietary flagship with no open weights follow-up within 180 days"
+      finding: supports
+      evidence: "Gemini 1.0 launched on 6 December 2023 and Mixtral 8x7B was released with open weights on 11 December 2023, inside the window. Claude 3 Opus launched on 4 March 2024 and Llama 3.1 405B followed in July 2024, also inside the window."
+      falsifier_progress: "No counter window was found in the ledger dates for the releases checked. GPT-5 in August 2025 is the last release in the window, so its follow-up clause cannot yet be tested inside the dataset period."
+      confidence: B
+      sources: [card-gemini-2023, paper-mixtral-2024, card-claude3-2024, paper-llama3-2024]
+    - falsifier_part: "comparable public benchmark reporting by the open weights release"
+      finding: neutral
+      evidence: "The open weights papers publish benchmark tables, but each lab chooses its own comparison suite and prompting setup. Cross-lab comparability is therefore weaker than the release timing."
+      falsifier_progress: "Partial. Timing is documented from release dates. Benchmark comparability rests on each paper's own tables rather than a single shared evaluation run."
+      confidence: B
+      sources: [paper-llama3-2024, paper-deepseek-r1-2025]
+
+- id: h-safety-institutes-after-deployment
+  label: "State safety institutes were built after mass deployment, not before it"
+  statement: "The UK AI Security Institute and the United States AI Safety Institute were both created in November 2023, about a year after ChatGPT put frontier models into mass use, and both centre on negotiated pre-deployment evaluation access rather than statutory licensing of models."
+  support: strong
+  reasoning: "The Bletchley declaration of 1 November 2023 launched the UK institute at the summit. The United States institute was created at NIST in the same summit week. ChatGPT launched on 30 November 2022, so both bodies postdate mass deployment by roughly eleven months. Their published roles describe evaluation and standards work with labs, not a licensing power over releases."
+  falsifiable_by: "A founding document from either institute granting statutory power to license or block model releases before November 2023, or evidence that either body operated before the ChatGPT launch, would refute this statement."
+  sources: [gov-bletchley-2023, uk-aisi-home, nist-caisi-home, card-chatgpt-2022]
+  evidence:
+    - falsifier_part: "either institute operating before the ChatGPT launch"
+      finding: supports
+      evidence: "The Bletchley Declaration text and summit record date the UK institute's launch to the November 2023 summit, and the NIST page dates the United States institute to the same period, after the November 2022 ChatGPT launch."
+      falsifier_progress: "Timing is documented on both founding records. The mandate clause rests on the institutes' published role descriptions rather than their founding statutes."
+      confidence: B
+      sources: [gov-bletchley-2023, nist-caisi-home]
+    - falsifier_part: "a statutory licensing mandate in a founding document"
+      finding: neutral
+      evidence: "Neither the Bletchley Declaration nor the CAISI home page describes a model licensing power. Absence on summary pages is weaker evidence than the founding instruments themselves, which are not cited in this corpus."
+      falsifier_progress: "Partial. No licensing mandate appears in the cited summaries, but the full founding instruments were not read for this hypothesis."
+      confidence: C
+      attributed_to: "Assessment of the institute home pages cited here"
+      sources: [uk-aisi-home, nist-caisi-home]
+
+- id: h-compute-growth-trend
+  label: "Frontier training compute grew by roughly an order of magnitude every two years"
+  statement: "Epoch AI's public model dataset shows frontier training compute rising by roughly an order of magnitude every two years across the period covered by this ledger, so that the compute used for a 2024 frontier training run is about one hundred times a comparable 2020 run."
+  support: moderate
+  reasoning: "Epoch AI maintains a public dataset of notable models with estimated training compute. The long run pattern in that dataset is sustained exponential growth in frontier training compute, driven by larger clusters and longer runs. The precise multiple depends on trimming choices in the dataset, so the statement is deliberately approximate and support stays moderate."
+  falsifiable_by: "A future Epoch AI dataset revision showing frontier training compute flat or growing by less than a factor of three per two years over 2020 to 2024 would refute this statement."
+  sources: [paper-epoch-models]
+  evidence:
+    - falsifier_part: "a dataset revision showing slower frontier compute growth"
+      finding: supports
+      evidence: "The Epoch AI notable models dataset is the public record against which the trend is stated, and its frontier series rises steeply across the ledger period."
+      falsifier_progress: "Partial. The trend direction is documented in the dataset. The exact per-two-years multiple was not recomputed from raw rows for this hypothesis, which is why support is moderate rather than strong."
+      confidence: B
+      sources: [paper-epoch-models]
+
+- id: h-safety-leaders-move-after-crisis
+  label: "OpenAI safety leaders resurfaced at safety-branded organisations after May 2024"
+  statement: "Ilya Sutskever and Jan Leike, the two leaders of OpenAI's superalignment work in 2023, both left OpenAI within days of each other in May 2024 and within weeks took roles at organisations centred on safety, Sutskever as co-founder of Safe Superintelligence and Leike at Anthropic."
+  support: strong
+  reasoning: "Sutskever announced his resignation on 14 May 2024 and co-founded Safe Superintelligence the following month. Leike resigned from the same superalignment leadership days later and joined Anthropic. Both moves are dated in this ledger's position records, and the destination organisations market safety as a core identity."
+  falsifiable_by: "Employment records showing either man stayed at OpenAI past May 2024, or joined a non-safety organisation, or took the new roles more than a year after leaving, would refute this statement."
+  sources: [news-siliconangle-sutskever-2024, card-ssi-2024]
+  evidence:
+    - falsifier_part: "a dated record placing either man at OpenAI after May 2024"
+      finding: supports
+      evidence: "The SiliconANGLE report of 14 May 2024 records Sutskever's resignation and Leike's departure in the same wave, and the SSI announcement records Sutskever's new lab the following month."
+      falsifier_progress: "Departure timing and the SSI founding are documented. Leike's Anthropic start rests on reporting rather than an Anthropic announcement page, which keeps one clause at partial strength."
+      confidence: B
+      sources: [news-siliconangle-sutskever-2024, card-ssi-2024]

@@ -1,0 +1,69 @@
+# Candidate group layers for Deep Slop (researcher pass).
+# Presentation rules for the network swimlanes. First matching rule wins,
+# unmatched entities fall into an automatic Other bucket.
+
+- layer: labs
+  subsections:
+    - header_en: Frontier labs
+      membership:
+        members: [openai, anthropic, google-deepmind, meta, xai, mistral-ai, deepseek, safe-superintelligence, thinking-machines-lab]
+    - header_en: Lab founders and chief executives
+      membership:
+        members: [sam-altman, dario-amodei, daniela-amodei, demis-hassabis, elon-musk, arthur-mensch, liang-wenfeng, mira-murati, ilya-sutskever]
+    - header_en: Other labs layer entities
+      membership:
+        type: [lab]
+
+- layer: compute
+  subsections:
+    - header_en: Chip and cloud infrastructure
+      membership:
+        type: [chip-company, cloud]
+    - header_en: Infrastructure executives
+      membership:
+        members: [jensen-huang, satya-nadella, greg-brockman]
+    - header_en: Other compute entities
+      membership:
+        members: [google, oracle]
+
+- layer: capital
+  subsections:
+    - header_en: Investment vehicles
+      membership:
+        type: [fund]
+    - header_en: Investor operators
+      membership:
+        members: [daniel-gross, reid-hoffman, elon-musk, alexandr-wang]
+
+- layer: governance
+  subsections:
+    - header_en: State AI bodies
+      membership:
+        type: [government-body]
+    - header_en: Industry governance forum
+      membership:
+        type: [standards-body]
+    - header_en: Policy figures
+      membership:
+        members: [helen-toner, yoshua-bengio, daniela-amodei]
+
+- layer: research
+  subsections:
+    - header_en: Institutes and universities
+      membership:
+        type: [research-institute, nonprofit, university]
+    - header_en: Data and evaluation companies
+      membership:
+        members: [scale-ai, epoch-ai, metr]
+    - header_en: Research pioneers
+      membership:
+        members: [geoffrey-hinton, yann-lecun, fei-fei-li, andrej-karpathy, john-schulman, jan-leike, paul-christiano, john-jumper]
+
+- layer: open-source
+  subsections:
+    - header_en: Open platforms
+      membership:
+        type: [open-source-org]
+    - header_en: Open model builders
+      membership:
+        members: [meta, mistral-ai, deepseek, hugging-face, clem-delangue, andrej-karpathy]

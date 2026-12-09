@@ -1,0 +1,267 @@
+# Candidate people for Deep Slop (researcher pass).
+# Layers come from deployment.ts. Nationality is stated only where a
+# single citizenship is not in doubt.
+
+- id: sam-altman
+  name_en: Sam Altman
+  nationality: [US]
+  layers: [labs, capital]
+  tagline: "Chief executive of OpenAI"
+  summary: "Co-founder and chief executive of OpenAI. Removed by the board in November 2023 and reinstated days later after staff and investor pressure."
+  trajectory: [Y Combinator, OpenAI]
+  confidence: A
+  sources: [card-openai-founding-2015, news-reuters-openai-ouster-2023, news-reuters-altman-return-2023]
+
+- id: dario-amodei
+  name_en: Dario Amodei
+  layers: [labs, research]
+  tagline: "Chief executive and co-founder of Anthropic"
+  summary: "Co-founded Anthropic in 2021 with Daniela Amodei and other former OpenAI researchers after leaving OpenAI over the pace of commercialisation and safety work."
+  trajectory: [Google Brain, OpenAI, Anthropic]
+  confidence: B
+  sources: [card-anthropic-company, card-claude3-2024]
+
+- id: daniela-amodei
+  name_en: Daniela Amodei
+  layers: [labs, governance]
+  tagline: "President and co-founder of Anthropic"
+  summary: "Co-founded Anthropic in 2021 with Dario Amodei. Previously led safety and policy work at OpenAI."
+  confidence: B
+  sources: [card-anthropic-company]
+
+- id: demis-hassabis
+  name_en: Demis Hassabis
+  nationality: [GB]
+  layers: [labs, research]
+  tagline: "Chief executive of Google DeepMind, Nobel laureate"
+  summary: "Co-founded DeepMind in 2010 and led it through the Google acquisition in 2014. Shared the 2024 Nobel Prize in Chemistry for protein structure prediction work."
+  trajectory: [DeepMind, Google DeepMind]
+  confidence: A
+  sources: [card-deepmind-about, nobel-chemistry-2024, paper-alphafold2-2021]
+
+- id: ilya-sutskever
+  name_en: Ilya Sutskever
+  layers: [labs, research]
+  tagline: "Co-founder of OpenAI and of Safe Superintelligence"
+  summary: "Co-author of the 2012 AlexNet paper, co-founder and chief scientist of OpenAI, and co-founder of Safe Superintelligence Inc. in June 2024."
+  trajectory: [University of Toronto, OpenAI, Safe Superintelligence]
+  confidence: A
+  sources: [paper-alexnet-2012, card-openai-founding-2015, news-siliconangle-sutskever-2024, card-ssi-2024]
+
+- id: mira-murati
+  name_en: Mira Murati
+  layers: [labs]
+  tagline: "Founder of Thinking Machines Lab, former OpenAI chief technology officer"
+  summary: "Joined OpenAI in 2016 and served as chief technology officer until September 2024. Launched Thinking Machines Lab in February 2025."
+  trajectory: [OpenAI, Thinking Machines Lab]
+  confidence: A
+  sources: [news-reuters-murati-leaves-2024, card-thinkingmachines-2025, news-techcrunch-tml-2025]
+
+- id: greg-brockman
+  name_en: Greg Brockman
+  layers: [labs, compute]
+  tagline: "Co-founder and president of OpenAI"
+  summary: "Co-founder of OpenAI who served as president and chief technology roles in its early years. Left with Sam Altman during the November 2023 board crisis."
+  confidence: B
+  sources: [card-openai-founding-2015, news-reuters-openai-ouster-2023, card-gpt5-2025]
+
+- id: yann-lecun
+  name_en: Yann LeCun
+  nationality: [FR, US]
+  layers: [research, labs]
+  tagline: "Chief AI scientist of Meta FAIR until the end of 2025"
+  summary: "Founding figure of modern deep learning who joined Facebook in 2013 to found FAIR. Announced in November 2025 that he would leave Meta at the end of the year to launch an Advanced Machine Intelligence startup."
+  trajectory: [Bell Labs, New York University, Meta FAIR, AMI Labs]
+  confidence: A
+  sources: [news-reuters-lecun-leaves-2025, news-cnbc-lecun-leaves-2025, paper-transformer-2017]
+
+- id: geoffrey-hinton
+  name_en: Geoffrey Hinton
+  nationality: [GB, CA]
+  layers: [research]
+  tagline: "Pioneer of deep learning, Nobel laureate"
+  summary: "Co-author of the 2012 AlexNet paper and a founder of modern neural network research. Shared the 2024 Nobel Prize in Physics for foundational work on artificial neural networks."
+  trajectory: [University of Toronto, Google, University of Toronto]
+  confidence: A
+  sources: [paper-alexnet-2012, nobel-physics-2024]
+
+- id: yoshua-bengio
+  name_en: Yoshua Bengio
+  nationality: [CA]
+  layers: [research, governance]
+  tagline: "Scientific director of Mila, chair of the International AI Safety Report"
+  summary: "Deep learning pioneer who founded the Mila institute in Montreal and chaired the expert team behind the first International AI Safety Report in January 2025."
+  trajectory: [Mila]
+  confidence: A
+  sources: [mila-home, paper-intl-safety-report-2025]
+
+- id: fei-fei-li
+  name_en: Fei-Fei Li
+  nationality: [US]
+  layers: [research, labs]
+  tagline: "Founder of World Labs, founding co-director of Stanford HAI"
+  summary: "Computer vision leader who created the ImageNet dataset and co-directed Stanford HAI from 2019. Founded World Labs in 2024 to pursue spatial intelligence."
+  confidence: B
+  sources: [hai-home, card-worldlabs-atlas]
+
+- id: jensen-huang
+  name_en: Jensen Huang
+  layers: [compute, capital]
+  tagline: "Chief executive of NVIDIA"
+  summary: "Co-founder and chief executive of NVIDIA. NVIDIA's GPUs became the dominant hardware for frontier AI training in the 2020s."
+  confidence: A
+  sources: [card-nvidia-openai-2025, card-openai-nvidia-2025]
+
+- id: satya-nadella
+  name_en: Satya Nadella
+  layers: [compute, capital]
+  tagline: "Chief executive of Microsoft"
+  summary: "Chief executive of Microsoft from 2014. Oversaw the OpenAI partnership that became Microsoft's central AI strategy, including the January 2023 extension."
+  confidence: A
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: arthur-mensch
+  name_en: Arthur Mensch
+  nationality: [FR]
+  layers: [labs]
+  tagline: "Chief executive and co-founder of Mistral AI"
+  summary: "Co-founded Mistral AI in Paris in April 2023 after research roles at DeepMind and Meta. Leads the company as chief executive."
+  confidence: A
+  sources: [card-mistral-about, paper-mistral7b-2023]
+
+- id: liang-wenfeng
+  name_en: Liang Wenfeng
+  nationality: [CN]
+  layers: [labs]
+  tagline: "Founder of DeepSeek"
+  summary: "Founder of the High-Flyer quant fund and of DeepSeek in 2023. Led the releases of DeepSeek-V3 and DeepSeek-R1."
+  confidence: B
+  sources: [paper-deepseek-v3-2024, paper-deepseek-r1-2025, card-deepseek-home]
+
+- id: elon-musk
+  name_en: Elon Musk
+  nationality: [US]
+  layers: [labs, capital, compute]
+  tagline: "Founder of xAI"
+  summary: "Co-founder of OpenAI who left its board in 2018. Founded xAI in 2023 and funded the Colossus training cluster in Memphis."
+  confidence: B
+  sources: [card-grok4-2025, card-openai-founding-2015]
+
+- id: jan-leike
+  name_en: Jan Leike
+  layers: [labs, research]
+  tagline: "Alignment researcher who moved from OpenAI to Anthropic in 2024"
+  summary: "Co-led OpenAI's superalignment team with Ilya Sutskever. Resigned from OpenAI in May 2024 and joined Anthropic to work on alignment science."
+  confidence: C
+  attributed_to: "SiliconANGLE and Reuters reporting on the May 2024 OpenAI departures"
+  reasoning: "The OpenAI resignation is reported directly. The Anthropic move rests on contemporaneous reporting of the same departure wave rather than an Anthropic announcement page, so the record stays grade C."
+  falsifiable_by: "An Anthropic staff announcement naming a different start date or role for Leike would revise this record."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: paul-christiano
+  name_en: Paul Christiano
+  layers: [research, governance]
+  tagline: "Founder of the Alignment Research Center"
+  summary: "Alignment researcher who led OpenAI's alignment team before founding the Alignment Research Center in 2021."
+  confidence: B
+  sources: [card-arc-home]
+
+- id: mustafa-suleyman
+  name_en: Mustafa Suleyman
+  layers: [labs, compute]
+  tagline: "Chief executive of Microsoft AI"
+  summary: "Co-founder of DeepMind who later co-founded Inflection AI. Joined Microsoft in March 2024 to lead its consumer AI organisation."
+  confidence: C
+  attributed_to: "Contemporaneous reporting of the March 2024 Microsoft appointment"
+  reasoning: "No Microsoft announcement page for the appointment is cited in this corpus, so the record stays grade C and the related position carries a needs-primary-source flag."
+  falsifiable_by: "A Microsoft announcement with a different appointment date or title would revise this record."
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: reid-hoffman
+  name_en: Reid Hoffman
+  layers: [capital, governance]
+  tagline: "Investor and former OpenAI board member"
+  summary: "LinkedIn co-founder and venture investor who served on OpenAI's board in its nonprofit era and stepped down in April 2024."
+  confidence: C
+  attributed_to: "Reporting on OpenAI board composition changes in 2023 and 2024"
+  reasoning: "No OpenAI board roster document is cited here, so the board tenure claim stays grade C with attribution."
+  falsifiable_by: "An OpenAI governance filing with different board start or end dates for Hoffman would revise this record."
+  sources: [card-openai-about, news-reuters-altman-return-2023]
+
+- id: helen-toner
+  name_en: Helen Toner
+  layers: [governance, research]
+  tagline: "Former OpenAI board member"
+  summary: "AI policy researcher who served on OpenAI's nonprofit board and departed during the November 2023 board crisis."
+  confidence: C
+  attributed_to: "Reuters reporting on OpenAI board changes in November and December 2023"
+  reasoning: "Reid Hoffman's record carries the same sourcing constraint from the other side: board membership is reported in narrative press coverage rather than a cited roster, so both records stay grade C."
+  falsifiable_by: "An OpenAI board roster or filing naming Toner with different tenure dates would revise this record."
+  sources: [news-reuters-openai-ouster-2023, news-reuters-altman-return-2023]
+
+- id: bret-taylor
+  name_en: Bret Taylor
+  layers: [labs, capital]
+  tagline: "Chair of the OpenAI board from late 2023"
+  summary: "Sierra co-founder who joined OpenAI's board during the November 2023 crisis and became board chair as the new board formed."
+  confidence: B
+  sources: [card-openai-about, news-reuters-altman-return-2023]
+
+- id: john-schulman
+  name_en: John Schulman
+  layers: [labs, research]
+  tagline: "Co-founder of OpenAI, Thinking Machines Lab co-founder"
+  summary: "OpenAI co-founder and a lead architect of ChatGPT's reinforcement learning from human feedback. Left OpenAI for Anthropic in August 2024, then joined Thinking Machines Lab in early 2025."
+  trajectory: [OpenAI, Anthropic, Thinking Machines Lab]
+  confidence: B
+  sources: [card-chatgpt-2022, news-techcrunch-tml-2025, card-thinkingmachines-2025]
+
+- id: andrej-karpathy
+  name_en: Andrej Karpathy
+  layers: [labs, open-source]
+  tagline: "AI educator and founder of Eureka Labs"
+  summary: "Researcher who worked at OpenAI and Tesla, returned to OpenAI in 2023, and founded the AI education company Eureka Labs in July 2024."
+  confidence: B
+  sources: [card-eurekalabs-home, card-chatgpt-2022]
+
+- id: alexandr-wang
+  name_en: Alexandr Wang
+  layers: [labs, capital, compute]
+  tagline: "Founder of Scale AI, leader of Meta Superintelligence Labs"
+  summary: "Founded Scale AI in 2016 and led it as chief executive until June 2025, when he left to lead Meta's new Superintelligence Labs effort as part of Meta's $14.3 billion Scale investment."
+  trajectory: [Scale AI, Meta]
+  confidence: A
+  sources: [card-scale-about, news-cnbc-scale-meta-2025]
+
+- id: clem-delangue
+  name_en: Clem Delangue
+  nationality: [FR]
+  layers: [open-source, labs]
+  tagline: "Chief executive of Hugging Face"
+  summary: "Co-founder and chief executive of Hugging Face, the open machine learning platform that hosted community distributions of open weights models."
+  confidence: B
+  sources: [card-hf-llama2-2023]
+
+- id: john-jumper
+  name_en: John Jumper
+  layers: [research]
+  tagline: "AlphaFold 2 co-creator, Nobel laureate"
+  summary: "Google DeepMind scientist who co-led the AlphaFold 2 team. Shared the 2024 Nobel Prize in Chemistry with Demis Hassabis for protein structure prediction."
+  confidence: A
+  sources: [paper-alphafold2-2021, nobel-chemistry-2024]
+
+- id: emmett-shear
+  name_en: Emmett Shear
+  layers: [labs]
+  tagline: "Interim chief executive of OpenAI, November 2023"
+  summary: "Twitch co-founder appointed interim chief executive of OpenAI for three days during the November 2023 board crisis, between Mira Murati and Sam Altman's return."
+  confidence: B
+  sources: [news-reuters-altman-return-2023]
+
+- id: daniel-gross
+  name_en: Daniel Gross
+  layers: [capital, labs]
+  tagline: "Co-founder of Safe Superintelligence"
+  summary: "Investor and former Apple and Google product leader who co-founded Safe Superintelligence Inc. with Ilya Sutskever and Daniel Levy in June 2024."
+  confidence: B
+  sources: [card-ssi-2024, news-reuters-sutskever-ssi-2024]

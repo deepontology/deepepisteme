@@ -1,0 +1,13 @@
+{
+  "title": "Deep Slop",
+  "subtitle": "An evidence-graded power map of the modern AI industry, 2012 to 2026",
+  "tagline": "Labs, compute, capital and governance, with every claim linked to its source tier, date bounds and preserved disputes.",
+  "intro": "Built with DeepEpisteme. Filter by basis to separate system cards and filings from press reports and circulating claims. Nothing here is marked verified: that step is reserved for a human at the Verification Desk.",
+  "origin": "https://deepontology.github.io/deep-slop/",
+  "repoUrl": "https://github.com/deepontology/deep-slop",
+  "license": "CC-BY-4.0",
+  "accent": "#b45309",
+  "accentDark": "#f59e0b",
+  "defaultTheme": "system",
+  "footerNote": "Open data under CC-BY-4.0. Verify every figure against dataset.json, then check the cited source yourself."
+}

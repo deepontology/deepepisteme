@@ -1,0 +1,13 @@
+# Candidate vacancies for Deep Slop (researcher pass).
+
+- id: vac-openai-cto-2024
+  role: role-openai-cto
+  start: "2024-09-25"
+  end: "verified:2024-09-25"
+  notes:
+    - "Mira Murati resigned as OpenAI chief technology officer on 25 September 2024. No successor chief technology officer is named in the cited reporting, and this vacancy records the office standing empty rather than the work being unled."
+  confidence: C
+  attributed_to: "Reuters reporting on OpenAI executive departures, September 2024"
+  reasoning: "The vacancy claim is an absence claim: it asserts that no successor was named in the reporting available to this corpus. It stays grade C with attribution because absence can only be falsified by a later announcement."
+  falsifiable_by: "An OpenAI announcement naming a successor chief technology officer with an earlier start date would close or revise this vacancy."
+  sources: [news-reuters-murati-leaves-2024]

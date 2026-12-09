@@ -1,0 +1,72 @@
+# Candidate agreements for Deep Slop (researcher pass).
+# Parties are institution ids or ISO alpha-2 codes.
+
+- id: agr-bletchley-declaration-2023
+  title_en: "The Bletchley Declaration"
+  kind: summit-declaration
+  parties: [GB, US, EU, CN, AU, CA, JP, FR, DE]
+  signed: "2023-11-01"
+  summary: "Twenty eight countries and the European Union agreed at Bletchley Park that frontier AI risks require international cooperation and risk based policies."
+  confidence: A
+  sources: [gov-bletchley-2023]
+
+- id: agr-frontier-model-forum-2023
+  title_en: "Founding of the Frontier Model Forum"
+  kind: standards-agreement
+  parties: [openai, anthropic, google-deepmind, microsoft]
+  signed: "2023-07"
+  summary: "Anthropic, Google, Microsoft and OpenAI founded the Frontier Model Forum in July 2023 to share safety research and practices for frontier models."
+  confidence: B
+  sources: [fmf-home]
+
+- id: agr-microsoft-openai-2023
+  title_en: "Microsoft and OpenAI partnership extension"
+  kind: strategic-collaboration
+  parties: [microsoft, openai]
+  signed: "2023-01-23"
+  summary: "Microsoft and OpenAI announced a multiyear extension of their partnership in January 2023, deepening the investment and Azure deployment relationship."
+  confidence: A
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: agr-amazon-anthropic-2023
+  title_en: "Amazon and Anthropic strategic collaboration"
+  kind: strategic-collaboration
+  parties: [amazon, anthropic]
+  signed: "2023-09-25"
+  summary: "Amazon announced an investment of up to $4 billion in Anthropic and a partnership under which Anthropic develops and deploys Claude models on AWS, including Trainium chips."
+  confidence: A
+  sources: [card-amazon-anthropic-2023, card-amazon-anthropic-2024]
+
+- id: agr-seoul-frontier-commitments-2024
+  title_en: "Frontier AI Safety Commitments (Seoul)"
+  kind: safety-pledge
+  parties: [openai, anthropic, google-deepmind, microsoft, amazon, meta, mistral-ai, xai]
+  signed: "2024-05-21"
+  in_force: "2024-05-21"
+  summary: "Sixteen AI companies committed at the AI Seoul Summit to publish safety frameworks describing how they assess and mitigate severe frontier AI risks before deployment."
+  confidence: A
+  sources: [gov-seoul-commitments-2024]
+
+- id: agr-stargate-2025
+  title_en: "Stargate joint venture announcement"
+  kind: compute-partnership
+  parties: [openai, oracle, softbank-group]
+  signed: "2025-01-21"
+  summary: "OpenAI, SoftBank, Oracle and MGX announced the Stargate joint venture to invest up to $500 billion in AI infrastructure in the United States over four years."
+  confidence: A
+  sources: [card-stargate-2025]
+
+- id: agr-gpai-code-2025
+  title_en: "EU General-Purpose AI Code of Practice"
+  kind: code-of-practice
+  parties: [eu-ai-office, openai, anthropic, google-deepmind, microsoft, mistral-ai]
+  signed: "2025-07-10"
+  summary: "The European Commission published the final GPAI Code of Practice in July 2025 as a voluntary compliance pathway for the AI Act. OpenAI, Anthropic, Google, Microsoft, Amazon and Mistral were among the August 2025 signatories. Meta declined to sign while remaining subject to the Act."
+  confidence: B
+  sources: [ec-ai-topics, eurlex-ai-act-2024]
+  disputes:
+    - claim: "The GPAI Code introduced legal uncertainties and went beyond the scope of the AI Act for model developers."
+      held_by: "Meta Platforms, July 2025"
+      source: ec-ai-topics
+      assessment: "The Commission page presents the Code as a voluntary compliance pathway and does not adjudicate this scope objection. The objection is preserved as the signatory debate it actually was."
+      status: open

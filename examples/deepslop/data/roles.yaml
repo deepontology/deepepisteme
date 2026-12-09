@@ -1,0 +1,206 @@
+# Candidate roles for Deep Slop (researcher pass).
+# Roles are scaffolding: standing is carried by positions and people.
+# authority is an editorial weight from 0 to 100, published in methodology.
+
+- id: role-openai-ceo
+  title_en: Chief Executive at OpenAI
+  institution: openai
+  authority: 95
+  summary: "Leads OpenAI as chief executive."
+  sources: [card-openai-founding-2015]
+
+- id: role-openai-president
+  title_en: President at OpenAI
+  institution: openai
+  authority: 86
+  summary: "President of OpenAI, held by co-founder Greg Brockman in the periods recorded here."
+  sources: [card-openai-founding-2015]
+
+- id: role-openai-cto
+  title_en: Chief Technology Officer at OpenAI
+  institution: openai
+  authority: 88
+  summary: "Chief technology officer of OpenAI, held by Mira Murati from 2018 until September 2024."
+  sources: [news-reuters-murati-leaves-2024]
+
+- id: role-openai-chief-scientist
+  title_en: Chief Scientist at OpenAI
+  institution: openai
+  authority: 85
+  summary: "Chief scientist of OpenAI, held by co-founder Ilya Sutskever until May 2024."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: role-openai-board-chair
+  title_en: Chair of the OpenAI Board
+  institution: openai
+  authority: 82
+  summary: "Chairs the OpenAI board. Held by Bret Taylor from the board formed in November 2023."
+  sources: [news-reuters-altman-return-2023]
+
+- id: role-openai-board-member
+  title_en: Member of the OpenAI Board
+  institution: openai
+  authority: 70
+  summary: "Seats on the OpenAI nonprofit board, including Reid Hoffman and Helen Toner in the periods recorded here."
+  sources: [card-openai-about]
+
+- id: role-openai-superalignment-colead
+  title_en: Superalignment Co-lead at OpenAI
+  institution: openai
+  authority: 72
+  summary: "Co-led the OpenAI superalignment team formed in July 2023, dissolved in May 2024."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: role-anthropic-ceo
+  title_en: Chief Executive at Anthropic
+  institution: anthropic
+  authority: 95
+  summary: "Co-founder and chief executive of Anthropic."
+  sources: [card-anthropic-company]
+
+- id: role-anthropic-president
+  title_en: President at Anthropic
+  institution: anthropic
+  authority: 88
+  summary: "Co-founder and president of Anthropic."
+  sources: [card-anthropic-company]
+
+- id: role-anthropic-research-scientist
+  title_en: Research Scientist at Anthropic
+  institution: anthropic
+  authority: 68
+  summary: "Research scientist roles at Anthropic, including John Schulman in 2024 and 2025."
+  sources: [news-techcrunch-tml-2025]
+
+- id: role-anthropic-alignment-lead
+  title_en: Alignment Science Lead at Anthropic
+  institution: anthropic
+  authority: 72
+  summary: "Leads alignment science work at Anthropic. Held by Jan Leike from 2024."
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: role-deepmind-ceo
+  title_en: Chief Executive at Google DeepMind
+  institution: google-deepmind
+  authority: 92
+  summary: "Chief executive of Google DeepMind, held by co-founder Demis Hassabis."
+  sources: [card-deepmind-about]
+
+- id: role-meta-fair-chief-ai-scientist
+  title_en: Chief AI Scientist at Meta FAIR
+  institution: meta-fair
+  authority: 85
+  summary: "Chief AI scientist of Meta FAIR, held by Yann LeCun from 2013 until the end of 2025."
+  sources: [news-cnbc-lecun-leaves-2025]
+
+- id: role-meta-superintelligence-lead
+  title_en: Leader of Meta Superintelligence Labs
+  institution: meta
+  authority: 90
+  summary: "Leads Meta Superintelligence Labs, the effort formed in June 2025 around Alexandr Wang."
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: role-xai-ceo
+  title_en: Chief Executive at xAI
+  institution: xai
+  authority: 90
+  summary: "Founder and chief executive of xAI."
+  sources: [card-grok4-2025]
+
+- id: role-mistral-ceo
+  title_en: Chief Executive at Mistral AI
+  institution: mistral-ai
+  authority: 90
+  summary: "Co-founder and chief executive of Mistral AI."
+  sources: [card-mistral-about]
+
+- id: role-deepseek-ceo
+  title_en: Chief Executive at DeepSeek
+  institution: deepseek
+  authority: 88
+  summary: "Founder and chief executive of DeepSeek."
+  sources: [paper-deepseek-r1-2025]
+
+- id: role-nvidia-ceo
+  title_en: Chief Executive at NVIDIA
+  institution: nvidia
+  authority: 95
+  summary: "Co-founder and chief executive of NVIDIA."
+  sources: [card-nvidia-openai-2025]
+
+- id: role-microsoft-ceo
+  title_en: Chief Executive at Microsoft
+  institution: microsoft
+  authority: 95
+  summary: "Chief executive of Microsoft from February 2014."
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: role-microsoft-ai-ceo
+  title_en: Chief Executive of Microsoft AI
+  institution: microsoft
+  authority: 84
+  summary: "Leads Microsoft's consumer AI organisation. Held by Mustafa Suleyman from March 2024."
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: role-scale-ceo
+  title_en: Chief Executive at Scale AI
+  institution: scale-ai
+  authority: 84
+  summary: "Founder and chief executive of Scale AI until June 2025."
+  sources: [card-scale-about]
+
+- id: role-ssi-ceo
+  title_en: Chief Executive at Safe Superintelligence
+  institution: safe-superintelligence
+  authority: 90
+  summary: "Co-founder and chief executive of Safe Superintelligence Inc."
+  sources: [card-ssi-2024]
+
+- id: role-tml-ceo
+  title_en: Chief Executive at Thinking Machines Lab
+  institution: thinking-machines-lab
+  authority: 88
+  summary: "Founder and chief executive of Thinking Machines Lab."
+  sources: [card-thinkingmachines-2025]
+
+- id: role-hf-ceo
+  title_en: Chief Executive at Hugging Face
+  institution: hugging-face
+  authority: 80
+  summary: "Co-founder and chief executive of Hugging Face."
+  sources: [card-hf-llama2-2023]
+
+- id: role-worldlabs-ceo
+  title_en: Chief Executive at World Labs
+  institution: world-labs
+  authority: 82
+  summary: "Co-founder and chief executive of World Labs."
+  sources: [card-worldlabs-atlas]
+
+- id: role-mila-scientific-director
+  title_en: Scientific Director at Mila
+  institution: mila
+  authority: 78
+  summary: "Founding scientific director of the Mila institute in Montreal."
+  sources: [mila-home]
+
+- id: role-arc-director
+  title_en: Director at the Alignment Research Center
+  institution: alignment-research-center
+  authority: 72
+  summary: "Founder and director of the Alignment Research Center."
+  sources: [card-arc-home]
+
+- id: role-eurekalabs-founder
+  title_en: Founder at Eureka Labs
+  institution: eurekalabs
+  authority: 76
+  summary: "Founder of Eureka Labs."
+  sources: [card-eurekalabs-home]
+
+- id: role-openai-research-scientist
+  title_en: Research Scientist at OpenAI
+  institution: openai
+  authority: 68
+  summary: "Research scientist roles at OpenAI, including John Schulman and Andrej Karpathy in the periods recorded here."
+  sources: [card-chatgpt-2022]

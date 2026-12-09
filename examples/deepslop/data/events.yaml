@@ -1,0 +1,548 @@
+# Candidate events for Deep Slop (researcher pass).
+# Causal chains use causes on the consequence. Ruptures are linked into
+# the graph so V17 stays quiet. Disputes preserve competing readings.
+
+- id: ev-alexnet-2012
+  date: "2012-12"
+  title_en: "AlexNet wins ImageNet and ignites the deep learning boom"
+  category: research-breakthrough
+  summary: "Krizhevsky, Sutskever and Hinton's deep convolutional network cut the ImageNet error rate by a wide margin, using GPUs for training. The result shifted research investment toward neural networks at scale."
+  actors: [geoffrey-hinton, ilya-sutskever]
+  institutions: []
+  documents: [paper-alexnet-2012]
+  consequences: [ev-alphago-2016]
+  rupture: true
+  confidence: A
+  sources: [paper-alexnet-2012]
+
+- id: ev-google-deepmind-acquisition-2014
+  date: "2014-01-26"
+  title_en: "Google acquires DeepMind"
+  category: economic
+  summary: "Google acquired the London AI lab DeepMind, founded by Demis Hassabis and colleagues in 2010. The acquisition made DeepMind's research programme a Google programme."
+  actors: [demis-hassabis]
+  institutions: [google-deepmind, google]
+  documents: [news-techcrunch-deepmind-2014]
+  causes: [ev-alexnet-2012]
+  consequences: [ev-alphago-2016]
+  confidence: B
+  sources: [news-techcrunch-deepmind-2014, card-deepmind-about]
+
+- id: ev-openai-founding-2015
+  date: "2015-12-11"
+  title_en: "OpenAI is founded in San Francisco"
+  category: founding
+  summary: "OpenAI launched as a nonprofit research organisation backed by leading technology figures, including Sam Altman, Greg Brockman, Reid Hoffman and Elon Musk."
+  actors: [sam-altman, greg-brockman, ilya-sutskever, elon-musk]
+  institutions: [openai]
+  documents: [card-openai-founding-2015]
+  causes: [ev-alexnet-2012]
+  consequences: [ev-gpt3-2020, ev-anthropic-founding-2021]
+  rupture: true
+  confidence: A
+  sources: [card-openai-founding-2015]
+
+- id: ev-alphago-2016
+  date: "2016-03-09"
+  date_end: "2016-03-15"
+  title_en: "AlphaGo defeats Lee Sedol at Go"
+  category: research-breakthrough
+  summary: "DeepMind's AlphaGo beat champion Lee Sedol four games to one in Seoul. The Nature paper presented deep reinforcement learning combined with tree search as a general method for sequential decision problems."
+  actors: [demis-hassabis]
+  institutions: [google-deepmind]
+  documents: [paper-alphago-2016]
+  causes: [ev-google-deepmind-acquisition-2014, ev-alexnet-2012]
+  consequences: [ev-alphafold2-2020]
+  rupture: true
+  confidence: A
+  sources: [paper-alphago-2016]
+
+- id: ev-transformer-2017
+  date: "2017-06-12"
+  title_en: "Attention is all you need introduces the transformer"
+  category: research-breakthrough
+  summary: "Google researchers published the transformer architecture based purely on attention mechanisms. It became the foundation for BERT, GPT models, Llama and nearly every frontier system that followed."
+  actors: []
+  institutions: [google]
+  documents: [paper-transformer-2017]
+  causes: [ev-alexnet-2012]
+  consequences: [ev-gpt3-2020]
+  rupture: true
+  confidence: A
+  sources: [paper-transformer-2017]
+
+- id: ev-gpt3-2020
+  date: "2020-05-28"
+  title_en: "OpenAI publishes GPT-3"
+  category: model-release
+  summary: "OpenAI released the 175 billion parameter GPT-3 paper, showing that a single large language model could perform many tasks from few-shot prompts without task-specific training."
+  actors: [ilya-sutskever]
+  institutions: [openai]
+  documents: [paper-gpt3-2020]
+  causes: [ev-transformer-2017, ev-openai-founding-2015]
+  consequences: [ev-chatgpt-2022]
+  confidence: A
+  sources: [paper-gpt3-2020]
+
+- id: ev-alphafold2-2020
+  date: "2020-11-30"
+  title_en: "AlphaFold 2 solves the protein folding prediction problem in CASP14"
+  category: research-breakthrough
+  summary: "DeepMind's AlphaFold 2 achieved near experimental accuracy in the CASP14 protein structure prediction assessment, effectively solving a fifty year problem in structural biology."
+  actors: [demis-hassabis, john-jumper]
+  institutions: [google-deepmind]
+  documents: [paper-alphafold2-2021]
+  causes: [ev-alphago-2016]
+  consequences: [ev-nobel-2024]
+  confidence: A
+  sources: [paper-alphafold2-2021]
+
+- id: ev-clip-2021
+  date: "2021-01-05"
+  title_en: "OpenAI releases CLIP"
+  category: model-release
+  summary: "OpenAI published CLIP, a model trained on large scale image text pairs that could classify images by natural language description without task specific training."
+  actors: []
+  institutions: [openai]
+  documents: [paper-clip-2021]
+  causes: [ev-transformer-2017]
+  consequences: []
+  confidence: A
+  sources: [paper-clip-2021]
+
+- id: ev-anthropic-founding-2021
+  date: "2021-01"
+  title_en: "Anthropic is founded by former OpenAI researchers"
+  category: founding
+  summary: "Dario and Daniela Amodei left OpenAI with a group of researchers and founded Anthropic in early 2021, citing the need for a safety centred approach to frontier model development."
+  actors: [dario-amodei, daniela-amodei]
+  institutions: [anthropic, openai]
+  documents: [card-anthropic-company]
+  causes: [ev-openai-founding-2015]
+  consequences: [ev-claude3-launch-2024]
+  confidence: B
+  sources: [card-anthropic-company]
+
+- id: ev-chatgpt-2022
+  date: "2022-11-30"
+  title_en: "OpenAI launches ChatGPT"
+  category: model-release
+  summary: "OpenAI launched ChatGPT, a chat interface over its GPT models tuned with reinforcement learning from human feedback. It reached one hundred million users faster than any consumer product before it and reset industry plans around generative AI."
+  actors: [sam-altman, mira-murati, john-schulman]
+  institutions: [openai]
+  documents: [card-chatgpt-2022]
+  causes: [ev-gpt3-2020]
+  consequences: [ev-gpt4-2023, ev-bletchley-2023]
+  rupture: true
+  confidence: A
+  sources: [card-chatgpt-2022]
+
+- id: ev-microsoft-openai-partnership-2023
+  date: "2023-01-23"
+  title_en: "Microsoft extends its OpenAI partnership"
+  category: economic
+  summary: "Microsoft announced a multiyear extension of its partnership with OpenAI, deepening the investment relationship that began in 2019 and tying OpenAI deployments to Azure."
+  actors: [satya-nadella, sam-altman]
+  institutions: [microsoft, openai]
+  documents: [card-microsoft-openai-partnership-2023]
+  causes: [ev-chatgpt-2022]
+  consequences: [ev-stargate-2025]
+  confidence: A
+  sources: [card-microsoft-openai-partnership-2023]
+
+- id: ev-gpt4-2023
+  date: "2023-03-14"
+  title_en: "OpenAI releases GPT-4"
+  category: model-release
+  summary: "OpenAI released GPT-4 with a technical report reporting strong results across professional and academic benchmarks and new image input capability. The release intensified the frontier race with Google."
+  actors: [sam-altman]
+  institutions: [openai]
+  documents: [paper-gpt4-2023, card-gpt4-2023]
+  causes: [ev-chatgpt-2022]
+  consequences: [ev-frontier-model-forum-2023, ev-board-crisis-2023]
+  confidence: A
+  sources: [paper-gpt4-2023, card-gpt4-2023]
+
+- id: ev-xai-founding-2023
+  date: "2023-03"
+  title_en: "Elon Musk founds xAI"
+  category: founding
+  summary: "Elon Musk founded xAI in March 2023, months after the ChatGPT launch triggered a race among technology companies to build frontier models."
+  actors: [elon-musk]
+  institutions: [xai]
+  documents: [card-grok4-2025]
+  causes: [ev-chatgpt-2022]
+  consequences: []
+  confidence: B
+  sources: [card-grok4-2025]
+
+- id: ev-mistral-founding-2023
+  date: "2023-04"
+  title_en: "Mistral AI is founded in Paris"
+  category: founding
+  summary: "Arthur Mensch and colleagues from DeepMind and Meta founded Mistral AI in Paris. Within months the lab released the Mistral 7B open weights model."
+  actors: [arthur-mensch]
+  institutions: [mistral-ai]
+  documents: [card-mistral-about]
+  causes: [ev-chatgpt-2022]
+  consequences: []
+  confidence: A
+  sources: [card-mistral-about, paper-mistral7b-2023]
+
+- id: ev-frontier-model-forum-2023
+  date: "2023-07"
+  title_en: "Frontier Model Forum is founded by four frontier labs"
+  category: safety-commitment
+  summary: "Anthropic, Google, Microsoft and OpenAI founded the Frontier Model Forum in July 2023 to share safety practices, red teaming methods and responsible scaling approaches."
+  actors: []
+  institutions: [frontier-model-forum, anthropic, google-deepmind, microsoft, openai]
+  documents: [fmf-home]
+  causes: [ev-gpt4-2023]
+  consequences: [ev-bletchley-2023]
+  confidence: B
+  sources: [fmf-home]
+
+- id: ev-llama2-2023
+  date: "2023-07-18"
+  title_en: "Meta releases Llama 2 with open weights and a permissive community licence"
+  category: model-release
+  summary: "Meta released Llama 2 models with weights available under a community licence, and Hugging Face hosted community distributions. The release made capable open weights models widely available for research and products."
+  actors: [yann-lecun]
+  institutions: [meta, hugging-face]
+  documents: [paper-llama2-2023, card-hf-llama2-2023]
+  causes: [ev-transformer-2017]
+  consequences: []
+  confidence: A
+  sources: [paper-llama2-2023, card-hf-llama2-2023]
+
+- id: ev-bletchley-2023
+  date: "2023-11-01"
+  title_en: "Bletchley AI Safety Summit agrees the Bletchley Declaration"
+  category: safety-commitment
+  summary: "Twenty eight countries and the European Union signed the Bletchley Declaration at the United Kingdom's AI Safety Summit, agreeing that frontier AI risks require international cooperation. The summit launched the UK AI Safety Institute."
+  actors: []
+  institutions: [uk-aisi]
+  documents: [gov-bletchley-2023]
+  causes: [ev-chatgpt-2022, ev-frontier-model-forum-2023]
+  consequences: [ev-seoul-2024]
+  rupture: true
+  confidence: A
+  sources: [gov-bletchley-2023]
+
+- id: ev-board-crisis-2023
+  date: "2023-11-17"
+  date_end: "2023-11-22"
+  title_en: "OpenAI board removes Sam Altman, then reinstates him"
+  category: board-change
+  summary: "OpenAI's nonprofit board removed chief executive Sam Altman on 17 November 2023 citing a lack of confidence, appointed Mira Murati and then Emmett Shear as interim chief executives, and reinstated Altman on 22 November after nearly all staff threatened to resign. A new board formed around Bret Taylor."
+  actors: [sam-altman, mira-murati, emmett-shear, greg-brockman, ilya-sutskever, helen-toner]
+  institutions: [openai]
+  documents: [news-reuters-openai-ouster-2023]
+  causes: [ev-gpt4-2023]
+  consequences: [ev-sutskever-departure-2024]
+  rupture: true
+  confidence: B
+  sources: [news-reuters-openai-ouster-2023, news-reuters-altman-return-2023]
+  disputes:
+    - claim: "The board removed Altman because he was not consistently candid with the board."
+      held_by: "OpenAI board statement, November 2023"
+      source: news-reuters-openai-ouster-2023
+      assessment: "The statement is the board's official wording as reported by Reuters. No underlying review document was published, so the candour claim remains the board's account rather than a documented finding."
+      status: open
+    - claim: "Staff researchers warned the board of a powerful AI breakthrough and listed commercialisation grievances in a letter that helped precipitate the removal."
+      held_by: "Reuters sources familiar with the matter"
+      source: news-reuters-breakthrough-letter-2023
+      assessment: "Two people familiar with the matter described a letter warning of a powerful discovery as one factor among a longer list of grievances. OpenAI has not published the letter, so this reading is preserved beside the board statement rather than adopted."
+      status: open
+    - claim: "The removal was driven by a breakdown in communication between Altman and the board, not by malfeasance."
+      held_by: "OpenAI chief operating officer, in an internal memo reported by Reuters"
+      source: news-reuters-altman-return-2023
+      assessment: "The memo account narrows the public explanations from the board statement and the Reuters letter reporting. The three readings are kept side by side because no primary record in this corpus resolves them."
+      status: open
+
+- id: ev-gemini-2023
+  date: "2023-12-06"
+  title_en: "Google DeepMind launches Gemini 1.0"
+  category: model-release
+  summary: "Google announced Gemini, its first model family designed from the start to be multimodal across text, image, audio, video and code. Gemini Ultra was presented as the frontier tier of the family."
+  actors: [demis-hassabis]
+  institutions: [google-deepmind, google]
+  documents: [card-gemini-2023]
+  causes: [ev-transformer-2017]
+  consequences: []
+  confidence: A
+  sources: [card-gemini-2023]
+
+- id: ev-nyt-lawsuit-2023
+  date: "2023-12-27"
+  title_en: "New York Times sues OpenAI and Microsoft over copyrighted works"
+  category: legal
+  summary: "The New York Times sued OpenAI and Microsoft in the Southern District of New York, alleging that their models were trained on millions of Times articles without permission and can reproduce copyrighted material."
+  actors: []
+  institutions: [openai, microsoft]
+  documents: [news-reuters-nyt-lawsuit-2023]
+  causes: [ev-chatgpt-2022]
+  consequences: []
+  confidence: B
+  sources: [news-reuters-nyt-lawsuit-2023]
+  disputes:
+    - claim: "Training on copyrighted works was permitted fair use and the products did not substitute for the Times."
+      held_by: "OpenAI, in its response to the lawsuit"
+      source: news-reuters-nyt-lawsuit-2023
+      assessment: "The Reuters report records the Times allegations in detail. The fair use defence is the defendants' stated position in response to the suit, preserved here as the competing reading while the case proceeds."
+      status: open
+
+- id: ev-claude3-launch-2024
+  date: "2024-03-04"
+  title_en: "Anthropic launches the Claude 3 family"
+  category: model-release
+  summary: "Anthropic launched Claude 3 Opus, Sonnet and Haiku with published benchmark results and a larger context window, positioning Opus at the frontier of reasoning and coding performance."
+  actors: [dario-amodei]
+  institutions: [anthropic]
+  documents: [card-claude3-2024]
+  causes: [ev-anthropic-founding-2021]
+  consequences: [ev-claude4-launch-2025]
+  confidence: A
+  sources: [card-claude3-2024]
+
+- id: ev-seoul-2024
+  date: "2024-05-21"
+  title_en: "Frontier AI Safety Commitments agreed at the Seoul summit"
+  category: safety-commitment
+  summary: "Sixteen AI companies including OpenAI, Anthropic, Google, Microsoft, Amazon, Meta, Mistral and xAI agreed voluntary Frontier AI Safety Commitments at the AI Seoul Summit, committing to publish safety frameworks before frontier model deployment."
+  actors: []
+  institutions: [uk-aisi, frontier-model-forum, openai, anthropic, google-deepmind, microsoft, amazon, meta, mistral-ai, xai]
+  documents: [gov-seoul-commitments-2024]
+  causes: [ev-bletchley-2023]
+  consequences: [ev-paris-summit-2025]
+  confidence: A
+  sources: [gov-seoul-commitments-2024]
+
+- id: ev-sutskever-departure-2024
+  date: "2024-05-14"
+  title_en: "Ilya Sutskever and Jan Leike leave OpenAI"
+  category: leadership-change
+  summary: "OpenAI chief scientist and co-founder Ilya Sutskever announced his resignation on 14 May 2024. Superalignment co-lead Jan Leike resigned days later and joined Anthropic, ending OpenAI's superalignment programme in its original form."
+  actors: [ilya-sutskever, jan-leike]
+  institutions: [openai, anthropic]
+  documents: [news-siliconangle-sutskever-2024]
+  causes: [ev-board-crisis-2023]
+  consequences: [ev-ssi-founding-2024]
+  confidence: B
+  sources: [news-siliconangle-sutskever-2024]
+
+- id: ev-ssi-founding-2024
+  date: "2024-06-19"
+  title_en: "Safe Superintelligence Inc. is founded"
+  category: founding
+  summary: "Ilya Sutskever co-founded Safe Superintelligence Inc. with Daniel Gross and Daniel Levy one month after leaving OpenAI, describing a lab focused solely on safe superintelligence research."
+  actors: [ilya-sutskever, daniel-gross]
+  institutions: [safe-superintelligence]
+  documents: [card-ssi-2024]
+  causes: [ev-sutskever-departure-2024]
+  consequences: []
+  confidence: B
+  sources: [card-ssi-2024, news-reuters-sutskever-ssi-2024]
+
+- id: ev-eu-ai-act-2024
+  date: "2024-08-01"
+  title_en: "EU AI Act enters into force"
+  category: regulation
+  summary: "Regulation (EU) 2024/1689, the EU AI Act, entered into force on 1 August 2024. It created the EU AI Office and phased obligations on general purpose AI models, including the GPAI Code of Practice pathway."
+  actors: []
+  institutions: [eu-ai-office]
+  documents: [eurlex-ai-act-2024]
+  causes: [ev-bletchley-2023, ev-chatgpt-2022]
+  consequences: [ev-gpai-code-2025]
+  rupture: true
+  confidence: A
+  sources: [eurlex-ai-act-2024]
+
+- id: ev-murati-leaves-2024
+  date: "2024-09-25"
+  title_en: "Mira Murati leaves OpenAI"
+  category: leadership-change
+  summary: "OpenAI chief technology officer Mira Murati announced her resignation on 25 September 2024, alongside research executives Barret Zoph and Bob McGrew, during OpenAI's restructuring toward a for-profit structure."
+  actors: [mira-murati]
+  institutions: [openai]
+  documents: [news-reuters-murati-leaves-2024]
+  causes: [ev-board-crisis-2023]
+  consequences: [ev-tml-founding-2025]
+  confidence: B
+  sources: [news-reuters-murati-leaves-2024]
+
+- id: ev-nobel-2024
+  date: "2024-10-08"
+  date_end: "2024-10-09"
+  title_en: "Hinton, Hassabis and Jumper share 2024 Nobel Prizes"
+  category: award
+  summary: "Geoffrey Hinton shared the Nobel Prize in Physics for foundational work on artificial neural networks. Demis Hassabis and John Jumper shared the Chemistry prize for protein structure prediction with AlphaFold 2."
+  actors: [geoffrey-hinton, demis-hassabis, john-jumper]
+  institutions: [google-deepmind]
+  documents: [nobel-physics-2024, nobel-chemistry-2024]
+  causes: [ev-alphafold2-2020]
+  consequences: []
+  confidence: A
+  sources: [nobel-physics-2024, nobel-chemistry-2024]
+
+- id: ev-deepseek-v3-2024
+  date: "2024-12-26"
+  title_en: "DeepSeek releases DeepSeek-V3"
+  category: model-release
+  summary: "DeepSeek released DeepSeek-V3 with a technical report describing mixture of experts training at low reported compute cost. The paper stated total training costs of $5.576 million for the final training run at assumed rental prices."
+  actors: [liang-wenfeng]
+  institutions: [deepseek]
+  documents: [paper-deepseek-v3-2024]
+  causes: [ev-transformer-2017]
+  consequences: [ev-deepseek-r1-2025]
+  confidence: A
+  sources: [paper-deepseek-v3-2024]
+
+- id: ev-deepseek-r1-2025
+  date: "2025-01-20"
+  title_en: "DeepSeek releases DeepSeek-R1"
+  category: model-release
+  summary: "DeepSeek released R1, an open weights reasoning model with a published reinforcement learning recipe in an arXiv paper. Its benchmark results and low reported training costs triggered a sharp market and policy reaction in the United States."
+  actors: [liang-wenfeng]
+  institutions: [deepseek]
+  documents: [paper-deepseek-r1-2025]
+  causes: [ev-deepseek-v3-2024]
+  consequences: []
+  rupture: true
+  confidence: A
+  sources: [paper-deepseek-r1-2025, news-reuters-deepseek-explainer-2025]
+  disputes:
+    - claim: "DeepSeek-V3 total training costs were much higher than the $5.58 million figure, which counts only the final run's compute at assumed rental prices."
+      held_by: "Bernstein analysts, quoted by Reuters"
+      source: news-reuters-deepseek-explainer-2025
+      assessment: "The DeepSeek paper states $5.576M for the final training run assuming $2 per H800 GPU hour and excludes other expenses such as failed experiments, data and salaries. The dispute is about what the figure counts, not the arithmetic."
+      status: open
+    - claim: "DeepSeek obtained its capabilities through distillation from United States frontier models."
+      held_by: "United States officials and rival labs, questioning DeepSeek statements in January 2025"
+      source: news-reuters-deepseek-explainer-2025
+      assessment: "Reuters reported that United States companies and officials questioned DeepSeek's statements about costs and technology. DeepSeek has denied improper distillation. No court finding is recorded in this corpus, so the allegation is preserved as contested."
+      status: open
+
+- id: ev-stargate-2025
+  date: "2025-01-21"
+  title_en: "Stargate project announced at the White House"
+  category: compute-deal
+  summary: "OpenAI, SoftBank, Oracle and MGX announced Stargate, a joint venture intended to invest up to $500 billion in AI infrastructure in the United States, beginning with data centres in Texas."
+  actors: [sam-altman]
+  institutions: [openai, softbank-group, oracle]
+  documents: [card-stargate-2025]
+  causes: [ev-microsoft-openai-partnership-2023]
+  consequences: [ev-nvidia-openai-2025]
+  rupture: true
+  confidence: A
+  sources: [card-stargate-2025]
+
+- id: ev-tml-founding-2025
+  date: "2025-02-18"
+  title_en: "Thinking Machines Lab launches from stealth"
+  category: founding
+  summary: "Mira Murati announced Thinking Machines Lab on 18 February 2025, a lab focused on multimodal systems and human AI collaboration, co-founded with John Schulman and other former OpenAI colleagues."
+  actors: [mira-murati, john-schulman]
+  institutions: [thinking-machines-lab]
+  documents: [card-thinkingmachines-2025]
+  causes: [ev-murati-leaves-2024]
+  consequences: []
+  confidence: A
+  sources: [card-thinkingmachines-2025, news-techcrunch-tml-2025]
+
+- id: ev-paris-summit-2025
+  date: "2025-02-11"
+  title_en: "Paris AI Action Summit adopts its declaration"
+  category: conference
+  summary: "The Paris AI Action Summit produced a joint statement on inclusive and sustainable artificial intelligence signed by over sixty countries. The United States and the United Kingdom did not sign the final statement."
+  actors: []
+  institutions: [eu-ai-office, frontier-model-forum]
+  documents: [gov-paris-statement-2025]
+  causes: [ev-seoul-2024]
+  consequences: [ev-gpai-code-2025]
+  confidence: A
+  sources: [gov-paris-statement-2025]
+
+- id: ev-meta-scale-2025
+  date: "2025-06-12"
+  title_en: "Meta invests $14.3 billion in Scale AI and hires Alexandr Wang"
+  category: economic
+  summary: "Meta agreed to invest $14.3 billion in Scale AI for a 49 percent stake, valuing the data company at about $29 billion. Scale founder Alexandr Wang left to lead Meta's new Superintelligence Labs effort."
+  actors: [alexandr-wang]
+  institutions: [meta, scale-ai]
+  documents: [news-cnbc-scale-meta-2025]
+  causes: [ev-chatgpt-2022]
+  consequences: [ev-lecun-leaves-2025]
+  confidence: B
+  sources: [news-cnbc-scale-meta-2025]
+
+- id: ev-gpai-code-2025
+  date: "2025-07-10"
+  title_en: "EU publishes the final GPAI Code of Practice"
+  category: regulation
+  summary: "The European Commission published the final General-Purpose AI Code of Practice on 10 July 2025 as a voluntary compliance pathway for the AI Act. Most major labs signed by August 2025; Meta declined to sign."
+  actors: []
+  institutions: [eu-ai-office, openai, anthropic, google-deepmind, microsoft, mistral-ai]
+  documents: [ec-ai-topics, eurlex-ai-act-2024]
+  causes: [ev-eu-ai-act-2024, ev-paris-summit-2025]
+  consequences: []
+  confidence: B
+  sources: [ec-ai-topics, eurlex-ai-act-2024]
+  disputes:
+    - claim: "The GPAI Code went beyond the scope of the AI Act and created legal uncertainty for model developers."
+      held_by: "Meta Platforms, in its July 2025 statement declining to sign"
+      source: ec-ai-topics
+      assessment: "Meta's refusal is recorded here as the contrarian reading. The cited Commission page describes the Code as the voluntary compliance pathway; it does not adjudicate Meta's scope objection."
+      status: open
+
+- id: ev-gpt5-2025
+  date: "2025-08-07"
+  title_en: "OpenAI releases GPT-5"
+  category: model-release
+  summary: "OpenAI released GPT-5 as its flagship model across ChatGPT and the API, presenting unified reasoning and coding capability improvements over GPT-4, o series and Claude models in its announcement."
+  actors: [sam-altman]
+  institutions: [openai]
+  documents: [card-gpt5-2025]
+  causes: [ev-gpt4-2023]
+  consequences: []
+  confidence: A
+  sources: [card-gpt5-2025]
+
+- id: ev-nvidia-openai-2025
+  date: "2025-09-22"
+  title_en: "NVIDIA and OpenAI announce a 10 gigawatt strategic partnership"
+  category: compute-deal
+  summary: "NVIDIA and OpenAI announced a letter of intent to deploy at least 10 gigawatts of NVIDIA systems for OpenAI infrastructure, with NVIDIA intending to invest up to $100 billion progressively as systems are deployed. The letter was non-binding."
+  actors: [jensen-huang, sam-altman]
+  institutions: [nvidia, openai]
+  documents: [card-openai-nvidia-2025, card-nvidia-openai-2025]
+  causes: [ev-stargate-2025]
+  consequences: []
+  confidence: A
+  sources: [card-openai-nvidia-2025, card-nvidia-openai-2025]
+
+- id: ev-lecun-leaves-2025
+  date: "2025-11-19"
+  title_en: "Yann LeCun announces he will leave Meta to found an AMI startup"
+  category: leadership-change
+  summary: "Reuters reported on 19 November 2025 that Yann LeCun would leave Meta at the end of the year to launch a startup pursuing Advanced Machine Intelligence research, closing his twelve year tenure leading FAIR."
+  actors: [yann-lecun]
+  institutions: [meta, meta-fair]
+  documents: [news-reuters-lecun-leaves-2025, news-cnbc-lecun-leaves-2025]
+  causes: [ev-meta-scale-2025]
+  consequences: []
+  confidence: B
+  sources: [news-reuters-lecun-leaves-2025, news-cnbc-lecun-leaves-2025]
+
+- id: ev-claude4-launch-2025
+  date: "2025-05-22"
+  title_en: "Anthropic launches Claude Opus 4 and Sonnet 4"
+  category: model-release
+  summary: "Anthropic launched Claude Opus 4 and Sonnet 4 with hybrid reasoning modes, published SWE-bench Verified results above seventy percent for both models, and deployment of Opus 4 at its ASL-3 safety level."
+  actors: [dario-amodei]
+  institutions: [anthropic]
+  documents: [card-claude4-2025]
+  causes: [ev-claude3-launch-2024]
+  consequences: []
+  confidence: A
+  sources: [card-claude4-2025]

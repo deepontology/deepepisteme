@@ -8,12 +8,13 @@ reasoned inference, or a circulating claim at build time, not at reading time.
 Everything about one subject is a deployment (data and configuration, never
 engine code).
 
-The repository ships a complete reference deployment (`examples/ruritania/`),
-plus a project scaffolder (`init` with `minimal`, `country`, `ai`, and `finance`
-templates), a zero-dependency static site generator (`site`), a local
-Verification Desk (`serve --desk`), optional community corrections (`agora`)
-and pre-registered survey (`studies`) modules, and portable AI subagent
-blueprints (`docs/agents/`).
+The repository ships two complete example deployments: a country power map
+(`examples/ruritania/`) and a real-world AI industry ledger (`examples/deepslop/`,
+376 citation-backed records with zero country furniture), plus a project
+scaffolder (`init` with `minimal`, `country`, `ai`, and `finance` templates), a
+zero-dependency static site generator (`site`), a local Verification Desk
+(`serve --desk`), optional community corrections (`agora`) and pre-registered
+survey (`studies`) modules, and portable AI subagent blueprints (`docs/agents/`).
 
 ## Launch a deployment in 60 seconds
 
@@ -110,11 +111,12 @@ dropping it.
 ```bash
 npx deepepisteme init <dir> --template <minimal|country|ai|finance> --name "<Name>"
 npx deepepisteme check examples/ruritania
+npx deepepisteme check examples/deepslop
 npx deepepisteme build examples/ruritania --out dist
-npx deepepisteme site examples/ruritania --out dist-site
-npx deepepisteme serve examples/ruritania --port 4173 --desk
+npx deepepisteme site examples/deepslop --out dist-site
+npx deepepisteme serve examples/deepslop --port 4173 --desk
 npx deepepisteme diff before/dataset.json after/dataset.json
-npx deepepisteme precheck examples/ruritania --out precheck.jsonl
+npx deepepisteme precheck examples/deepslop --out precheck.jsonl
 ```
 
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).

@@ -19,17 +19,18 @@ Everything about a specific subject (a country, an industry, a newsroom beat, or
 | [Agent-Ready Guide](agent-guide.md) | AI coding agents and automation | Exact schema contracts, epistemic invariants, and safe edit workflows for agents assisting with a deployment. |
 | [Subagent Blueprints](agents/README.md) | Teams using multi-agent harnesses | Ready-to-use `researcher`, `editor`, `auditor`, and `site-builder` role definitions plus the `data/contrib/` outbox pattern, automatically scaffolded by `deepepisteme init`. |
 
-## Reference example and templates
+## Shipped examples and templates
 
-Inspect or run the reference deployment shipped in this repository, or scaffold a domain-specific starter with `init`:
+Inspect or run the two example deployments shipped in this repository, or scaffold a domain-specific starter with `init`:
 
 - `examples/ruritania/`: A synthetic country power map exercising the full atlas layer (institutions, roles, people, positions, relationships, events, companies, contracts, places, and succession chains).
+- `examples/deepslop/`: A real-world AI industry power map (376 citation-backed records across 18 YAML files, 71 public sources, zero country furniture, custom `model-release` and `capability-claim` kinds, and 20 global hub coordinates).
 - Templates via `npx deepepisteme init <dir> --template <minimal|country|ai|finance>`: scaffolds a clean runnable ledger for kernel-only, country, AI industry, or finance domains.
 
-Run the reference example from the repository root:
+Run the shipped examples from the repository root:
 
 ```bash
 npm run check:example
-npx tsx src/cli.ts site examples/ruritania --out /tmp/ruritania-site
-npx tsx src/cli.ts serve examples/ruritania --desk
+npx tsx src/cli.ts site examples/deepslop --out /tmp/deepslop-site
+npx tsx src/cli.ts serve examples/deepslop --desk
 ```
