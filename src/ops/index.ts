@@ -1,0 +1,9 @@
+/**
+ * ops/index.ts: the operations surface: load, diff, precheck, desk and init.
+ */
+
+export * from './loader.ts';
+export * from './diff.ts';
+export * from './precheck.ts';
+export * from './desk.ts';
+export * from './init.ts';

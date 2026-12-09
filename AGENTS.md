@@ -1,0 +1,48 @@
+# AGENTS: DeepEpisteme
+
+This repository is the open-source DeepEpisteme engine. Read this file before modifying engine code or scaffolding a deployment from it.
+
+## If you are building a deployment with DeepEpisteme
+
+Do not edit engine source files to encode subject-specific facts, vocabularies, or rules. Everything about a country, industry, newsroom beat, or community archive belongs in a deployment directory (`deployment.ts`, `site.json`, and `data/*.yaml`).
+
+1. Scaffold a deployment with the CLI:
+   ```bash
+   npx deepepisteme init <dir> --template <minimal|country|ai|finance> --name "<Name>"
+   ```
+   `init` generates a tailored `AGENTS.md`, a `data/contrib/` candidate outbox, and four ready-to-use subagent blueprints under `<dir>/agents/`.
+2. Read [docs/agent-guide.md](docs/agent-guide.md) for the seven epistemic invariants.
+3. Use the recommended subagent separation of powers in [docs/agents/README.md](docs/agents/README.md):
+   - **Researcher** ([docs/agents/researcher.md](docs/agents/researcher.md)): finds and grades sources; writes proposals only to `data/contrib/`, never canonical `data/*.yaml`.
+   - **Editor** ([docs/agents/editor.md](docs/agents/editor.md)): promotes vetted proposals into `data/*.yaml` via `engine.splicer` and resolves validator errors honestly.
+   - **Auditor** ([docs/agents/auditor.md](docs/agents/auditor.md)): runs `check`, `precheck`, and `diff`, checks archive timestamps and source diversity, and prepares worklists for the human Verification Desk (`serve --desk`).
+   - **Site Builder** ([docs/agents/site-builder.md](docs/agents/site-builder.md)): configures `site.json`, builds the static site (`site`), and verifies `/e/<id>` JSON twins and `llms.txt`.
+
+## If you are modifying the engine itself
+
+### Module boundaries (enforced by `test/layers.ts`)
+
+- `src/kernel/`: Domain-neutral epistemic core (`basis`, `time`, `envelope`, `exceptions`, `kinds`, `rules`, `splicer`, `canonical`, `encoding`, `origins`). May not import from `atlas`, `ops`, `site`, `agora`, `studies`, `engine`, or `examples`.
+- `src/atlas/`: Opt-in domain vocabulary, record kinds, rules, succession chains, consistency checks, and bilingual entity matcher.
+- `src/engine.ts`: Stateless `createEngine(deployment)` factory.
+- `src/ops/`: Deployment loader, canonical diff, source precheck, Verification Desk, and project scaffolder (`init`).
+- `src/site/`: Zero-dependency static site generator (`buildSite`) and local preview/desk server (`serveSite`).
+- `src/agora/`: Opt-in public corrections register, workflow transitions, and governance primitives (`deepepisteme/agora`).
+- `src/studies/`: Opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, and kappa (`deepepisteme/studies`).
+
+### Hard invariants
+
+- **Zero module-level mutable state**: No top-level `let` or `var` anywhere in `src/`. All configuration flows through function arguments or `createEngine(deployment)`.
+- **No example or deployment leakage**: `src/` may never import from `examples/` or hardcode any country, currency, or single-deployment entity.
+- **No silent hash drift**: Keep `src/kernel/canonical.ts` projections stable; do not alter canonical record shapes without documenting the migration.
+- **No new runtime dependencies without strong justification**: `zod` and `yaml` are the only runtime dependencies. `src/site/`, `src/agora/`, and `src/studies/` use only Node built-ins, `zod`, and engine modules.
+
+### Gates before finishing any engine change
+
+```bash
+npm test
+npm run check
+npm run check:example
+```
+
+All test suites (including `test/layers.ts` and `test/readme.ts`), TypeScript strict checking (`tsc --noEmit`), and all three example deployments (`examples/ruritania`, `examples/deepai`, `examples/deepfinance`) must pass cleanly.

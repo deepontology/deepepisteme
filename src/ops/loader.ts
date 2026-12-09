@@ -1,0 +1,100 @@
+/**
+ * ops/loader.ts: load one deployment directory into an engine and its raw data.
+ *
+ * A deployment directory holds a `deployment.ts` that default-exports a
+ * Deployment, a `data/` folder with one YAML list per registered kind, and
+ * optionally `data/source-exceptions.yaml`. This module is the generic half
+ * of what the CLI does inline: resolve the directory, import the deployment
+ * module, build the engine, read the exception register, and read the raw
+ * YAML for every kind the engine knows. A missing data file is zero records
+ * for that kind, not a failure; a missing `deployment.ts` is a clear error.
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+import { createEngine, type Deployment, type Engine } from '../engine.ts';
+import type { ExceptionRegister } from '../kernel/exceptions.ts';
+
+export interface LoadedDeployment {
+  dir: string;
+  deploymentPath: string;
+  engine: Engine;
+  raw: Record<string, unknown[]>;
+  register?: ExceptionRegister;
+}
+
+interface RegisterEntry {
+  rule: string;
+  kind: string;
+  id: string;
+  deadline: string;
+  reason: string;
+  implied?: string;
+  authored?: string;
+}
+
+/**
+ * The dated escape register, when the deployment ships one.
+ *
+ * Mirrors the CLI's register reader: a `basis-override` entry with both an
+ * implied and an authored basis becomes a basis override keyed by the pair,
+ * and every other entry becomes a source exception keyed by kind and id. The
+ * basis override keeps the deadline as both `source` and `expires`, so a
+ * caller converting the register can enforce the deadline there too.
+ */
+export function readExceptionRegister(dir: string): ExceptionRegister | undefined {
+  const path = join(dir, 'data', 'source-exceptions.yaml');
+  if (!existsSync(path)) return undefined;
+  const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
+  const entries: RegisterEntry[] = Array.isArray(parsed) ? (parsed as RegisterEntry[]) : [];
+  const sourceExceptions = new Map<string, { rule: string; expires: string; reason: string }>();
+  const basisOverrides = new Map<string, { reason: string; source: string; expires: string }>();
+  for (const entry of entries) {
+    if (entry.rule === 'basis-override' && entry.implied && entry.authored) {
+      basisOverrides.set(`${entry.kind}:${entry.id}:${entry.implied}>${entry.authored}`, {
+        reason: entry.reason,
+        source: entry.deadline,
+        expires: entry.deadline
+      });
+    } else {
+      sourceExceptions.set(`${entry.kind}:${entry.id}`, {
+        rule: entry.rule,
+        expires: entry.deadline,
+        reason: entry.reason
+      });
+    }
+  }
+  return { sourceExceptions, basisOverrides };
+}
+
+/** Load the deployment module, exception register, and raw YAML data for one directory. */
+export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
+  const resolvedDir = resolve(dir);
+  const deploymentPath = join(resolvedDir, 'deployment.ts');
+  if (!existsSync(deploymentPath)) {
+    throw new Error(`loadDeployment: ${deploymentPath} not found (no deployment.ts in ${resolvedDir})`);
+  }
+  const loaded = (await import(pathToFileURL(deploymentPath).href)) as {
+    default: Deployment;
+  };
+  const engine = createEngine(loaded.default);
+
+  const register = readExceptionRegister(resolvedDir);
+  const raw: Record<string, unknown[]> = {};
+  for (const def of engine.kinds.values()) {
+    const path = join(resolvedDir, 'data', def.file);
+    if (!existsSync(path)) continue;
+    const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
+    raw[def.kind] = Array.isArray(parsed) ? (parsed as unknown[]) : [];
+  }
+
+  return {
+    dir: resolvedDir,
+    deploymentPath,
+    engine,
+    raw,
+    ...(register !== undefined ? { register } : {})
+  };
+}
