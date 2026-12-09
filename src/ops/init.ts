@@ -604,7 +604,7 @@ function siteJsonFor(template: InitTemplate, name: string): string {
 }
 
 function packageJsonFor(name: string, template: InitTemplate, spec: string): string {
-  const engineDep = spec === 'deepepisteme' ? '^1.0.0' : spec;
+  const engineDep = spec === 'deepepisteme' ? '^2.0.0' : spec;
   return (
     JSON.stringify(
       {
