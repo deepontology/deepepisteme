@@ -222,6 +222,39 @@ function reportFindings(command: string, findings: readonly Finding[]): boolean 
   return true;
 }
 
+/**
+ * Record counts by kind, and their total. A record is an entry with a
+ * string id; presentation kinds such as group-layer carry no id and are
+ * not records, so they never enter a record total. Per-kind dataset
+ * counts elsewhere still describe list lengths and are unchanged.
+ */
+function recordCountsByKind(lists: Record<string, readonly unknown[]>): {
+  counts: Record<string, number>;
+  total: number;
+} {
+  const counts: Record<string, number> = {};
+  let total = 0;
+  for (const [kind, list] of Object.entries(lists)) {
+    const n = list.filter(
+      (item) =>
+        item !== null &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        ((item as { id: string }).id.length > 0)
+    ).length;
+    counts[kind] = n;
+    total += n;
+  }
+  return { counts, total };
+}
+
+function formatRecordCounts(counts: Readonly<Record<string, number>>): string {
+  return Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`)
+    .join(', ');
+}
+
 function escapeCsvCell(value: unknown): string {
   const text = String(value ?? '');
   if (text.includes(',') || text.includes('"') || text.includes('\n') || text.includes('\r')) {
@@ -280,11 +313,13 @@ async function runCheck(dir: string): Promise<number> {
 
   if (!reportFindings('check', findings)) return 1;
 
-  const kept = Object.entries(records)
-    .filter(([, list]) => list.length > 0)
-    .map(([kind, list]) => `${list.length} ${kind}`)
-    .join(', ');
-  console.log(`  ✓ ${dir} checks clean — ${kept || 'no records'}`);
+  const { counts: recordCounts, total } = recordCountsByKind(records);
+  const kept = formatRecordCounts(recordCounts);
+  const warningCount = findings.filter((f) => f.severity !== 'error').length;
+  const verdict = warningCount > 0 ? `checks passed with ${warningCount} warning(s)` : 'checks clean';
+  console.log(
+    `  ✓ ${dir} ${verdict} — ${total} ${total === 1 ? 'record' : 'records'}${kept ? ` (${kept})` : ''}`
+  );
   return 0;
 }
 
@@ -338,20 +373,20 @@ async function runBuild(dir: string, outDir: string): Promise<number> {
 
   writeFileSync(join(resolvedOutDir, 'interval-trims.json'), JSON.stringify(trims, null, 2) + '\n', 'utf8');
 
+  const { counts: recordCounts, total } = recordCountsByKind(resolved.records);
   const llms = buildLlmsTxt({
     jurisdiction: engine.deployment.name,
     datasetHash: meta.datasetHash,
-    counts,
+    counts: recordCounts,
     hasSources: sources.length > 0,
     trimCount: trims.length
   });
   writeFileSync(join(resolvedOutDir, 'llms.txt'), llms, 'utf8');
 
-  const kept = Object.entries(counts)
-    .filter(([, count]) => count > 0)
-    .map(([kind, count]) => `${count} ${kind}`)
-    .join(', ');
-  console.log(`  ✓ ${dir} built to ${outDir}: ${kept || 'no records'} (hash ${meta.datasetHash})`);
+  const kept = formatRecordCounts(recordCounts);
+  console.log(
+    `  ✓ ${dir} built to ${outDir}: ${total} ${total === 1 ? 'record' : 'records'}${kept ? ` (${kept})` : ''} (hash ${meta.datasetHash})`
+  );
   return 0;
 }
 

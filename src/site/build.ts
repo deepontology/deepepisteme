@@ -99,6 +99,30 @@ function isRecordValue(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Record counts by kind for display totals. A record is an entry with a
+ * string id; presentation kinds such as group-layer carry no id and are
+ * not records, so they contribute no count here. The per-kind counts in
+ * dataset meta still describe list lengths and are unchanged, so the
+ * dataset hash is unaffected.
+ */
+function recordCountsByKind(
+  lists: Record<string, unknown>,
+  kinds: readonly string[]
+): { counts: Record<string, number>; total: number } {
+  const counts: Record<string, number> = {};
+  let total = 0;
+  for (const kind of kinds) {
+    const list = lists[kind];
+    const n = Array.isArray(list)
+      ? list.filter((item) => isRecordValue(item) && typeof item.id === 'string' && item.id.length > 0).length
+      : 0;
+    counts[kind] = n;
+    total += n;
+  }
+  return { counts, total };
+}
+
 function overviewSummary(dataset: SiteDataset, counts: Readonly<Record<string, number>>): OverviewSummary {
   const basisCounts: Record<string, number> = {};
   let disputeCount = 0;
@@ -113,8 +137,8 @@ function overviewSummary(dataset: SiteDataset, counts: Readonly<Record<string, n
       if (Array.isArray(item.disputes)) disputeCount += item.disputes.length;
     }
   }
-  const kindCounts: [string, number][] = Object.entries(counts);
-  const totalRecords = kindCounts.reduce((acc, [, count]) => acc + count, 0);
+  const { counts: recordCounts, total: totalRecords } = recordCountsByKind(dataset, Object.keys(counts));
+  const kindCounts: [string, number][] = Object.entries(recordCounts);
   return { totalRecords, basisCounts, disputeCount, kindCounts };
 }
 
@@ -200,7 +224,7 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
   const llms = buildLlmsTxt({
     jurisdiction: engine.deployment.name,
     datasetHash,
-    counts,
+    counts: recordCountsByKind(dataset, Object.keys(counts)).counts,
     hasSources: sources.length > 0,
     trimCount: trims.length
   });

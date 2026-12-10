@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEngine } from '../src/engine.ts';
+import { initDeployment } from '../src/ops/init.ts';
 import ruritania from '../examples/ruritania/deployment.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,7 +75,16 @@ function makeBrokenCopy(work: string): string {
 {
   const run = check(join('examples', 'ruritania'));
   assert('check exits 0 on the example deployment', run.status === 0, `${run.status} ${run.stdout}${run.stderr}`);
-  assert('check reports what it checked', /checks clean/.test(run.stdout), `${run.stdout}${run.stderr}`);
+  assert(
+    'check reports its warnings instead of calling the run clean',
+    /checks passed with 2 warning\(s\)/.test(run.stdout) && !/checks clean/.test(run.stdout),
+    `${run.stdout}${run.stderr}`
+  );
+  assert(
+    'check totals records, not presentation rows',
+    run.stdout.includes('50 records') && !run.stdout.includes('group-layer'),
+    `${run.stdout}${run.stderr}`
+  );
 }
 
 // 2. check: Exit 1 on a copy with one record broken (duplicate V3 company).
@@ -177,7 +187,8 @@ function makeBrokenCopy(work: string): string {
           llms.includes(dataset1.meta.datasetHash) &&
           llms.includes('dataset.json') &&
           llms.includes('sources.csv') &&
-          llms.includes('interval-trims.json'),
+          llms.includes('interval-trims.json') &&
+          !llms.includes('group-layer'),
         llms
       );
 
@@ -185,7 +196,9 @@ function makeBrokenCopy(work: string): string {
         'build stdout names dir, outDir, and datasetHash',
         run1.stdout.includes('ruritania') &&
           run1.stdout.includes(out1) &&
-          run1.stdout.includes(dataset1.meta.datasetHash),
+          run1.stdout.includes(dataset1.meta.datasetHash) &&
+          run1.stdout.includes('50 records') &&
+          !run1.stdout.includes('group-layer'),
         run1.stdout
       );
     }
@@ -251,6 +264,29 @@ function makeBrokenCopy(work: string): string {
 
   const missingDir = build(join(tmpdir(), 'deepepisteme-does-not-exist-xyz'));
   assert('missing deployment exits 2', missingDir.status === 2, String(missingDir.status));
+}
+
+// 7. check: A warning-free scaffolded deployment still reports clean.
+{
+  // Under ROOT, not the OS temp dir, so the scaffold's bare `zod` import
+  // resolves through this repo's node_modules the way the other scaffold
+  // tests arrange it.
+  const work = mkdtempSync(join(ROOT, '.tmp-cli-clean-'));
+  try {
+    const dir = initDeployment(join(work, 'deployment'), {
+      template: 'minimal',
+      engineSpecifier: pathToFileURL(join(ROOT, 'src', 'index.ts')).href
+    }).dir;
+    const run = check(dir);
+    assert('check exits 0 on a clean scaffold', run.status === 0, `${run.status} ${run.stdout}${run.stderr}`);
+    assert(
+      'check reports clean only when there are no warnings',
+      /checks clean/.test(run.stdout) && !/warning\(s\)/.test(run.stdout),
+      `${run.stdout}${run.stderr}`
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 
 console.log(`\n${passes}/${passes + failures} checks passed\n`);

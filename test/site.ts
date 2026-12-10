@@ -178,6 +178,22 @@ async function main(): Promise<void> {
         `${recordsIndex.count} / ${recordsIndex.records.length} !== ${result.recordCount}`
       );
 
+      if (example.name === 'ruritania') {
+        const overview = readFileSync(join(out, 'index.html'), 'utf8');
+        assert(
+          'ruritania: overview total counts records, not group layers',
+          overview.includes('<strong>50</strong> records') &&
+            overview.includes('<strong>20</strong> record kinds') &&
+            !overview.includes('<strong>52</strong> records'),
+          'overview stats row does not show 50 records / 20 record kinds'
+        );
+        assert(
+          'ruritania: overview has no group-layer kind card',
+          !overview.includes('>group-layer<'),
+          'group-layer presentation rows are presented as a record kind'
+        );
+      }
+
       const target =
         example.extraKind !== undefined
           ? recordsIndex.records.find((r) => r.kind === example.extraKind)

@@ -24,7 +24,7 @@ Everything about a specific subject (a country, an industry, a newsroom beat, or
 Inspect or run the two example deployments shipped in this repository, or scaffold a domain-specific starter with `init`:
 
 - `examples/ruritania/`: A synthetic country power map exercising the full atlas layer (institutions, roles, people, positions, relationships, events, companies, contracts, places, and succession chains).
-- `examples/deepslop/`: A real-world AI industry power map (376 citation-backed records across 18 YAML files, 71 public sources, zero country furniture, custom `model-release` and `capability-claim` kinds, and 20 global hub coordinates).
+- `examples/deepslop/`: A real-world AI industry power map (370 citation-backed records plus 6 presentation group layers across 18 YAML files, 71 public sources, zero country furniture, custom `model-release` and `capability-claim` kinds, and 20 global hub coordinates).
 - Templates via `npx deepepisteme init <dir> --template <minimal|country|ai|finance>`: scaffolds a clean runnable ledger for kernel-only, country, AI industry, or finance domains.
 
 Run the shipped examples from the repository root:

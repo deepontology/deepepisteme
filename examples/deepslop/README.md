@@ -8,7 +8,7 @@ Labs, compute, capital, governance bodies, research institutes, and open-source 
 
 - **Zero country furniture**: no bounding box, no company registry list, no jurisdiction gazette, and `translatedLocales: []`.
 - **Custom domain kinds (`extraKinds`)**: `model-release` (dated) and `capability-claim`.
-- **Real sourced corpus**: 376 records across 18 YAML files (71 verified public sources, 29 institutions, 29 people, 29 roles, 34 positions, 70 relationships, 38 events with causal chains and ruptures, 20 global places with WGS84 coordinates for `/globe/`, 16 model releases, 9 capability claims, 4 falsifiable hypotheses, 7 agreements, 5 contracts, 1 vacancy, and 6 group layers).
+- **Real sourced corpus**: 370 records across 18 YAML files, plus 6 presentation group layers that carry no records (71 public sources, 29 institutions, 29 people, 29 roles, 34 positions, 70 relationships, 38 events with causal chains and ruptures, 20 global places with WGS84 coordinates for `/globe/`, 16 model releases, 9 capability claims, 4 falsifiable hypotheses, 7 agreements, 5 contracts, 1 vacancy, and 6 group layers).
 
 ## Running from the repository root
 
