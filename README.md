@@ -10,7 +10,7 @@ engine code).
 
 The repository ships two complete example deployments: a country power map
 (`examples/ruritania/`) and a real-world AI industry ledger (`examples/deepslop/`,
-376 citation-backed records with zero country furniture), plus a project
+370 citation-backed records plus 6 presentation group layers, with zero country furniture), plus a project
 scaffolder (`init` with `minimal`, `country`, `ai`, and `finance` templates), a
 zero-dependency static site generator (`site`), a local Verification Desk
 (`serve --desk`), optional community corrections (`agora`) and pre-registered
@@ -120,7 +120,7 @@ npx deepepisteme precheck examples/deepslop --out precheck.jsonl
 ```
 
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).
-- `check`: loads the deployment, parses, resolves, and validates every record; exits `0` when clean (printing warnings), `1` on validation errors, and `2` when the directory is not a deployment.
+- `check`: loads the deployment, parses, resolves, and validates every record; exits `0` when there are no errors (warnings may be printed and are counted in the success line), `1` on validation errors, and `2` when the directory is not a deployment.
 - `build`: runs `check`, fails closed without writing on any error, and emits `dataset.json` (with canonical `datasetHash`), `sources.csv`, `interval-trims.json`, and `llms.txt` into `--out` (default `<dir>/dist`).
 - `site`: runs `check` and generates the complete zero-dependency static website (Overview, Explore + Inspector, Events 3-face Growth-Rings/Timeline/List, Timeline, Network 3-mode Map/Dots/Matrix, 3D Orthographic Globe, 6-Index Rankings with live weight sliders, Methodology, global `Cmd+K` / `/` Search Palette, zero-JS `/e/<slug>/` pages + `/e/<slug>.json` twins, `sitemap.xml`, `llms.txt`, and dataset exports) into `--out` (default `<dir>/dist-site`).
 - `serve`: builds the site and serves it over local HTTP (`127.0.0.1`); pass `--desk` to mount the human Verification Desk at `/_desk`.
