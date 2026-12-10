@@ -28,5 +28,4 @@ What this license covers: the engine code in this repository (`src/`,
 What it does not cover: example deployment data, licensed per example:
 
 - `examples/deepslop/`: CC-BY-4.0, see `examples/deepslop/site.json`.
-- `examples/ruritania/`: synthetic demonstration data; no separate
-  licence declaration ships with it.
+- `examples/ruritania/`: MIT, see `examples/ruritania/LICENSE`.

@@ -204,4 +204,4 @@ npm run check:example
 
 ## License
 
-Engine code: MIT (see `LICENSE`). Example data is licensed per example: Deep Slop (`examples/deepslop/`) under CC-BY-4.0, and Ruritania (`examples/ruritania/`) is synthetic demonstration data with no separate licence declaration.
+Engine code: MIT (see `LICENSE`). Example data is licensed per example: Deep Slop (`examples/deepslop/`) under CC-BY-4.0, and Ruritania (`examples/ruritania/`) is synthetic demonstration data under MIT (see `examples/ruritania/LICENSE`).
