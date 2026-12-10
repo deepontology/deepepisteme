@@ -16,6 +16,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Finding } from '../engine.ts';
+import { hash as canonicalHash } from '../kernel/canonical.ts';
 import { loadDeployment } from '../ops/loader.ts';
 import { renderClientScript } from './client.ts';
 import { loadSiteConfig, SiteConfigSchema, type SiteConfig } from './config.ts';
@@ -46,6 +47,26 @@ export type BuildSiteResult = {
   recordCount: number;
   findings: readonly Finding[];
 };
+
+/**
+ * The site-only meta fields attached to the emitted dataset after its
+ * hash is computed. Recomputing `meta.datasetHash` from a site
+ * `dataset.json` needs these dropped:
+ * `engine.canonical.hash(dataset, { drop: SITE_META_DROP_PATHS })`.
+ * The `build` command emits no site meta, so its dataset rehashes
+ * directly. If the builder attaches a new meta field after hashing,
+ * add its drop path here and the emitted-file tests will fail until
+ * the contract moves with it.
+ */
+export const SITE_META_DROP_PATHS = ['meta.layers', 'meta.bbox', 'meta.indexWeights'] as const;
+
+/** True when a site `dataset.json` value recomputes to its stored `meta.datasetHash`. */
+export function verifySiteDatasetHash(dataset: unknown): boolean {
+  if (!isRecordValue(dataset) || !isRecordValue(dataset.meta)) return false;
+  const stored = dataset.meta.datasetHash;
+  if (typeof stored !== 'string' || !/^[0-9a-f]{64}$/.test(stored)) return false;
+  return canonicalHash(dataset, { drop: SITE_META_DROP_PATHS }) === stored;
+}
 
 function escapeCsvCell(value: unknown): string {
   const text = String(value ?? '');
@@ -197,7 +218,9 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
     });
   }
 
-  // Compute canonical datasetHash before attaching site-only meta fields so hash inputs stay unchanged.
+  // Compute canonical datasetHash before attaching the site-only meta fields
+  // named in SITE_META_DROP_PATHS, so hash inputs stay unchanged and a
+  // consumer can recompute the hash from the emitted file with those drops.
   meta.datasetHash = engine.canonical.hash(dataset);
   meta.layers = [...(engine.deployment.vocabulary?.layers ?? [])];
   if (engine.deployment.bbox !== undefined) {

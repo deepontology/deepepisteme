@@ -86,3 +86,15 @@ If your deployment outgrows the built-in static starter (as DeepTunisia did with
 - `deepepisteme/match` (`createMatcher`, `normalise`): zero-import deterministic name matching and Latin/Arabic text folding.
 
 Consume `dataset.json` (or split bundles built from `engine.resolve`) at build time, and use `engine.canonical.hash` in CI to guard your published dataset identity.
+
+To verify a downloaded site `dataset.json` against its stored `meta.datasetHash`, drop the site-only meta fields the builder attaches after hashing (`meta.layers`, `meta.bbox`, `meta.indexWeights`, exported as `SITE_META_DROP_PATHS` from `deepepisteme/site`):
+
+```ts
+import { SITE_META_DROP_PATHS, verifySiteDatasetHash } from 'deepepisteme/site';
+
+engine.canonical.hash(dataset, { drop: SITE_META_DROP_PATHS }) === dataset.meta.datasetHash;
+// or equivalently:
+verifySiteDatasetHash(dataset);
+```
+
+A `build` (non-site) `dataset.json` carries no site meta and recomputes with `engine.canonical.hash(dataset)` directly.
