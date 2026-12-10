@@ -6,3 +6,4 @@ output/
 .DS_Store
 *.log
 .env
+.tear-failures/
