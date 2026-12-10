@@ -35,7 +35,7 @@ Do not edit engine source files to encode subject-specific facts, vocabularies, 
 - **Zero module-level mutable state**: No top-level `let` or `var` anywhere in `src/`. All configuration flows through function arguments or `createEngine(deployment)`.
 - **No example or deployment leakage**: `src/` may never import from `examples/` or hardcode any country, currency, or single-deployment entity.
 - **No silent hash drift**: Keep `src/kernel/canonical.ts` projections stable; do not alter canonical record shapes without documenting the migration.
-- **No new runtime dependencies without strong justification**: `zod` and `yaml` are the only runtime dependencies. `src/site/`, `src/agora/`, and `src/studies/` use only Node built-ins, `zod`, and engine modules.
+- **No new runtime dependencies without strong justification**: `zod` and `yaml` are the only runtime library dependencies imported by `src/`. `tsx` is also a runtime dependency, used only by `bin/deepepisteme.js` to run the shipped TypeScript source. `src/site/`, `src/agora/`, and `src/studies/` use only Node built-ins, `zod`, and engine modules.
 
 ### Gates before finishing any engine change
 
