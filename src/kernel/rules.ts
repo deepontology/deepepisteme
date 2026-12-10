@@ -294,7 +294,7 @@ export function verifiedGrounded(record: { verification?: unknown; review?: unkn
 
 export const V33: Rule = Object.freeze({
   id: 'V33',
-  title: 'A record marked verified carries a review made by a human as a source check',
+  title: 'A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)',
   layer: 'kernel',
   severity: 'error',
   needs: 'parsed',

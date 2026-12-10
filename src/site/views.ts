@@ -14,6 +14,8 @@ import { titleOfRecord, type SiteDataset } from './records.ts';
 
 const BASIS_ORDER = ['documented', 'reported', 'inferred', 'unsubstantiated'] as const;
 
+const VERIFICATION_ORDER = ['unflagged', 'verified', 'needs-primary-source', 'disputed'] as const;
+
 const BASIS_DESCRIPTIONS: Readonly<Record<(typeof BASIS_ORDER)[number], string>> = {
   documented: 'An official primary record or authoritative instrument states this directly.',
   reported: 'Credible publications report this; attributed to named sources, not primary-verified.',
@@ -324,6 +326,12 @@ export interface OverviewSummary {
   basisCounts: Record<string, number>;
   disputeCount: number;
   kindCounts: [string, number][];
+  /**
+   * Records by verification state. Optional for callers constructing a
+   * summary by hand; the builder always supplies every state, zeros
+   * included, so verification coverage is explicit.
+   */
+  verificationCounts?: Record<string, number>;
 }
 
 /**
@@ -435,6 +443,7 @@ export function renderOverviewPage(
     <div class="stats-row">
       <span class="stat-item"><strong>${summary.totalRecords}</strong> records</span>
       <span class="stat-item"><strong>${summary.kindCounts.filter(([, c]) => c > 0).length}</strong> record kinds</span>
+      <span class="stat-item"><strong>${summary.verificationCounts?.verified ?? 0}</strong> human-verified</span>
       <span class="stat-item"><strong>${summary.disputeCount}</strong> preserved disputes</span>
     </div>
     ${hash ? `<div class="dataset-hash hash-pill"><span class="hash-label">Dataset Hash</span> <span class="hash">${escapeHtml(hash)}</span></div>` : ''}
@@ -478,6 +487,14 @@ export function renderOverviewPage(
   <ul class="basis-legend-list">
     ${basisLegend}
   </ul>
+  <h3>Verification coverage</h3>
+  <ul class="verification-legend-list">
+    ${VERIFICATION_ORDER.map(
+      (state) =>
+        `<li><strong>${escapeHtml(state)}</strong>: ${summary.verificationCounts?.[state] ?? 0}</li>`
+    ).join('\n      ')}
+  </ul>
+  <p class="muted">Human-verified means a record carries a source-check review stamped by the local Verification Desk workflow (V33 checks the review record; the reviewer is a role label, not an authenticated identity). Basis and verification are separate axes: a documented claim may still await human verification.</p>
 </section>
 
 <section aria-label="Record directory">
@@ -898,6 +915,20 @@ export function renderRankingsPage(dataset: SiteDataset, config: SiteConfig): st
   </div>
 
   <p class="rankings-note">Why rankings shift: composite scores depend on how you weight formal authority, network proximity, survival span, cross-layer brokerage, institutional reach, and influence channels, as well as the minimum epistemic basis floor you accept. Adjust the sliders to inspect which entities remain prominent under different assumptions.</p>
+
+  <div class="rankings-formulas">
+    <h2>How each index is calculated</h2>
+    <ul>
+      <li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed.</li>
+      <li><strong>Proximity</strong>: basis-weighted direct relationships touching the entity.</li>
+      <li><strong>Survival</strong>: years between the earliest and latest dates on records touching the entity.</li>
+      <li><strong>Brokerage</strong>: distinct layers spanned by the entity and its counterparties.</li>
+      <li><strong>Reach</strong>: distinct entities connected through positions, relationships and events.</li>
+      <li><strong>Influence</strong>: basis-weighted total over touching positions, relationships, events, contracts and agreements.</li>
+      <li><strong>Composite</strong>: each index normalized to the leading entity in this dataset (0 to 100), then averaged with your weights.</li>
+    </ul>
+    <p class="rankings-note">These are dataset indicators, computed from the records present in this corpus and discounted by epistemic basis. A well documented entity can score higher because more is recorded about it. They do not measure real-world power or causation, and because scores are normalized to the leading entity, adding one prominent entity rescales every other score.</p>
+  </div>
 
   <div class="rankings-table-wrap">
     <div id="rankings-stage"></div>

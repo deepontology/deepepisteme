@@ -149,7 +149,7 @@ this table does not run in the engine.
 | V12 | Every claim record cites at least one source, or is a live exception |
 | V25 | A grade-A claim record cites a tier-1 or tier-2 source, or is a live exception |
 | V27 | A basis override carries a review, reasoning, a falsifier where owed, a source and a reason |
-| V33 | A record marked verified carries a review made by a human as a source check |
+| V33 | A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity) |
 | V4 / V5 | A contract award value is attributed or backed by a tier-1 or tier-2 source |
 | V10 | A place has a parent region, a real owner if it names one, and coordinates for the map |
 | V16 | Duplicate relationships on the same key with overlapping intervals fail |

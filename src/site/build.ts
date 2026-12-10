@@ -144,8 +144,13 @@ function recordCountsByKind(
   return { counts, total };
 }
 
+const VERIFICATION_STATES = ['unflagged', 'verified', 'needs-primary-source', 'disputed'] as const;
+
 function overviewSummary(dataset: SiteDataset, counts: Readonly<Record<string, number>>): OverviewSummary {
   const basisCounts: Record<string, number> = {};
+  const verificationCounts: Record<string, number> = Object.fromEntries(
+    VERIFICATION_STATES.map((state) => [state, 0])
+  );
   let disputeCount = 0;
   for (const [kind, list] of Object.entries(dataset)) {
     if (kind === 'meta' || !Array.isArray(list)) continue;
@@ -155,12 +160,24 @@ function overviewSummary(dataset: SiteDataset, counts: Readonly<Record<string, n
       if (typeof basis === 'string' && basis.length > 0) {
         basisCounts[basis] = (basisCounts[basis] ?? 0) + 1;
       }
+      // Verification coverage counts records only (id-bearing entries),
+      // and every state is present in the result so a zero verified
+      // count is explicit rather than absent.
+      const verification = item.verification;
+      if (
+        typeof item.id === 'string' &&
+        item.id.length > 0 &&
+        typeof verification === 'string' &&
+        verification in verificationCounts
+      ) {
+        verificationCounts[verification] = (verificationCounts[verification] ?? 0) + 1;
+      }
       if (Array.isArray(item.disputes)) disputeCount += item.disputes.length;
     }
   }
   const { counts: recordCounts, total: totalRecords } = recordCountsByKind(dataset, Object.keys(counts));
   const kindCounts: [string, number][] = Object.entries(recordCounts);
-  return { totalRecords, basisCounts, disputeCount, kindCounts };
+  return { totalRecords, basisCounts, disputeCount, kindCounts, verificationCounts };
 }
 
 /**

@@ -68,5 +68,7 @@ and a reason.
 
 The rules reading the envelope, as this engine's code has them: V12, V18,
 V19 (a strict schema rejects an undeclared key), V20, V23, V25, V26, V27,
-V29, and V33 (a record marked `verified` carries a review made by a human as
-a `source-check`, enforced in `src/kernel/rules.ts`).
+V29, and V33 (a record marked `verified` carries a `source-check` review
+record, enforced in `src/kernel/rules.ts`. The record is stamped by the
+trusted local desk workflow and signed with a role label; V33 checks the
+record, it does not authenticate the reviewer).

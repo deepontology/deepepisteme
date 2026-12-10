@@ -8,7 +8,7 @@ Every deployment directory stores one YAML list per registered kind inside `data
 |---|---|---|
 | `id` | slug (`a-z0-9-`) | Unique within kind |
 | `confidence` | `A`, `B`, `C`, `D` | `A` requires a tier 1 or 2 source (`V25`); `C`/`D` require `attributed_to` (`V20`) |
-| `verification` | `unflagged`, `verified`, `needs-primary-source`, `disputed` | `verified` requires `review.actor: human` and `review.method: source-check` (`V33`) |
+| `verification` | `unflagged`, `verified`, `needs-primary-source`, `disputed` | `verified` requires `review.actor: human` and `review.method: source-check` (`V33` checks the review record; it does not authenticate the reviewer) |
 | `sources` | `string[]` | Source IDs in `data/sources.yaml` (`V12` requires at least one) |
 | `attributed_to` | `string` | Required on `C`/`D` claims (`V20`) |
 | `basis` | `documented`, `reported`, `inferred`, `unsubstantiated` | Omit by default; derived automatically. Explicit upgrades trigger `V27` |
