@@ -22,10 +22,11 @@ SOFTWARE.
 
 ---
 
-What this license covers: the code — `src/`, `scripts/`, `community/`,
-`landing/`, build configuration and everything needed to build and run the
-atlas.
+What this license covers: the engine code in this repository (`src/`,
+`bin/`, `test/`, documentation and build configuration).
 
-What it does not cover: the knowledge graph itself. The data files
-(`data/*.yaml`), the generated bundle, and the public exports under
-`static/` are licensed separately — see `data/LICENSE`.
+What it does not cover: example deployment data, licensed per example:
+
+- `examples/deepslop/`: CC-BY-4.0, see `examples/deepslop/site.json`.
+- `examples/ruritania/`: synthetic demonstration data; no separate
+  licence declaration ships with it.
