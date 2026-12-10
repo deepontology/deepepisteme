@@ -19,7 +19,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Script } from 'node:vm';
 import { initDeployment, type InitTemplate } from '../src/ops/init.ts';
 import { loadDeployment } from '../src/ops/loader.ts';
-import { buildSite } from '../src/site/build.ts';
+import { hash as canonicalHash } from '../src/kernel/canonical.ts';
+import { buildSite, SITE_META_DROP_PATHS, verifySiteDatasetHash } from '../src/site/build.ts';
 import { startSiteServer } from '../src/site/serve.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,6 +168,26 @@ async function main(): Promise<void> {
         dataset.meta.datasetHash === result.datasetHash,
         `${dataset.meta.datasetHash} !== ${String(result.datasetHash)}`
       );
+      assert(
+        `${example.name}: site dataset.json hash recomputes from the emitted file`,
+        canonicalHash(dataset, { drop: SITE_META_DROP_PATHS }) === dataset.meta.datasetHash &&
+          verifySiteDatasetHash(dataset),
+        'hash with SITE_META_DROP_PATHS does not reproduce the stored meta.datasetHash'
+      );
+      assert(
+        `${example.name}: site drop paths are the documented site meta fields`,
+        JSON.stringify(SITE_META_DROP_PATHS) === JSON.stringify(['meta.layers', 'meta.bbox', 'meta.indexWeights']),
+        JSON.stringify(SITE_META_DROP_PATHS)
+      );
+      {
+        const tampered = structuredClone(dataset) as { meta: { datasetHash: string; jurisdiction?: string } };
+        tampered.meta.jurisdiction = 'Tampered';
+        assert(
+          `${example.name}: verifySiteDatasetHash rejects a tampered dataset`,
+          !verifySiteDatasetHash(tampered),
+          'a changed jurisdiction still verified'
+        );
+      }
 
       const recordsIndex = JSON.parse(readFileSync(join(out, 'records-index.json'), 'utf8')) as {
         count: number;
