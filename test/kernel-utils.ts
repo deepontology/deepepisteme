@@ -428,7 +428,8 @@ function context(
   assert(
     'V33: rule metadata is as declared',
     V33.id === 'V33' &&
-      V33.title === 'A record marked verified carries a review made by a human as a source check' &&
+      V33.title ===
+        'A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)' &&
       V33.layer === 'kernel' &&
       V33.severity === 'error' &&
       V33.needs === 'parsed'

@@ -199,6 +199,37 @@ async function main(): Promise<void> {
         `${recordsIndex.count} / ${recordsIndex.records.length} !== ${result.recordCount}`
       );
 
+      {
+        const expectedVerified = Object.values(dataset as Record<string, unknown>).reduce<number>(
+          (n, list) =>
+            n +
+            (Array.isArray(list)
+              ? list.filter(
+                  (item) =>
+                    item !== null &&
+                    typeof item === 'object' &&
+                    (item as { verification?: unknown }).verification === 'verified'
+                ).length
+              : 0),
+          0
+        );
+        const overviewHtml = readFileSync(join(out, 'index.html'), 'utf8');
+        assert(
+          `${example.name}: overview shows the human-verified count, zero included`,
+          overviewHtml.includes(`<strong>${expectedVerified}</strong> human-verified`) &&
+            overviewHtml.includes(`<strong>verified</strong>: ${expectedVerified}`),
+          `expected ${expectedVerified} verified in the overview stats and coverage list`
+        );
+        const rankingsHtml = readFileSync(join(out, 'rankings', 'index.html'), 'utf8');
+        assert(
+          `${example.name}: rankings page explains its formulas and limits`,
+          rankingsHtml.includes('How each index is calculated') &&
+            rankingsHtml.includes('dataset indicators') &&
+            rankingsHtml.includes('leading entity'),
+          'rankings formulas or dataset-indicator disclaimer missing'
+        );
+      }
+
       if (example.name === 'ruritania') {
         const overview = readFileSync(join(out, 'index.html'), 'utf8');
         assert(
