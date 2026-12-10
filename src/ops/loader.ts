@@ -8,6 +8,9 @@
  * module, build the engine, read the exception register, and read the raw
  * YAML for every kind the engine knows. A missing data file is zero records
  * for that kind, not a failure; a missing `deployment.ts` is a clear error.
+ * A data file that parses to anything other than a list (or an empty file)
+ * is also a clear error naming the file: silently treating it as zero
+ * records would lose records to a formatting accident.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -23,6 +26,24 @@ export interface LoadedDeployment {
   engine: Engine;
   raw: Record<string, unknown[]>;
   register?: ExceptionRegister;
+}
+
+function describeYamlShape(parsed: unknown): string {
+  if (parsed !== null && typeof parsed === 'object') return 'a mapping';
+  return `a scalar (${typeof parsed})`;
+}
+
+/**
+ * The records a YAML data file holds: its top-level list, or nothing for an
+ * explicitly empty file. Anything else is a wrongly shaped file and throws
+ * naming the file, so a formatting accident cannot silently drop records.
+ */
+function yamlListRows(path: string, parsed: unknown, what: string): unknown[] {
+  if (Array.isArray(parsed)) return parsed as unknown[];
+  if (parsed === null || parsed === undefined) return [];
+  throw new Error(
+    `loadDeployment: ${path} must contain a YAML list of ${what}, got ${describeYamlShape(parsed)}`
+  );
 }
 
 interface RegisterEntry {
@@ -48,7 +69,7 @@ export function readExceptionRegister(dir: string): ExceptionRegister | undefine
   const path = join(dir, 'data', 'source-exceptions.yaml');
   if (!existsSync(path)) return undefined;
   const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
-  const entries: RegisterEntry[] = Array.isArray(parsed) ? (parsed as RegisterEntry[]) : [];
+  const entries = yamlListRows(path, parsed, 'source exceptions') as RegisterEntry[];
   const sourceExceptions = new Map<string, { rule: string; expires: string; reason: string }>();
   const basisOverrides = new Map<string, { reason: string; source: string; expires: string }>();
   for (const entry of entries) {
@@ -87,7 +108,7 @@ export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
     const path = join(resolvedDir, 'data', def.file);
     if (!existsSync(path)) continue;
     const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
-    raw[def.kind] = Array.isArray(parsed) ? (parsed as unknown[]) : [];
+    raw[def.kind] = yamlListRows(path, parsed, `${def.kind} records`);
   }
 
   return {

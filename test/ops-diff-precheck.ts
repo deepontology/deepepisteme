@@ -13,8 +13,9 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadDeployment, readExceptionRegister } from '../src/ops/loader.ts';
+import { initDeployment } from '../src/ops/init.ts';
 import { canonicalDiff, formatCanonicalDiff } from '../src/ops/diff.ts';
 import {
   decodeEntities,
@@ -121,6 +122,94 @@ function assert(name: string, cond: boolean, detail = '') {
       JSON.stringify(basis)
     );
     assert('register: absent file yields undefined', readExceptionRegister(join(work, 'nope')) === undefined);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+{
+  // A wrongly shaped exception register must fail loudly, not silently
+  // drop live exceptions the way a non-list coercion to [] would.
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-register-shape-'));
+  try {
+    mkdirSync(join(work, 'data'), { recursive: true });
+    const registerPath = join(work, 'data', 'source-exceptions.yaml');
+
+    writeFileSync(registerPath, 'id: not-a-list\nrule: no-source\n', 'utf8');
+    let mappingThrew = false;
+    let mappingMessage = '';
+    try {
+      readExceptionRegister(work);
+    } catch (e) {
+      mappingThrew = true;
+      mappingMessage = (e as Error).message;
+    }
+    assert(
+      'register: a mapping throws naming source-exceptions.yaml',
+      mappingThrew && mappingMessage.includes('source-exceptions.yaml'),
+      mappingMessage
+    );
+
+    writeFileSync(registerPath, 'just a scalar\n', 'utf8');
+    let scalarThrew = false;
+    let scalarMessage = '';
+    try {
+      readExceptionRegister(work);
+    } catch (e) {
+      scalarThrew = true;
+      scalarMessage = (e as Error).message;
+    }
+    assert(
+      'register: a scalar throws naming source-exceptions.yaml',
+      scalarThrew && scalarMessage.includes('source-exceptions.yaml'),
+      scalarMessage
+    );
+
+    writeFileSync(registerPath, '', 'utf8');
+    const empty = readExceptionRegister(work);
+    assert(
+      'register: an empty file yields an empty register',
+      empty !== undefined && empty.sourceExceptions.size === 0 && empty.basisOverrides.size === 0
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+{
+  // A wrongly shaped data file must fail loudly, not silently lose its
+  // records. Missing files and explicitly empty files stay zero records.
+  const work = mkdtempSync(join(ROOT, '.tmp-loader-'));
+  try {
+    const dir = initDeployment(join(work, 'deployment'), {
+      template: 'minimal',
+      engineSpecifier: pathToFileURL(join(ROOT, 'src', 'index.ts')).href
+    }).dir;
+    const claimsPath = join(dir, 'data', 'claims.yaml');
+
+    const expectThrow = async (label: string, content: string) => {
+      writeFileSync(claimsPath, content, 'utf8');
+      let threw = false;
+      let message = '';
+      try {
+        await loadDeployment(dir);
+      } catch (e) {
+        threw = true;
+        message = (e as Error).message;
+      }
+      assert(label, threw && message.includes('claims.yaml'), message);
+    };
+
+    await expectThrow('loader: a mapping in claims.yaml throws naming the file', 'id: not-a-list\nstatement: replaced\n');
+    await expectThrow('loader: a scalar in claims.yaml throws naming the file', 'just a scalar\n');
+
+    writeFileSync(claimsPath, '', 'utf8');
+    const emptied = await loadDeployment(dir);
+    assert('loader: an empty claims.yaml is zero records', Array.isArray(emptied.raw.claim) && emptied.raw.claim.length === 0);
+
+    writeFileSync(claimsPath, '[]\n', 'utf8');
+    const listed = await loadDeployment(dir);
+    assert('loader: an explicit empty list is zero records', Array.isArray(listed.raw.claim) && listed.raw.claim.length === 0);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
