@@ -618,7 +618,9 @@ function packageJsonFor(name: string, template: InitTemplate, spec: string): str
           build: 'deepepisteme build . --out dist',
           site: 'deepepisteme site . --out dist-site',
           serve: 'deepepisteme serve . --desk',
-          diff: 'deepepisteme diff'
+          diff: 'deepepisteme diff',
+          'release:tree': 'deepepisteme release-tree . --force',
+          'release:verify': 'deepepisteme release-verify release'
         },
         dependencies: {
           deepepisteme: engineDep,
@@ -649,6 +651,8 @@ function readmeFor(template: InitTemplate, name: string): string {
     'npm run build',
     'npm run site',
     'npm run serve',
+    'npm run release:tree',
+    'npm run release:verify',
     '```',
     '',
     '- `npm run check` validates the data against `deployment.ts` and all engine rules.',
@@ -656,6 +660,8 @@ function readmeFor(template: InitTemplate, name: string): string {
     '- `npm run site` generates the full static website (Explore, Timeline, Network, Methodology, and `/e/<id>` pages + JSON twins) in `dist-site/`.',
     '- `npm run serve` serves the site locally with the human Verification Desk at `/_desk`.',
     '- `npm run check:links` verifies live external URLs and cited excerpts.',
+    '- `npm run release:tree` builds the citable release tree under `release/v1/<YYYY.MM>/` (see `docs/public-data-releases.md`).',
+    '- `npm run release:verify` recomputes every hash and checksum in the release trees under `release/`.',
     '',
     '## Working with AI agents',
     '',
@@ -715,6 +721,8 @@ function agentsMdFor(template: InitTemplate, name: string): string {
     'npm run build        # deterministic dataset.json + sources.csv + llms.txt',
     'npm run site         # full static website in dist-site/',
     'npm run serve        # local preview + human Verification Desk at /_desk',
+    'npm run release:tree   # citable release tree under release/v1/<YYYY.MM>/',
+    'npm run release:verify # recompute release hashes and checksums',
     '```',
     ''
   ].join('\n');
@@ -882,6 +890,92 @@ function workflowFor(): string {
     '      - run: npm run check',
     '      - run: npm run build',
     '      - run: npm run site',
+    '      - run: npm run release:tree',
+    '      - run: npm run release:verify',
+    ''
+  ].join('\n');
+}
+
+function gitignoreFor(): string {
+  return ['node_modules/', 'dist/', 'dist-site/', 'release/', ''].join('\n');
+}
+
+function licenseFor(name: string): string {
+  return [
+    'MIT License',
+    '',
+    'Copyright (c) 2026 ' + name,
+    '',
+    'Permission is hereby granted, free of charge, to any person obtaining a copy',
+    'of this software and associated documentation files (the "Software"), to deal',
+    'in the Software without restriction, including without limitation the rights',
+    'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
+    'copies of the Software, and to permit persons to whom the Software is',
+    'furnished to do so, subject to the following conditions:',
+    '',
+    'The above copyright notice and this permission notice shall be included in all',
+    'copies or substantial portions of the Software.',
+    '',
+    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+    'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
+    'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
+    'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
+    'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
+    'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
+    'SOFTWARE.',
+    ''
+  ].join('\n');
+}
+
+function apiChangelogFor(): string {
+  return [
+    '# API changelog',
+    '',
+    'The schema id is `deepepisteme.api/1.0`. Additive changes within the `v1/`',
+    'path move the minor version only; removing or renaming a field, changing a',
+    'type or meaning, adding a basis, or changing a hash definition is a new major.',
+    '',
+    '## 1.0 (first release)',
+    '',
+    '- Per-record files, cited sources, indexes, bulk JSONL and CSV, manifest,',
+    '  checksums and a citation file. See `docs/public-data-releases.md`.',
+    ''
+  ].join('\n');
+}
+
+function releaseDocsFor(name: string): string {
+  return [
+    '# Public data releases',
+    '',
+    name + ' builds a citable file tier with the engine publisher. Hosting is',
+    'yours: upload the tree unchanged and the URLs in it become the citations.',
+    '',
+    '## Commands',
+    '',
+    '```sh',
+    'npm run release:tree    # writes release/v1/<YYYY.MM>/ (current month by default)',
+    'npm run release:verify  # recomputes every hash and checksum from the trees alone',
+    '```',
+    '',
+    '`deepepisteme release-tree . --release 2026.12 --kinds event --force` pins the',
+    'release id and the kinds shipped. The default ships every claim-bearing kind',
+    'that has records, plus the sources those records cite.',
+    '',
+    '## What lands in the tree',
+    '',
+    '- `<plural>/{id}.json`: one wrapper document per record (claim, envelope,',
+    '  derived blocks; record and envelope hashes).',
+    '- `sources/{id}.json`: one file per cited source, with `cited_by`.',
+    '- `<plural>/index.json`, `bulk/<plural>.jsonl.gz`, `bulk/<plural>.csv.gz`',
+    '  with CSVW metadata.',
+    '- `manifest.json` (release to commit to hash), `SHA256SUMS`, `CITATION.cff`,',
+    '  `api-changelog.md` from `docs/`, `LICENSE`, and `data/LICENSE` when present.',
+    '- `corrections.jsonl` only when `ledger/corrections.jsonl` exists; it is',
+    '  mirrored byte for byte and its sha256, line count and head land in the manifest.',
+    '',
+    'A published tree is immutable: rebuilding needs `--force`, and a correction',
+    'ships in the next release. Set `publish` defaults (base URL, licence,',
+    'deployment id) in `deployment.ts` so record URLs are absolute citable links.',
     ''
   ].join('\n');
 }
@@ -920,6 +1014,10 @@ export function initDeployment(targetDir: string, opts?: InitOptions): InitResul
     'agents/site-builder.md': siteBuilderBlueprintFor(name),
     'data/contrib/README.md': contribReadmeFor(name),
     '.github/workflows/deploy.yml': workflowFor(),
+    '.gitignore': gitignoreFor(),
+    LICENSE: licenseFor(name),
+    'docs/api-changelog.md': apiChangelogFor(),
+    'docs/public-data-releases.md': releaseDocsFor(name),
     ...dataFilesFor(template)
   };
 
