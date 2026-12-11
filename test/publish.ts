@@ -527,6 +527,81 @@ try {
     engine.publish.verifyReleaseTree(genericDir).errors.slice(0, 3).join('; ')
   );
 
+  // -- generic questions: authored basis on some rows, none on others ------------
+  const questionsDataset = {
+    meta: { datasetHash: 'e'.repeat(64) },
+    source: [
+      {
+        id: 'wire-one',
+        title: 'Wire report',
+        publisher: 'Wire Service',
+        date: '2024-01-01',
+        url: 'https://example.invalid/wire/one',
+        tier: 2,
+        lang: 'en'
+      }
+    ],
+    question: [
+      {
+        id: 'q-one',
+        question: 'First question text here?',
+        kind: 'analytical',
+        status: 'open',
+        relates_to: [],
+        references: [],
+        sources: ['wire-one'],
+        basis: 'reported',
+        confidence: 'B',
+        verification: 'unflagged'
+      },
+      {
+        id: 'q-two',
+        question: 'Second question text here?',
+        kind: 'analytical',
+        status: 'open',
+        relates_to: [],
+        references: [],
+        sources: ['wire-one']
+      }
+    ]
+  };
+  const questionsDir = join(work, 'tree-questions');
+  engine.publish.writeReleaseTree(questionsDataset, {
+    release: '2026.06',
+    kinds: ['question'],
+    baseUrl: 'https://data.example.invalid',
+    commit: '0'.repeat(40),
+    outDir: questionsDir
+  });
+  assert(
+    'generic questions with mixed authored basis verify clean',
+    engine.publish.verifyReleaseTree(questionsDir).errors.length === 0,
+    engine.publish.verifyReleaseTree(questionsDir).errors.slice(0, 3).join('; ')
+  );
+
+  // -- claim-kind CSV basis bite (checksums refreshed, only the basis check catches it)
+  {
+    const csvPath = join(passageDir, 'bulk', 'events.csv.gz');
+    const csvOriginal = readFileSync(csvPath);
+    const csvText = gunzipSync(csvOriginal).toString('utf8');
+    const csvLines = csvText.trim().split('\n');
+    const header = (csvLines[0] as string).split(',');
+    const basisIdx = header.indexOf('basis');
+    const cells = (csvLines[1] as string).split(',');
+    cells[basisIdx] = 'bogus-basis';
+    csvLines[1] = cells.join(',');
+    writeFileSync(csvPath, gzipSync(Buffer.from(csvLines.join('\n') + '\n', 'utf8')));
+    refreshSums(passageDir);
+    const biteErrors = engine.publish.verifyReleaseTree(passageDir).errors;
+    assert(
+      'claim-kind CSV row with invalid basis still fails',
+      biteErrors.some((e) => e.includes('carries no valid basis')),
+      biteErrors.slice(0, 3).join('; ')
+    );
+    writeFileSync(csvPath, csvOriginal);
+    refreshSums(passageDir);
+  }
+
   // -- CLI previous-tree detection orders patch releases numerically -------------
   const patchRoot = join(work, 'patchroot');
   for (const rel of ['2026.12.2', '2026.12.10']) {

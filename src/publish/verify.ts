@@ -371,6 +371,10 @@ export function verifyReleaseTree(dir: string): VerifyResult {
     );
     counts[plural] = recordFiles.length;
     const hashById = new Map<string, string>();
+    // Whether this kind shipped envelopes (claim kinds). The CSV basis
+    // check below is scoped to those kinds: generic kinds carry authored
+    // basis as a claim field on some rows and legitimately none on others.
+    let kindHasEnvelope = false;
 
     for (const relPath of recordFiles) {
       let doc: Record<string, unknown>;
@@ -414,6 +418,7 @@ export function verifyReleaseTree(dir: string): VerifyResult {
       }
 
       if (envelopeRaw !== null && envelopeRaw !== undefined) {
+        kindHasEnvelope = true;
         if (!isObject(envelopeRaw)) {
           fail(`${relPath}: envelope is not an object`);
           continue;
@@ -553,7 +558,7 @@ export function verifyReleaseTree(dir: string): VerifyResult {
           if (!rowId || !hashById.has(rowId) || row[2] !== hashById.get(rowId)) {
             fail(`${csvRel} row "${rowId}" record_hash disagrees with its file`);
           }
-          if (basisCol >= 0 && !BASES.has(row[basisCol] as string)) {
+          if (kindHasEnvelope && basisCol >= 0 && !BASES.has(row[basisCol] as string)) {
             fail(`${csvRel} row "${rowId}" carries no valid basis`);
           }
         }
