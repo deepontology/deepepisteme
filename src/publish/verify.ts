@@ -404,7 +404,11 @@ export function verifyReleaseTree(dir: string): VerifyResult {
       graphRecords.push({ kind, id, claim, envelope: envelopeRaw, record_hash: data.record_hash });
 
       for (const key of Object.keys(claim)) {
-        if (key === 'id' || ENVELOPE_FIELD_SET.has(key) || DERIVED_KEYS.has(key) || /_(?:[a-z]{2})_by$/.test(key)) {
+        // Envelope field names are only forbidden in claim when an envelope
+        // exists: generic kinds carry authored sources/confidence fields in
+        // claim legitimately, with a null envelope.
+        const envelopeNamed = envelopeRaw !== null && envelopeRaw !== undefined && ENVELOPE_FIELD_SET.has(key);
+        if (key === 'id' || envelopeNamed || DERIVED_KEYS.has(key) || /_(?:[a-z]{2})_by$/.test(key)) {
           fail(`${relPath}: claim carries non-claim field "${key}"`);
         }
       }
