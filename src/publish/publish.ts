@@ -25,7 +25,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { gzipSync, type ZlibOptions } from 'node:zlib';
 import { deriveBasis, type BasisValue, type ConfidenceValue, type VerificationValue } from '../kernel/basis.ts';
@@ -184,6 +184,18 @@ export interface BuildReleaseOptions {
   corrections?: string | Buffer | null;
   /** Emit bulk/evidence-graph.jsonl.gz. Defaults to true. */
   graph?: boolean;
+  /**
+   * Previous release record hashes (`<kind>/<id>` to record_hash), for
+   * changes.jsonl. When given (even empty), the changes file is emitted.
+   */
+  previousHashes?: ReadonlyMap<string, string>;
+  /** The canonical dataset.json bytes, shipped as bulk/dataset.json.gz. */
+  datasetBytes?: Buffer | string | null;
+  /**
+   * Refresh releases.json and v1/latest.json beside the tree when it sits
+   * under a `v1/` directory. Defaults to true.
+   */
+  writePointers?: boolean;
   changelog?: string | null;
   codeLicense?: string | null;
   dataLicense?: string | null;
@@ -197,6 +209,90 @@ export interface WriteReleaseResult {
   release: string;
   files: readonly string[];
   counts: Readonly<Record<string, number>>;
+  /** Pointer files refreshed beside the tree (releases.json, v1/latest.json), when the layout applied. */
+  pointers: readonly string[];
+}
+
+function changesText(
+  previousHashes: ReadonlyMap<string, string>,
+  current: readonly { kind: string; id: string; record_hash: string }[]
+): string {
+  const now = new Map(current.map((e) => [`${e.kind}/${e.id}`, e.record_hash]));
+  const lines: string[] = [];
+  const ids = new Set([...previousHashes.keys(), ...now.keys()]);
+  for (const id of [...ids].sort()) {
+    const before = previousHashes.get(id);
+    const after = now.get(id);
+    if (before !== undefined && after === undefined) {
+      lines.push(JSON.stringify({ id, change: 'removed', old_record_hash: before }));
+    } else if (before === undefined && after !== undefined) {
+      lines.push(JSON.stringify({ id, change: 'added', new_record_hash: after }));
+    } else if (before !== after) {
+      lines.push(JSON.stringify({ id, change: 'changed', old_record_hash: before, new_record_hash: after }));
+    }
+  }
+  return lines.length ? lines.join('\n') + '\n' : '';
+}
+
+/**
+ * Previous-release record hashes read back from a built tree: kind indexes
+ * plus every `sources/{id}.json` record hash (sources have no index file).
+ */
+export function previousHashesFromTree(treeDir: string): { release: string; hashes: Map<string, string> } {
+  const manifest = JSON.parse(readFileSync(join(treeDir, 'manifest.json'), 'utf8')) as {
+    release?: string;
+    kinds?: string[];
+  };
+  const hashes = new Map<string, string>();
+  for (const kind of manifest.kinds ?? []) {
+    const plural = pluralizeKind(kind);
+    const indexPath = join(treeDir, plural, 'index.json');
+    if (!existsSync(indexPath)) continue;
+    const indexDoc = JSON.parse(readFileSync(indexPath, 'utf8')) as { data?: { id: string; record_hash: string }[] };
+    for (const row of indexDoc.data ?? []) hashes.set(`${kind}/${row.id}`, row.record_hash);
+  }
+  const sourcesDir = join(treeDir, 'sources');
+  if (existsSync(sourcesDir)) {
+    for (const name of readdirSync(sourcesDir)) {
+      if (!name.endsWith('.json')) continue;
+      const doc = JSON.parse(readFileSync(join(sourcesDir, name), 'utf8')) as {
+        data?: { id: string; record_hash: string };
+      };
+      if (doc.data?.id) hashes.set(`source/${doc.data.id}`, doc.data.record_hash);
+    }
+  }
+  return { release: String(manifest.release ?? ''), hashes };
+}
+
+/**
+ * Refresh releases.json (beside `v1/`) and v1/latest.json from the sibling
+ * release manifests. Only applies when the tree sits directly under a
+ * directory named `v1`; returns the pointer paths written.
+ */
+function writeReleasePointers(outDir: string, baseUrl: string): string[] {
+  const v1Dir = dirname(outDir);
+  if (resolve(v1Dir).split('/').pop() !== 'v1') return [];
+  const entries: Record<string, unknown>[] = [];
+  for (const entry of readdirSync(v1Dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = join(v1Dir, entry.name, 'manifest.json');
+    if (!existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    entries.push({
+      release: manifest.release,
+      dataset_hash: manifest.dataset_hash,
+      commit: manifest.commit,
+      counts: manifest.counts,
+      manifest: `${baseUrl.replace(/\/$/, '')}/v1/${String(manifest.release)}/manifest.json`
+    });
+  }
+  entries.sort((a, b) => String(b.release).localeCompare(String(a.release)));
+  if (entries.length === 0) return [];
+  const releasesPath = join(dirname(v1Dir), 'releases.json');
+  const latestPath = join(v1Dir, 'latest.json');
+  writeFileSync(releasesPath, JSON.stringify(entries, null, 2) + '\n', 'utf8');
+  writeFileSync(latestPath, JSON.stringify({ release: entries[0]?.release }, null, 2) + '\n', 'utf8');
+  return [releasesPath, latestPath];
 }
 
 export interface Publish {
@@ -1149,6 +1245,17 @@ export function createPublish(ctx: PublishContext): Publish {
       graphRel = 'bulk/evidence-graph.jsonl.gz';
     }
 
+    if (options.datasetBytes) {
+      const bytes = Buffer.isBuffer(options.datasetBytes)
+        ? options.datasetBytes
+        : Buffer.from(options.datasetBytes, 'utf8');
+      files.set('bulk/dataset.json.gz', gzipDeterministic(bytes));
+    }
+
+    if (options.previousHashes) {
+      files.set('changes.jsonl', Buffer.from(changesText(options.previousHashes, hashEntries), 'utf8'));
+    }
+
     if (options.changelog) files.set('api-changelog.md', Buffer.from(options.changelog, 'utf8'));
     if (options.codeLicense) files.set('LICENSE', Buffer.from(options.codeLicense, 'utf8'));
     if (options.dataLicense) files.set('data/LICENSE', Buffer.from(options.dataLicense, 'utf8'));
@@ -1269,7 +1376,17 @@ export function createPublish(ctx: PublishContext): Publish {
     const manifest = JSON.parse(files.get('manifest.json')?.toString('utf8') ?? '{}') as {
       counts?: Record<string, number>;
     };
-    return { outDir, release: options.release, files: [...files.keys()].sort(), counts: manifest.counts ?? {} };
+    const pointers =
+      options.writePointers === false
+        ? []
+        : writeReleasePointers(outDir, options.baseUrl ?? defaults.baseUrl ?? '');
+    return {
+      outDir,
+      release: options.release,
+      files: [...files.keys()].sort(),
+      counts: manifest.counts ?? {},
+      pointers
+    };
   }
 
   const publish: Publish = {

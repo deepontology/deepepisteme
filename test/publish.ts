@@ -18,6 +18,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createEngine } from '../src/engine.ts';
+import { previousHashesFromTree } from '../src/publish/publish.ts';
 import { loadDeployment } from '../src/ops/loader.ts';
 import ruritania from '../examples/ruritania/deployment.ts';
 
@@ -334,6 +335,79 @@ try {
   writeFileSync(graphPath, graphOriginal);
   refreshSums(treeDir);
   assert('restored graph verifies clean again', engine.publish.verifyReleaseTree(treeDir).errors.length === 0, engine.publish.verifyReleaseTree(treeDir).errors.slice(0, 3).join('; '));
+
+  // -- changes, pointers, bulk dataset ------------------------------------------
+  const prev = previousHashesFromTree(treeDir);
+  assert('previous hashes read back events and sources', prev.hashes.has(`event/${firstEvent.id}`) && [...prev.hashes.keys()].some((k) => k.startsWith('source/')), `${prev.hashes.size} hashes`);
+  const changedDataset = structuredClone(dataset) as Record<string, unknown>;
+  const changedEvents = changedDataset.event as Record<string, unknown>[];
+  changedEvents[0] = { ...changedEvents[0], summary: 'A changed summary for the diff test.' };
+  const removedId = changedEvents[1] ? String(changedEvents[1].id) : null;
+  if (changedEvents[1]) changedEvents.splice(1, 1);
+  changedEvents.push({ ...changedEvents[0], id: 'ev-added-diff-test', title_en: 'Added diff event' });
+  const datasetBytes = Buffer.from(JSON.stringify(dataset, null, 2) + '\n', 'utf8');
+  const changedFiles = engine.publish.buildReleaseTree(changedDataset, {
+    ...options,
+    previousHashes: prev.hashes,
+    previous: prev.release,
+    datasetBytes
+  });
+  assert('changed tree carries changes.jsonl and bulk dataset', changedFiles.has('changes.jsonl') && changedFiles.has('bulk/dataset.json.gz'));
+  const changeLines = (changedFiles.get('changes.jsonl')?.toString('utf8') ?? '')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { id: string; change: string });
+  const changeById = new Map(changeLines.map((l) => [l.id, l.change]));
+  assert('changes lists the changed event', changeById.get(`event/${firstEvent.id}`) === 'changed', JSON.stringify(changeLines));
+  assert('changes lists the added event', changeById.get('event/ev-added-diff-test') === 'added');
+  if (removedId) assert('changes lists the removed event', changeById.get(`event/${removedId}`) === 'removed');
+  assert('changes has no added source lines (removed-event sources may leave with it)', !changeLines.some((l) => l.id.startsWith('source/') && l.change === 'added'), JSON.stringify(changeLines.filter((l) => l.id.startsWith('source/'))));
+  assert('changed manifest names the previous release', (JSON.parse(changedFiles.get('manifest.json')?.toString('utf8') ?? '{}') as { previous?: unknown }).previous === prev.release);
+
+  const relRoot = join(work, 'relroot');
+  const dirA = join(relRoot, 'v1', '2026.05');
+  const dirB = join(relRoot, 'v1', '2026.06');
+  engine.publish.writeReleaseTree(dataset, { ...options, release: '2026.05', outDir: dirA });
+  const prevA = previousHashesFromTree(dirA);
+  engine.publish.writeReleaseTree(changedDataset, {
+    ...options,
+    outDir: dirB,
+    previousHashes: prevA.hashes,
+    previous: prevA.release,
+    datasetBytes
+  });
+  const releasesEntries = JSON.parse(readFileSync(join(relRoot, 'releases.json'), 'utf8')) as { release: string }[];
+  assert('pointers list releases newest first', releasesEntries[0]?.release === '2026.06' && releasesEntries.some((e) => e.release === '2026.05'), JSON.stringify(releasesEntries.map((e) => e.release)));
+  const latest = JSON.parse(readFileSync(join(relRoot, 'v1', 'latest.json'), 'utf8')) as { release: string };
+  assert('latest pointer names the newest release', latest.release === '2026.06');
+  assert('pointer tree B verifies clean', engine.publish.verifyReleaseTree(dirB).errors.length === 0, engine.publish.verifyReleaseTree(dirB).errors.slice(0, 3).join('; '));
+
+  const releasesPath = join(relRoot, 'releases.json');
+  const releasesOriginal = readFileSync(releasesPath, 'utf8');
+  const tamperedReleases = JSON.parse(releasesOriginal) as { dataset_hash: string }[];
+  tamperedReleases[0]!.dataset_hash = `sha256:${'0'.repeat(64)}`;
+  writeFileSync(releasesPath, JSON.stringify(tamperedReleases, null, 2) + '\n');
+  assert('verifier catches a tampered releases.json entry', engine.publish.verifyReleaseTree(dirB).errors.some((e) => e.includes('releases.json')), engine.publish.verifyReleaseTree(dirB).errors.slice(0, 3).join('; '));
+  writeFileSync(releasesPath, releasesOriginal);
+
+  const bulkPathB = join(dirB, 'bulk', 'dataset.json.gz');
+  const bulkOriginalB = readFileSync(bulkPathB);
+  writeFileSync(bulkPathB, gzipSync(Buffer.from(JSON.stringify({ meta: { datasetHash: '0'.repeat(64) } }), 'utf8')));
+  refreshSums(dirB);
+  assert('verifier catches a tampered bulk dataset', engine.publish.verifyReleaseTree(dirB).errors.some((e) => e.includes('bulk/dataset')), engine.publish.verifyReleaseTree(dirB).errors.slice(0, 3).join('; '));
+  writeFileSync(bulkPathB, bulkOriginalB);
+  refreshSums(dirB);
+
+  const changesPathB = join(dirB, 'changes.jsonl');
+  const changesOriginalB = readFileSync(changesPathB, 'utf8');
+  const tamperedChanges = changesOriginalB.replace(/sha256:[0-9a-f]{64}/, `sha256:${'0'.repeat(64)}`);
+  writeFileSync(changesPathB, tamperedChanges);
+  refreshSums(dirB);
+  assert('verifier catches a tampered changes line', engine.publish.verifyReleaseTree(dirB).errors.some((e) => e.includes('changes.jsonl')), engine.publish.verifyReleaseTree(dirB).errors.slice(0, 3).join('; '));
+  writeFileSync(changesPathB, changesOriginalB);
+  refreshSums(dirB);
+  assert('restored pointer tree verifies clean again', engine.publish.verifyReleaseTree(dirB).errors.length === 0, engine.publish.verifyReleaseTree(dirB).errors.slice(0, 3).join('; '));
 
   // -- default kinds: every claim kind with records ----------------------------
   const allFiles = engine.publish.buildReleaseTree(dataset, { ...options, kinds: undefined });

@@ -35,6 +35,7 @@ import { precheckSources, type PrecheckSource } from './ops/precheck.ts';
 import { buildSite } from './site/build.ts';
 import { startSiteServer } from './site/serve.ts';
 import { verifyReleaseTree } from './publish/verify.ts';
+import { previousHashesFromTree } from './publish/publish.ts';
 
 // The first line stays byte-identical for callers that match on the
 // original check and build usage. The lines after it list the rest.
@@ -45,7 +46,7 @@ const USAGE = [
   '  deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]',
   '  deepepisteme diff <before.json> <after.json>',
   '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]',
-  '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--force]',
+  '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
   '  deepepisteme release-verify <treeDir|releaseRoot>'
 ].join('\n');
 
@@ -67,6 +68,8 @@ type ParsedArgs =
       kinds?: readonly string[];
       datasetFile?: string;
       baseUrl?: string;
+      previousTree?: string;
+      noPrevious: boolean;
       force: boolean;
     }
   | { command: 'release-verify'; dir: string };
@@ -205,8 +208,8 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
   if (command === 'release-tree') {
     const flags = parseFlags(
       rest,
-      new Set(['--out', '--release', '--kinds', '--dataset', '--base-url']),
-      new Set(['--force'])
+      new Set(['--out', '--release', '--kinds', '--dataset', '--base-url', '--previous-tree']),
+      new Set(['--force', '--no-previous'])
     );
     if (!flags) return null;
     const kindsText = flags.values.get('--kinds');
@@ -223,15 +226,18 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
     const outDir = flags.values.get('--out');
     const datasetFile = flags.values.get('--dataset');
     const baseUrl = flags.values.get('--base-url');
+    const previousTree = flags.values.get('--previous-tree');
     return {
       command: 'release-tree',
       dir,
       force: flags.bools.has('--force'),
+      noPrevious: flags.bools.has('--no-previous'),
       ...(outDir !== undefined ? { outDir } : {}),
       ...(release !== undefined ? { release } : {}),
       ...(kinds !== undefined ? { kinds } : {}),
       ...(datasetFile !== undefined ? { datasetFile } : {}),
-      ...(baseUrl !== undefined ? { baseUrl } : {})
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
+      ...(previousTree !== undefined ? { previousTree } : {})
     };
   }
 
@@ -653,6 +659,8 @@ async function runReleaseTree(
     kinds?: readonly string[];
     datasetFile?: string;
     baseUrl?: string;
+    previousTree?: string;
+    noPrevious: boolean;
     force: boolean;
   }
 ): Promise<number> {
@@ -661,10 +669,12 @@ async function runReleaseTree(
 
   const { engine, register, raw } = loaded;
   let dataset: Record<string, unknown>;
+  let datasetBytes: Buffer;
   if (opts.datasetFile !== undefined) {
     const datasetPath = resolve(opts.datasetFile);
     try {
-      const parsed = JSON.parse(readFileSync(datasetPath, 'utf8')) as unknown;
+      datasetBytes = readFileSync(datasetPath);
+      const parsed = JSON.parse(datasetBytes.toString('utf8')) as unknown;
       if (!isLooseRecord(parsed)) {
         console.error(`release-tree: ${datasetPath} must hold a JSON object (the dataset)`);
         return 2;
@@ -678,6 +688,7 @@ async function runReleaseTree(
     const { ok, findings, resolved } = engine.check(raw, register);
     if (!reportFindings('release-tree', findings) || !ok || !resolved) return 1;
     dataset = assembleDataset(engine, resolved).dataset;
+    datasetBytes = Buffer.from(JSON.stringify(dataset, null, 2) + '\n', 'utf8');
   }
 
   const now = new Date();
@@ -711,6 +722,42 @@ async function runReleaseTree(
   const registerPath = join(root, 'ledger', 'corrections.jsonl');
   const corrections = existsSync(registerPath) ? readFileSync(registerPath) : null;
 
+  // Previous release for changes.jsonl: explicit tree wins, else the newest
+  // sibling tree under v1/ older than this release, else none.
+  let previousHashes: Map<string, string> | undefined;
+  let previousRelease: string | null = null;
+  try {
+    if (opts.previousTree !== undefined) {
+      const prev = previousHashesFromTree(resolve(opts.previousTree));
+      previousHashes = prev.hashes;
+      previousRelease = prev.release;
+    } else if (!opts.noPrevious) {
+      const v1Dir = dirname(outDir);
+      if (existsSync(v1Dir)) {
+        const self = outDir.split('/').pop() as string;
+        const candidates = readdirSync(v1Dir, { withFileTypes: true })
+          .filter(
+            (e) =>
+              e.isDirectory() &&
+              e.name !== self &&
+              e.name < self &&
+              existsSync(join(v1Dir, e.name, 'manifest.json'))
+          )
+          .map((e) => e.name)
+          .sort();
+        const newest = candidates[candidates.length - 1];
+        if (newest !== undefined) {
+          const prev = previousHashesFromTree(join(v1Dir, newest));
+          previousHashes = prev.hashes;
+          previousRelease = prev.release;
+        }
+      }
+    }
+  } catch (err) {
+    console.error(`release-tree: cannot read previous tree: ${errorMessage(err)}`);
+    return 2;
+  }
+
   try {
     const result = engine.publish.writeReleaseTree(dataset, {
       release,
@@ -719,6 +766,8 @@ async function runReleaseTree(
       commit,
       lockHash,
       engineVersion,
+      datasetBytes,
+      ...(previousHashes !== undefined ? { previousHashes, previous: previousRelease } : {}),
       ...(opts.kinds !== undefined ? { kinds: opts.kinds } : {}),
       ...(opts.baseUrl !== undefined ? { baseUrl: opts.baseUrl } : {}),
       ...(register !== undefined ? { exceptions: register } : {}),
@@ -816,7 +865,9 @@ async function main(): Promise<number> {
         ...(parsed.release !== undefined ? { release: parsed.release } : {}),
         ...(parsed.kinds !== undefined ? { kinds: parsed.kinds } : {}),
         ...(parsed.datasetFile !== undefined ? { datasetFile: parsed.datasetFile } : {}),
-        ...(parsed.baseUrl !== undefined ? { baseUrl: parsed.baseUrl } : {})
+        ...(parsed.baseUrl !== undefined ? { baseUrl: parsed.baseUrl } : {}),
+        ...(parsed.previousTree !== undefined ? { previousTree: parsed.previousTree } : {}),
+        noPrevious: parsed.noPrevious
       });
     case 'release-verify':
       return runReleaseVerify(parsed.dir);

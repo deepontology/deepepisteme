@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
   API_SCHEMA,
@@ -661,6 +661,78 @@ export function verifyReleaseTree(dir: string): VerifyResult {
           .map((l) => `${String((l as Record<string, unknown>).kind)}\0${String((l as Record<string, unknown>).id)}`);
         const sortedNodeKeys = [...nodeKeys].sort();
         if (JSON.stringify(nodeKeys) !== JSON.stringify(sortedNodeKeys)) fail('evidence graph nodes are not sorted by kind and id');
+      }
+    }
+  }
+
+  // Changes against the previous release agree with this tree's hashes.
+  const allHashes = new Map<string, string>([
+    ...graphRecords.map((r) => [`${r.kind}/${r.id}`, String(r.record_hash)] as const),
+    ...graphSources.map((s) => [`source/${s.id}`, String(s.record_hash)] as const)
+  ]);
+  if (exists('changes.jsonl')) {
+    for (const line of read('changes.jsonl').toString('utf8').split('\n').filter((l) => l.trim() !== '')) {
+      let entry: Record<string, unknown>;
+      try {
+        entry = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        fail('changes.jsonl has a line that does not parse as JSON');
+        continue;
+      }
+      const entryId = typeof entry.id === 'string' ? entry.id : '';
+      if (entry.change === 'removed') {
+        if (allHashes.has(entryId)) fail(`changes.jsonl marks "${entryId}" removed but it is in this tree`);
+      } else if (entry.change === 'added' || entry.change === 'changed') {
+        if (entry.new_record_hash !== allHashes.get(entryId)) {
+          fail(`changes.jsonl ${String(entry.change)} "${entryId}" new_record_hash disagrees with this tree`);
+        }
+      } else {
+        fail(`changes.jsonl entry "${entryId}" has unknown change ${JSON.stringify(entry.change)}`);
+      }
+    }
+  }
+
+  // The bulk dataset copy, when shipped, is the dataset the manifest names.
+  if (exists('bulk/dataset.json.gz')) {
+    try {
+      const inner = JSON.parse(gunzipSync(read('bulk/dataset.json.gz')).toString('utf8')) as Record<string, unknown>;
+      const innerMeta = isObject(inner.meta) ? inner.meta : undefined;
+      const innerHash = typeof innerMeta?.datasetHash === 'string' ? innerMeta.datasetHash : '';
+      if (innerHash && `sha256:${innerHash}` !== manifest.dataset_hash && innerHash !== manifest.dataset_hash) {
+        fail('bulk/dataset.json.gz datasetHash disagrees with the manifest');
+      }
+    } catch {
+      fail('bulk/dataset.json.gz does not gunzip to JSON');
+    }
+  }
+
+  // Release pointers beside the tree, when present, agree with this manifest.
+  const parentDir = dirname(root);
+  if (parentDir.split('/').pop() === 'v1') {
+    const releasesPath = join(dirname(parentDir), 'releases.json');
+    if (existsSync(releasesPath)) {
+      try {
+        const entries = JSON.parse(readFileSync(releasesPath, 'utf8')) as Record<string, unknown>[];
+        const mine = Array.isArray(entries) ? entries.find((e) => isObject(e) && e.release === manifest.release) : undefined;
+        if (!mine) {
+          fail('releases.json beside the tree has no entry for this release');
+        } else {
+          const pick = (o: Record<string, unknown>): string => JSON.stringify(sortKeys({ release: o.release, dataset_hash: o.dataset_hash, commit: o.commit, counts: o.counts }));
+          if (pick(mine) !== pick(manifest)) fail('releases.json entry for this release disagrees with the manifest');
+        }
+      } catch {
+        fail('releases.json beside the tree does not parse');
+      }
+    }
+    const latestPath = join(parentDir, 'latest.json');
+    if (existsSync(latestPath)) {
+      try {
+        const latest = JSON.parse(readFileSync(latestPath, 'utf8')) as { release?: unknown };
+        if (typeof latest.release !== 'string' || !existsSync(join(parentDir, latest.release, 'manifest.json'))) {
+          fail('v1/latest.json beside the tree names no shipped release');
+        }
+      } catch {
+        fail('v1/latest.json beside the tree does not parse');
       }
     }
   }
