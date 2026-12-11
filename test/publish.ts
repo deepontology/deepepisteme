@@ -475,6 +475,86 @@ try {
   const customRecord = custom.publish.projectRecord('event', firstEvent, { release: '2026.06', sourceById });
   assert('deployment.publish defaults reach the projection', String(customRecord.url).startsWith('https://data.custom.invalid/v1/'), String(customRecord.url));
 
+  // -- generic kinds verify clean (envelope-named authored fields in claim) -----
+  const genericDataset = {
+    meta: { datasetHash: 'd'.repeat(64) },
+    source: [
+      {
+        id: 'wire-one',
+        title: 'Wire report',
+        publisher: 'Wire Service',
+        date: '2024-01-01',
+        url: 'https://example.invalid/wire/one',
+        tier: 2,
+        lang: 'en'
+      }
+    ],
+    role: [
+      {
+        id: 'role-generic',
+        title_en: 'Generic Role',
+        institution: 'inst-generic',
+        authority: 3,
+        sources: ['wire-one']
+      }
+    ],
+    era: [
+      {
+        id: 'era-generic',
+        label_en: 'Generic Era',
+        start: '2020-01-01',
+        end: '2021-01-01',
+        thesis: 'A generic era thesis statement.',
+        formula: 'f',
+        accent: '#000000',
+        sources: ['wire-one'],
+        confidence: 'A',
+        attributed_to: 'Someone'
+      }
+    ]
+  };
+  const genericDir = join(work, 'tree-generic');
+  engine.publish.writeReleaseTree(genericDataset, {
+    release: '2026.06',
+    kinds: ['role', 'era'],
+    baseUrl: 'https://data.example.invalid',
+    commit: '0'.repeat(40),
+    outDir: genericDir
+  });
+  assert(
+    'generic kinds with envelope-named claim fields verify clean',
+    engine.publish.verifyReleaseTree(genericDir).errors.length === 0,
+    engine.publish.verifyReleaseTree(genericDir).errors.slice(0, 3).join('; ')
+  );
+
+  // -- CLI previous-tree detection orders patch releases numerically -------------
+  const patchRoot = join(work, 'patchroot');
+  for (const rel of ['2026.12.2', '2026.12.10']) {
+    engine.publish.writeReleaseTree(dataset, {
+      ...options,
+      release: rel,
+      kinds: ['event'],
+      outDir: join(patchRoot, 'v1', rel)
+    });
+  }
+  const patchRun = runCli([
+    'release-tree',
+    'examples/ruritania',
+    '--release',
+    '2027.01',
+    '--kinds',
+    'event',
+    '--dataset',
+    join(distDir, 'dataset.json'),
+    '--out',
+    join(patchRoot, 'v1', '2027.01')
+  ]);
+  assert('cli release-tree with patch siblings exits 0', patchRun.status === 0, `${patchRun.status} ${patchRun.stdout}${patchRun.stderr}`);
+  const patchManifest = JSON.parse(
+    readFileSync(join(patchRoot, 'v1', '2027.01', 'manifest.json'), 'utf8')
+  ) as { previous?: unknown };
+  assert('previous release is the numeric newest patch', patchManifest.previous === '2026.12.10', String(patchManifest.previous));
+
   // -- CLI end to end ------------------------------------------------------------
   const cliTree = join(work, 'release', 'v1', '2026.06');
   mkdirSync(join(work, 'release', 'v1'), { recursive: true });

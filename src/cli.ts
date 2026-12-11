@@ -647,6 +647,18 @@ async function runPrecheck(
   return 0;
 }
 
+/** Release-id ordering: YYYY.MM[.N] compared numerically, so 2026.12.10 sorts after 2026.12.9. */
+function compareReleaseIds(a: string, b: string): number {
+  const parts = (s: string): number[] => s.split('.').map((p) => Number.parseInt(p, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 function readOptionalText(path: string): string | null {
   return existsSync(path) ? readFileSync(path, 'utf8') : null;
 }
@@ -740,11 +752,11 @@ async function runReleaseTree(
             (e) =>
               e.isDirectory() &&
               e.name !== self &&
-              e.name < self &&
+              compareReleaseIds(e.name, self) < 0 &&
               existsSync(join(v1Dir, e.name, 'manifest.json'))
           )
           .map((e) => e.name)
-          .sort();
+          .sort(compareReleaseIds);
         const newest = candidates[candidates.length - 1];
         if (newest !== undefined) {
           const prev = previousHashesFromTree(join(v1Dir, newest));
