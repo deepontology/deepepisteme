@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/source-record",
+  "title": "Published source record",
+  "type": "object",
+  "required": ["kind", "id", "record_hash", "source", "cited_by"],
+  "properties": {
+    "kind": { "const": "source" },
+    "id": { "type": "string" },
+    "url": { "type": "string" },
+    "record_hash": { "type": "string" },
+    "source": {
+      "type": "object",
+      "required": ["title", "publisher", "tier", "lang", "url"],
+      "properties": {
+        "title": { "type": "string" },
+        "publisher": { "type": "string" },
+        "date": { "type": ["string", "null"] },
+        "tier": { "type": "integer" },
+        "lang": { "type": "string" },
+        "url": { "type": "string" },
+        "archive_url": { "type": ["string", "null"] },
+        "excerpt": { "type": "object" }
+      }
+    },
+    "cited_by": {
+      "type": "object",
+      "required": ["count", "ids"],
+      "properties": {
+        "count": { "type": "integer" },
+        "ids": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

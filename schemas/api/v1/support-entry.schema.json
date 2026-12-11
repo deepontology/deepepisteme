@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/support-entry",
+  "title": "Claim-source support entry",
+  "type": "object",
+  "required": ["source", "state", "method", "actor", "checked_at", "evidence"],
+  "additionalProperties": false,
+  "properties": {
+    "source": { "type": "string" },
+    "state": { "enum": ["supported", "partly", "contradicted", "not-stated", "unreadable", "unchecked"] },
+    "method": { "type": ["string", "null"] },
+    "actor": { "type": ["string", "null"] },
+    "checked_at": { "type": ["string", "null"] },
+    "evidence": { "type": "array", "items": { "type": "integer" } },
+    "note": { "type": "string" }
+  }
+}

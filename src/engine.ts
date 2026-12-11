@@ -76,6 +76,17 @@ import { hash as canonicalHash, project as canonicalProject, type CanonicalOptio
 import { createMatcher, type MatchEntity, type Matcher, type MatcherOptions } from './atlas/match.ts';
 import { createAtlasKinds, type AtlasLiterals } from './atlas/kinds/index.ts';
 import { ATLAS_RULES } from './atlas/rules/index.ts';
+import {
+  createPublish,
+  type BuildReleaseOptions,
+  type CorrectionLineRef,
+  type ProjectOptions,
+  type Publish,
+  type PublishDefaults,
+  type PublishLicense,
+  type SupportState
+} from './publish/publish.ts';
+import { verifyReleaseTree, type VerifyResult } from './publish/verify.ts';
 
 export type { ResolvedInterval, Time, TimeParameters };
 export type { BasisValue, ConfidenceValue, VerificationValue };
@@ -105,6 +116,16 @@ export type {
   NarrativeReference
 } from './atlas/consistency.ts';
 export type { OriginClass, OriginRule } from './kernel/origins.ts';
+export type {
+  BuildReleaseOptions,
+  CorrectionLineRef,
+  ProjectOptions,
+  Publish,
+  PublishDefaults,
+  PublishLicense,
+  SupportState,
+  VerifyResult
+} from './publish/index.ts';
 
 // ---------------------------------------------------------------------------------------------
 // The pipeline
@@ -156,6 +177,11 @@ export interface Canonical {
   hash(dataset: unknown, opts?: CanonicalOptions): string;
 }
 export type { CanonicalOptions };
+
+/** The publisher of one engine, plus the standalone tree verifier. */
+export interface EnginePublish extends Publish {
+  verifyReleaseTree(dir: string): VerifyResult;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Deployment: everything that is about one country or one subject
@@ -252,6 +278,14 @@ export interface Deployment {
   /** Default matcher options, merged under the options of each engine.match call. */
   matcherOptions?: MatcherOptions;
 
+  /**
+   * Defaults for the release-tree publisher (`engine.publish`): the base URL
+   * the files will be served under, the licence block, the deployment id in
+   * every wrapper, and the citation author. All optional; per-call options
+   * override them. Generic defaults apply when neither is given.
+   */
+  publish?: PublishDefaults;
+
   /** Record kinds only this deployment has. */
   extraKinds?: readonly KindDefinition[];
   /** Rules only this deployment has. */
@@ -297,6 +331,12 @@ export interface Engine {
   readonly rules: readonly Rule[];
   readonly splicer: Splicer;
   readonly canonical: Canonical;
+  /**
+   * The release-tree publisher for this deployment: project records into
+   * `deepepisteme.api/1.0` documents, build or write a citable release tree,
+   * and verify one from disk alone.
+   */
+  readonly publish: EnginePublish;
 
   parse(raw: RawDataset, exceptions?: ExceptionRegister): { records: ParsedDataset; findings: Finding[] };
   resolve(records: ParsedDataset, exceptions?: ExceptionRegister): ResolvedDataset;
@@ -566,6 +606,36 @@ function validateDeployment(d: Deployment): void {
       if (!nonBlank(r.id)) throw new Error('deployment: extraRules entries need an id');
       if (seen.has(r.id)) throw new Error(`deployment: extraRules repeats "${r.id}"`);
       seen.add(r.id);
+    }
+  }
+
+  if (d.publish !== undefined) {
+    const p = d.publish as Record<string, unknown>;
+    for (const key of [
+      'baseUrl',
+      'pageBaseUrl',
+      'deploymentId',
+      'jurisdiction',
+      'authorName',
+      'affiliation',
+      'tagPrefix',
+      'exceptionRegisterFile'
+    ]) {
+      if (p[key] !== undefined && (typeof p[key] !== 'string' || !nonBlank(p[key] as string))) {
+        throw new Error(`deployment: publish.${key} must be a non-blank string when present`);
+      }
+    }
+    if (p.license !== undefined) {
+      const lic = p.license as { id?: unknown; url?: unknown; attribution?: unknown };
+      if (typeof lic?.id !== 'string' || !nonBlank(lic.id)) {
+        throw new Error('deployment: publish.license.id must be a non-blank string when present');
+      }
+      if (typeof lic.url !== 'string' || !nonBlank(lic.url)) {
+        throw new Error('deployment: publish.license.url must be a non-blank string when present');
+      }
+      if (lic.attribution !== undefined && (typeof lic.attribution !== 'string' || !nonBlank(lic.attribution))) {
+        throw new Error('deployment: publish.license.attribution must be a non-blank string when present');
+      }
     }
   }
 }
@@ -881,6 +951,26 @@ export function createEngine(deployment: Deployment): Engine {
     hash: (dataset: unknown, opts?: CanonicalOptions) => canonicalHash(dataset, opts)
   });
 
+  const publishDefaults: PublishDefaults = {
+    ...(deployment.publish ?? {}),
+    ...(deployment.publish?.exceptionRegisterFile === undefined &&
+    deployment.envelopeTexts?.exceptionFile !== undefined
+      ? { exceptionRegisterFile: deployment.envelopeTexts.exceptionFile }
+      : {})
+  };
+  const publish: EnginePublish = Object.freeze({
+    ...createPublish({
+      deploymentName: deployment.name,
+      translatedLocales,
+      kinds: kindMap,
+      claimKinds,
+      requiredSourceKinds: sourceRequiredKinds,
+      cutoffMs: time.cutoff,
+      defaults: publishDefaults
+    }),
+    verifyReleaseTree
+  });
+
   const rules: readonly Rule[] = Object.freeze([
     ...KERNEL_RULES,
     ...(atlasIncluded ? ATLAS_RULES : []),
@@ -924,6 +1014,7 @@ export function createEngine(deployment: Deployment): Engine {
     rules,
     splicer,
     canonical,
+    publish,
     parse,
     resolve,
     validate,

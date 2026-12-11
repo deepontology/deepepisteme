@@ -29,6 +29,7 @@ Do not edit engine source files to encode subject-specific facts, vocabularies, 
 - `src/site/`: Zero-dependency static site generator (`buildSite`) and local preview/desk server (`serveSite`).
 - `src/agora/`: Opt-in public corrections register, workflow transitions, and governance primitives (`deepepisteme/agora`).
 - `src/studies/`: Opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, and kappa (`deepepisteme/studies`).
+- `src/publish/`: The citable release tree (`deepepisteme.api/1.0`): pure record projection, tree writer and offline verifier, reached as `engine.publish` and `deepepisteme/publish`. Schemas live in `schemas/api/v1/`.
 
 ### Hard invariants
 

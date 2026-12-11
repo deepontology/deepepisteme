@@ -31,6 +31,8 @@ Every scaffolded project includes `deployment.ts`, `site.json`, starter YAML
 under `data/`, a `data/contrib/` candidate outbox, `AGENTS.md`, four tailored
 subagent blueprints under `agents/`, and a GitHub Actions workflow.
 
+2.0.0 is the first public release; 0.x and 1.0.0 were internal releases during the extraction.
+
 ## Documentation
 
 Full guides live under [docs/](docs/README.md):
@@ -117,6 +119,8 @@ npx deepepisteme site examples/deepslop --out dist-site
 npx deepepisteme serve examples/deepslop --port 4173 --desk
 npx deepepisteme diff before/dataset.json after/dataset.json
 npx deepepisteme precheck examples/deepslop --out precheck.jsonl
+npx deepepisteme release-tree examples/ruritania --release 2026.06 --kinds event
+npx deepepisteme release-verify release
 ```
 
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).
@@ -126,6 +130,10 @@ npx deepepisteme precheck examples/deepslop --out precheck.jsonl
 - `serve`: builds the site and serves it over local HTTP (`127.0.0.1`); pass `--desk` to mount the human Verification Desk at `/_desk`.
 - `diff`: prints a canonical semantic diff between two `dataset.json` files (ignoring `meta.generated`).
 - `precheck`: fetches cited source URLs, checks HTTP status and cited excerpts (falling back to Wayback snapshots on dead URLs), and emits JSONL.
+- `release-tree`: runs `check`, then publishes the dataset into a citable file tier under `release/v1/<release>/` (default `<dir>/release/v1/<YYYY.MM>`): per-record wrapper documents (`deepepisteme.api/1.0`, claim/envelope/derived split), cited sources, indexes, bulk JSONL/CSV, the evidence graph (`bulk/evidence-graph.jsonl.gz`: record/source/passage/decision nodes and cites, rests_on, passage_of, republished_by, disputes, supports, decided and domain-link edges), `bulk/dataset.json.gz`, `changes.jsonl` against the previous release when one is found, `manifest.json`, `SHA256SUMS` and `CITATION.cff`, plus `releases.json` and `v1/latest.json` pointers beside the trees. `--kinds` picks the claim kinds shipped (default: every claim kind with records); `--force` rebuilds an existing tree. Hosting and uploading the tree are the adopter's step; the tree itself is immutable once published.
+- `release-verify`: recomputes every hash, checksum and resolution rule in a release tree (or every tree under a `v1/` release root) from the files alone; exits `0` only when the tree verifies clean.
+
+The same publisher is `engine.publish` in code (`deepepisteme/publish` for the standalone verifier and types): `projectRecord`, `recordHash`, `envelopeHash`, `recordsRoot`, `buildReleaseTree`, `writeReleaseTree`. Deployment values (base URL, licence, deployment id) come from `deployment.publish` or per-call options. The JSON Schemas live in `schemas/api/v1/`.
 
 ## Adding a rule
 

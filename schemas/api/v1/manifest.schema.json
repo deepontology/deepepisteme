@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/manifest",
+  "title": "Release manifest",
+  "type": "object",
+  "required": ["schema", "release", "tag", "commit", "dataset_hash", "records_root", "kinds", "counts", "files"],
+  "properties": {
+    "schema": { "enum": ["deepepisteme.api/1.0"] },
+    "release": { "type": "string" },
+    "previous": { "type": ["string", "null"] },
+    "tag": { "type": "string" },
+    "commit": { "type": ["string", "null"] },
+    "cutoff": { "type": ["string", "null"] },
+    "dataset_hash": { "type": "string" },
+    "records_root": { "type": "string" },
+    "lock_hash": { "type": ["string", "null"] },
+    "engine": {
+      "type": "object",
+      "required": ["name", "version", "commit"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"] }
+      }
+    },
+    "kinds": { "type": "array", "items": { "type": "string" } },
+    "counts": { "type": "object" },
+    "basis_counts": { "type": "object" },
+    "review": { "type": "object" },
+    "support_counts": { "type": "object" },
+    "disputes": { "type": "object" },
+    "corrections": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["lines", "sha256", "head", "outcomes"],
+          "properties": {
+            "lines": { "type": "integer" },
+            "sha256": { "type": "string" },
+            "head": { "type": "string" },
+            "outcomes": { "type": "object" }
+          }
+        }
+      ]
+    },
+    "graph": { "type": ["string", "null"] },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "bytes", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "bytes": { "type": "integer" },
+          "sha256": { "type": "string" }
+        }
+      }
+    },
+    "doi": { "type": ["string", "null"] },
+    "concept_doi": { "type": ["string", "null"] },
+    "hash_ledger_rows": { "type": "array" },
+    "withdrawn": { "type": "array" }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/graph-line",
+  "title": "Evidence graph line (bulk export)",
+  "description": "One JSON object per line in bulk/evidence-graph.jsonl.gz. Nodes carry kind and id; edges carry from, to and the relation. The graph export itself is a later phase; this schema pins the line shape now.",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": { "enum": ["node", "edge"] },
+    "kind": { "type": "string" },
+    "id": { "type": "string" },
+    "record_hash": { "type": "string" },
+    "passage_type": { "type": ["string", "null"] },
+    "locator": { "type": ["string", "null"] },
+    "retrieved_at": { "type": ["string", "null"] },
+    "capture_url": { "type": "string" },
+    "capture_missing": { "type": ["string", "null"] },
+    "line_hash": { "type": "string" },
+    "from": { "type": "string" },
+    "to": { "type": "string" },
+    "relation": { "type": "string" },
+    "status": { "type": ["string", "null"] },
+    "state": { "type": "string" },
+    "method": { "type": ["string", "null"] },
+    "actor": { "type": ["string", "null"] },
+    "outcome": { "type": ["string", "null"] },
+    "publisher": { "type": ["string", "null"] },
+    "url": { "type": "string" },
+    "step": { "type": "integer" }
+  }
+}
