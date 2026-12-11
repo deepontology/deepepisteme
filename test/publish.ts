@@ -1,0 +1,304 @@
+/**
+ * test/publish.ts: the release-tree publisher, as a conformance gate.
+ *
+ * The Ruritania example dataset (built by the CLI's own `build` command, so
+ * the input is exactly what an adopter's pipeline produces) publishes
+ * through `engine.publish`, verifies clean from disk, and every emitted
+ * document validates against the JSON Schemas shipped in schemas/api/v1/.
+ * Bites prove the projection refuses a sourceless claim, an unresolved
+ * source and an unlisted field, and that the verifier catches a tampered
+ * record. The CLI commands are spawned too, the way test/cli.ts spawns them.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { createEngine } from '../src/engine.ts';
+import { loadDeployment } from '../src/ops/loader.ts';
+import ruritania from '../examples/ruritania/deployment.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const BIN = join(ROOT, 'bin', 'deepepisteme.js');
+const SCHEMA_DIR = join(ROOT, 'schemas', 'api', 'v1');
+
+let failures = 0;
+let passes = 0;
+
+function assert(name: string, cond: boolean, detail = '') {
+  if (cond) {
+    passes++;
+    console.log(`  ✓ ${name}`);
+  } else {
+    failures++;
+    console.error(`  ✗ ${name}${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+function runCli(args: readonly string[]) {
+  return spawnSync(process.execPath, [BIN, ...args], { cwd: ROOT, encoding: 'utf8' });
+}
+
+// -- a small JSON Schema validator over the subset schemas/api/v1 uses -------
+const schemaCache = new Map<string, Record<string, unknown>>();
+
+function loadSchema(file: string): Record<string, unknown> {
+  const cached = schemaCache.get(file);
+  if (cached) return cached;
+  const parsed = JSON.parse(readFileSync(join(SCHEMA_DIR, file), 'utf8')) as Record<string, unknown>;
+  schemaCache.set(file, parsed);
+  return parsed;
+}
+
+function typeOf(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  if (typeof v === 'number') return Number.isInteger(v) ? 'integer' : 'number';
+  return typeof v;
+}
+
+function validate(value: unknown, schema: Record<string, unknown>, path: string, errors: string[]): void {
+  if (typeof schema.$ref === 'string') {
+    const ref = schema.$ref;
+    if (ref.startsWith('#')) {
+      // Internal refs are not used by these schemas; treat as a test bug.
+      errors.push(`${path}: unsupported internal $ref ${ref}`);
+      return;
+    }
+    validate(value, loadSchema(ref), path, errors);
+    return;
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const ok = (schema.anyOf as Record<string, unknown>[]).some((sub) => {
+      const probe: string[] = [];
+      validate(value, sub, path, probe);
+      return probe.length === 0;
+    });
+    if (!ok) errors.push(`${path}: matches no anyOf branch`);
+    return;
+  }
+  if ('const' in schema && value !== schema.const) {
+    errors.push(`${path}: expected const ${JSON.stringify(schema.const)}, got ${JSON.stringify(value)}`);
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    errors.push(`${path}: ${JSON.stringify(value)} is not in enum ${JSON.stringify(schema.enum)}`);
+  }
+  const typeSpec = schema.type;
+  if (typeof typeSpec === 'string' || Array.isArray(typeSpec)) {
+    const wanted = Array.isArray(typeSpec) ? typeSpec : [typeSpec];
+    const actual = typeOf(value);
+    const ok =
+      wanted.includes(actual) ||
+      (actual === 'integer' && wanted.includes('number')) ||
+      (wanted.includes('integer') && actual === 'number' && Number.isInteger(value as number));
+    if (!ok) errors.push(`${path}: type is ${actual}, expected ${wanted.join('|')}`);
+    return;
+  }
+  if (isObj(schema.properties) || Array.isArray(schema.required)) {
+    if (!isObj(value)) {
+      errors.push(`${path}: expected object, got ${typeOf(value)}`);
+      return;
+    }
+    for (const req of (schema.required as string[] | undefined) ?? []) {
+      if (!(req in value)) errors.push(`${path}: missing required ${req}`);
+    }
+    const props = isObj(schema.properties) ? schema.properties : {};
+    for (const [key, sub] of Object.entries(props)) {
+      if (key in value) validate(value[key], sub as Record<string, unknown>, `${path}.${key}`, errors);
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!(key in props)) errors.push(`${path}: additional property ${key} is not allowed`);
+      }
+    }
+    return;
+  }
+  if (isObj(schema.items) && Array.isArray(value)) {
+    value.forEach((item, i) => validate(item, schema.items as Record<string, unknown>, `${path}[${i}]`, errors));
+  }
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function schemaErrors(value: unknown, file: string): string[] {
+  const errors: string[] = [];
+  validate(value, loadSchema(file), '$', errors);
+  return errors;
+}
+
+// -- build the Ruritania dataset through the CLI build ------------------------
+const work = mkdtempSync(join(tmpdir(), 'deepepisteme-publish-'));
+try {
+  const distDir = join(work, 'dist');
+  const buildRun = runCli(['build', 'examples/ruritania', '--out', distDir]);
+  assert('cli build exits 0 for the conformance dataset', buildRun.status === 0, `${buildRun.status} ${buildRun.stdout}${buildRun.stderr}`);
+
+  const dataset = JSON.parse(readFileSync(join(distDir, 'dataset.json'), 'utf8')) as Record<string, unknown>;
+  const loaded = await loadDeployment(join(ROOT, 'examples', 'ruritania'));
+  const engine = loaded.engine;
+  const events = dataset.event as Record<string, unknown>[];
+  assert('ruritania dataset carries events', Array.isArray(events) && events.length > 0, `${events?.length}`);
+  const firstEvent = events[0] as Record<string, unknown>;
+
+  // -- API projection + schemas ----------------------------------------------
+  const options = {
+    release: '2026.06',
+    kinds: ['event'],
+    baseUrl: 'https://data.example.invalid',
+    commit: '0'.repeat(40),
+    engineVersion: '2.0.0'
+  } as const;
+  const files = engine.publish.buildReleaseTree(dataset, options);
+  assert('tree carries the manifest and checksums', files.has('manifest.json') && files.has('SHA256SUMS'));
+  assert('tree carries one file per event', events.every((e) => files.has(`events/${e.id}.json`)));
+  assert('tree carries the index and bulk files', files.has('events/index.json') && files.has('bulk/events.jsonl.gz') && files.has('bulk/events.csv.gz'));
+
+  const manifest = JSON.parse(files.get('manifest.json')?.toString('utf8') ?? '{}') as Record<string, unknown>;
+  assert('manifest schema validates', schemaErrors(manifest, 'manifest.schema.json').length === 0, schemaErrors(manifest, 'manifest.schema.json').join('; '));
+  assert('manifest corrections is null without a register', manifest.corrections === null);
+  assert('manifest names the commit and release', manifest.release === '2026.06' && manifest.commit === '0'.repeat(40));
+
+  let wrapperOk = true;
+  let recordOk = true;
+  let sourceOk = true;
+  for (const [path, bytes] of files) {
+    if (!path.endsWith('.json')) continue;
+    const doc = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+    if (path === 'manifest.json' || path.startsWith('bulk/')) continue;
+    const werr = schemaErrors(doc, 'wrapper.schema.json');
+    if (werr.length) {
+      wrapperOk = false;
+      console.error(`    wrapper ${path}: ${werr.join('; ')}`);
+    }
+    if (path.startsWith('events/') && path !== 'events/index.json') {
+      const rerr = schemaErrors(doc.data, 'claim-record.schema.json');
+      if (rerr.length) {
+        recordOk = false;
+        console.error(`    record ${path}: ${rerr.join('; ')}`);
+      }
+    }
+    if (path.startsWith('sources/')) {
+      const serr = schemaErrors(doc.data, 'source-record.schema.json');
+      if (serr.length) {
+        sourceOk = false;
+        console.error(`    source ${path}: ${serr.join('; ')}`);
+      }
+    }
+  }
+  assert('every document matches the wrapper schema', wrapperOk);
+  assert('every event record matches the claim-record schema', recordOk);
+  assert('every source record matches the source-record schema', sourceOk);
+
+  const csvHead = gunzipSync(files.get('bulk/events.csv.gz') as Buffer).toString('utf8').split('\n')[0] ?? '';
+  assert('csv header carries basis', csvHead.includes(',basis,'));
+
+  // -- write + verify ----------------------------------------------------------
+  const treeDir = join(work, 'tree');
+  const written = engine.publish.writeReleaseTree(dataset, { ...options, outDir: treeDir });
+  assert('writeReleaseTree writes to disk', existsSync(join(treeDir, 'manifest.json')));
+  assert('writeReleaseTree reports counts', written.counts['events'] === events.length, JSON.stringify(written.counts));
+  const verified = engine.publish.verifyReleaseTree(treeDir);
+  assert('verifier passes the ruritania tree', verified.errors.length === 0, verified.errors.join('; '));
+
+  const victim = join(treeDir, 'events', `${firstEvent.id}.json`);
+  const original = readFileSync(victim, 'utf8');
+  writeFileSync(victim, original.replace('deepepisteme.api/1.0', 'deepepisteme.api/9.9'));
+  assert('verifier catches a tampered record', engine.publish.verifyReleaseTree(treeDir).errors.length > 0);
+  writeFileSync(victim, original);
+
+  // -- default kinds: every claim kind with records ----------------------------
+  const allFiles = engine.publish.buildReleaseTree(dataset, { ...options, kinds: undefined });
+  const allManifest = JSON.parse(allFiles.get('manifest.json')?.toString('utf8') ?? '{}') as {
+    kinds?: string[];
+    corrections?: unknown;
+  };
+  assert(
+    'default kinds ship every claim kind with records',
+    Array.isArray(allManifest.kinds) && allManifest.kinds.length > 1 && allManifest.kinds.includes('event'),
+    JSON.stringify(allManifest.kinds)
+  );
+  const allDir = join(work, 'tree-all');
+  engine.publish.writeReleaseTree(dataset, { ...options, outDir: allDir });
+  assert('default-kinds tree verifies clean', engine.publish.verifyReleaseTree(allDir).errors.length === 0, engine.publish.verifyReleaseTree(allDir).errors.slice(0, 3).join('; '));
+
+  // -- bites -------------------------------------------------------------------
+  const sourceById = new Map(
+    (dataset.source as Record<string, unknown>[]).map((s) => [String(s.id), s])
+  );
+  const projectOpts = {
+    release: '2026.06',
+    baseUrl: 'https://data.example.invalid',
+    sourceById
+  };
+
+  let threw = '';
+  try {
+    engine.publish.projectRecord('event', { ...firstEvent, sources: [] }, projectOpts);
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  assert('a sourceless claim is refused', /cites no source/.test(threw), threw);
+
+  threw = '';
+  try {
+    engine.publish.projectRecord('event', { ...firstEvent, unpublished_note: 'x' }, projectOpts);
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  assert('an unlisted field is refused', /allowlist/.test(threw), threw);
+
+  threw = '';
+  try {
+    engine.publish.projectRecord('event', { ...firstEvent, sources: ['no-such-source'] }, projectOpts);
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  assert('an unresolved source is refused', /unknown source/.test(threw), threw);
+
+  const projected = engine.publish.projectRecord('event', firstEvent, projectOpts);
+  assert('projection recomputes its own hash', projected.record_hash === engine.publish.recordHash('event', String(projected.id), projected.claim, projected.envelope));
+  const env = projected.envelope as Record<string, unknown>;
+  const support = env.support as Record<string, unknown>[];
+  assert(
+    'support is one unchecked entry per cited source',
+    support.length === (env.sources as string[]).length && support.every((s) => s.state === 'unchecked')
+  );
+
+  // -- deployment publish defaults ---------------------------------------------
+  const custom = createEngine({
+    ...ruritania,
+    publish: { baseUrl: 'https://data.custom.invalid', deploymentId: 'custom-x' }
+  });
+  const customRecord = custom.publish.projectRecord('event', firstEvent, { release: '2026.06', sourceById });
+  assert('deployment.publish defaults reach the projection', String(customRecord.url).startsWith('https://data.custom.invalid/v1/'), String(customRecord.url));
+
+  // -- CLI end to end ------------------------------------------------------------
+  const cliTree = join(work, 'release', 'v1', '2026.06');
+  mkdirSync(join(work, 'release', 'v1'), { recursive: true });
+  const treeRun = runCli([
+    'release-tree',
+    'examples/ruritania',
+    '--release',
+    '2026.06',
+    '--kinds',
+    'event',
+    '--out',
+    cliTree
+  ]);
+  assert('cli release-tree exits 0', treeRun.status === 0, `${treeRun.status} ${treeRun.stdout}${treeRun.stderr}`);
+  const verifyRun = runCli(['release-verify', join(work, 'release')]);
+  assert('cli release-verify exits 0 on the release root', verifyRun.status === 0, `${verifyRun.status} ${verifyRun.stdout}${verifyRun.stderr}`);
+  const verifyTreeRun = runCli(['release-verify', cliTree]);
+  assert('cli release-verify exits 0 on one tree', verifyTreeRun.status === 0, `${verifyTreeRun.status} ${verifyTreeRun.stdout}${verifyTreeRun.stderr}`);
+  const verifyBadRun = runCli(['release-verify', work]);
+  assert('cli release-verify exits 2 without a tree', verifyBadRun.status === 2, `${verifyBadRun.status}`);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+console.log(`\n${passes}/${passes + failures} checks passed\n`);
+if (failures) process.exit(1);

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/wrapper",
+  "title": "Release file wrapper",
+  "type": "object",
+  "required": ["schema", "deployment", "release", "license", "data"],
+  "properties": {
+    "schema": { "enum": ["deepepisteme.api/1.0"] },
+    "deployment": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "jurisdiction": { "type": "string" }
+      }
+    },
+    "release": {
+      "type": "object",
+      "required": ["id", "dataset_hash", "commit", "doi", "concept_doi", "manifest"],
+      "properties": {
+        "id": { "type": "string" },
+        "dataset_hash": { "type": "string" },
+        "commit": { "type": ["string", "null"] },
+        "doi": { "type": ["string", "null"] },
+        "concept_doi": { "type": ["string", "null"] },
+        "manifest": { "type": "string" }
+      }
+    },
+    "license": {
+      "type": "object",
+      "required": ["id", "url", "attribution"],
+      "properties": {
+        "id": { "type": "string" },
+        "url": { "type": "string" },
+        "attribution": { "type": "string" }
+      }
+    },
+    "data": {},
+    "page": {
+      "type": "object",
+      "required": ["limit", "next", "total"],
+      "properties": {
+        "limit": { "type": "integer" },
+        "next": { "type": ["string", "null"] },
+        "total": { "type": "integer" }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/graph-line",
+  "title": "Evidence graph line (bulk export)",
+  "description": "One JSON object per line in bulk/evidence-graph.jsonl.gz. Nodes carry kind and id; edges carry from, to and the relation. The graph export itself is a later phase; this schema pins the line shape now.",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": { "enum": ["node", "edge"] },
+    "kind": { "type": "string" },
+    "id": { "type": "string" },
+    "record_hash": { "type": "string" },
+    "from": { "type": "string" },
+    "to": { "type": "string" },
+    "relation": { "type": "string" }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deepepisteme.api/1.0/claim-record",
+  "title": "Published record (claim kind or generic kind)",
+  "type": "object",
+  "required": ["kind", "id", "record_hash", "claim", "envelope"],
+  "properties": {
+    "kind": { "type": "string" },
+    "id": { "type": "string" },
+    "url": { "type": "string" },
+    "page": { "type": "string" },
+    "record_hash": { "type": "string" },
+    "envelope_hash": { "type": ["string", "null"] },
+    "claim": { "type": "object" },
+    "envelope": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["basis", "basis_derived", "confidence", "verification", "disputes", "sources", "evidence", "support"],
+          "properties": {
+            "basis": { "enum": ["documented", "reported", "inferred", "unsubstantiated"] },
+            "basis_derived": { "enum": ["documented", "reported", "inferred", "unsubstantiated"] },
+            "basis_override_reason": { "type": ["string", "null"] },
+            "confidence": { "enum": ["A", "B", "C", "D", null] },
+            "verification": { "type": "string" },
+            "source_relation": { "type": ["string", "null"] },
+            "independence": { "type": ["integer", "null"] },
+            "attributed_to": { "type": ["string", "null"] },
+            "reasoning": { "type": ["string", "null"] },
+            "falsifiable_by": { "type": ["string", "null"] },
+            "review": { "type": ["object", "null"] },
+            "disputes": { "type": "array" },
+            "sources": { "type": "array", "items": { "type": "string" } },
+            "source_exception": {
+              "anyOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "required": ["entry", "reason", "expires"],
+                  "properties": {
+                    "register": { "type": ["string", "null"] },
+                    "entry": { "type": "string" },
+                    "reason": { "type": "string" },
+                    "expires": { "type": "string" }
+                  }
+                }
+              ]
+            },
+            "evidence": { "type": "array" },
+            "support": { "type": "array", "items": { "$ref": "support-entry.schema.json" } }
+          }
+        }
+      ]
+    },
+    "sources": { "type": "array" },
+    "translations": { "type": "object" },
+    "corrections": {
+      "type": "object",
+      "required": ["count", "lines", "register"],
+      "properties": {
+        "count": { "type": "integer" },
+        "lines": { "type": "array" },
+        "register": { "type": ["string", "null"] }
+      }
+    },
+    "derived": { "type": "object" }
+  }
+}
