@@ -1,11 +1,15 @@
 {
   "name": "deepepisteme",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "license": "MIT",
   "type": "module",
   "description": "DeepEpisteme - reusable epistemic infrastructure for evidence-graded corpora. Tunisia is the first deployment.",
   "engines": {
     "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/deepontology/deepepisteme"
   },
   "files": [
     "bin",

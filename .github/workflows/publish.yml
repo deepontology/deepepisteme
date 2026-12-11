@@ -1,0 +1,45 @@
+name: Publish
+
+# npm Trusted Publishing (OIDC): no stored registry token anywhere.
+#
+# Stage-only publishing is deliberate. `npm stage publish` uploads the
+# package as a staged release that waits for an owner approval (granted
+# with 2FA) on npmjs.com before it goes live. For a rarely released
+# package whose owner is present at release time that is the
+# maximum-security posture: a compromised workflow run cannot publish
+# unattended, and there is no long-lived token to steal. If a future
+# release ever needs unattended publishing, swap the publish step for
+# the commented direct line.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # Trusted publishing needs npm >= 11.5.1. Node 24 bundles a recent
+      # npm, but guard explicitly so an image or action change cannot
+      # silently downgrade the publisher below the trusted-publishing floor.
+      - name: Guard npm version for trusted publishing
+        run: |
+          npm install -g npm@latest
+          node -e "const v=require('child_process').execSync('npm --version').toString().trim().split('.').map(Number); if(!(v[0]>11||(v[0]===11&&v[1]>=5))){console.error('npm >= 11.5.1 required, got '+v.join('.'));process.exit(1)} console.log('npm '+v.join('.'))"
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - name: Stage publish (owner approves on npmjs.com)
+        run: npm stage publish --access public
+        # Direct alternative (unattended publishing): npm publish --access public
