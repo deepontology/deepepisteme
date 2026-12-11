@@ -35,7 +35,7 @@ import { precheckSources, type PrecheckSource } from './ops/precheck.ts';
 import { buildSite } from './site/build.ts';
 import { startSiteServer } from './site/serve.ts';
 import { verifyReleaseTree } from './publish/verify.ts';
-import { previousHashesFromTree } from './publish/publish.ts';
+import { compareReleaseIds, previousHashesFromTree } from './publish/publish.ts';
 
 // The first line stays byte-identical for callers that match on the
 // original check and build usage. The lines after it list the rest.
@@ -643,18 +643,6 @@ async function runPrecheck(
     console.log(`  ✓ prechecked ${lines.length} source(s) written to ${opts.outFile}`);
   } else {
     process.stdout.write(jsonl);
-  }
-  return 0;
-}
-
-/** Release-id ordering: YYYY.MM[.N] compared numerically, so 2026.12.10 sorts after 2026.12.9. */
-function compareReleaseIds(a: string, b: string): number {
-  const parts = (s: string): number[] => s.split('.').map((p) => Number.parseInt(p, 10) || 0);
-  const pa = parts(a);
-  const pb = parts(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
   }
   return 0;
 }
