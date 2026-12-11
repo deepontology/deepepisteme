@@ -182,6 +182,8 @@ export interface BuildReleaseOptions {
   derivedFields?: readonly string[];
   collectionNames?: Readonly<Record<string, string>>;
   corrections?: string | Buffer | null;
+  /** Emit bulk/evidence-graph.jsonl.gz. Defaults to true. */
+  graph?: boolean;
   changelog?: string | null;
   codeLicense?: string | null;
   dataLicense?: string | null;
@@ -301,6 +303,7 @@ interface CorrectionsInfo {
   head: string;
   outcomes: Record<string, number>;
   byRecord: Map<string, Record<string, unknown>[]>;
+  decisions: { id: string; outcome: string | null; lineHash: string }[];
   bytes: Buffer;
 }
 
@@ -315,6 +318,7 @@ function parseCorrections(input: string | Buffer): CorrectionsInfo {
   const text = bytes.toString('utf8');
   const rawLines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   const byRecord = new Map<string, Record<string, unknown>[]>();
+  const decisions: CorrectionsInfo['decisions'] = [];
   const outcomes: Record<string, number> = {};
   let head = `sha256:${sha256Hex('')}`;
   rawLines.forEach((line, i) => {
@@ -324,6 +328,9 @@ function parseCorrections(input: string | Buffer): CorrectionsInfo {
       parsed = JSON.parse(line) as Record<string, unknown>;
     } catch {
       throw new Error(`publish: corrections register line ${i + 1} is not JSON`);
+    }
+    if (str(parsed.id)) {
+      decisions.push({ id: str(parsed.id) as string, outcome: str(parsed.outcome) ?? null, lineHash: head });
     }
     if (str(parsed.outcome)) {
       const key = str(parsed.outcome) as string;
@@ -342,7 +349,7 @@ function parseCorrections(input: string | Buffer): CorrectionsInfo {
       byRecord.set(targetId, list);
     }
   });
-  return { lines: rawLines.length, sha256: `sha256:${sha256Hex(bytes)}`, head, outcomes, byRecord, bytes };
+  return { lines: rawLines.length, sha256: `sha256:${sha256Hex(bytes)}`, head, outcomes, byRecord, decisions, bytes };
 }
 
 export function createPublish(ctx: PublishContext): Publish {
@@ -806,6 +813,7 @@ export function createPublish(ctx: PublishContext): Publish {
     // Cited sources, gathered over the projected records below.
     const includedSources = new Set<string>();
     const citedBy = new Map<string, string[]>();
+    const graphRecords: Record<string, unknown>[] = [];
 
     for (const kind of kindNames) {
       const plural = collectionOf(kind, options.collectionNames);
@@ -838,7 +846,15 @@ export function createPublish(ctx: PublishContext): Publish {
           for (const d of arr(env.disputes) as Record<string, unknown>[]) {
             if (str(d.source)) includedSources.add(str(d.source) as string);
           }
+        } else {
+          const claimSources = arr((rec.claim as Record<string, unknown>)?.sources);
+          for (const sid of claimSources) {
+            if (typeof sid !== 'string') continue;
+            includedSources.add(sid);
+            citedBy.set(sid, [...(citedBy.get(sid) ?? []), `${kind}/${rec.id}`]);
+          }
         }
+        graphRecords.push(rec);
         files.set(`${plural}/${rec.id}.json`, Buffer.from(JSON.stringify(wrap(wrapCtx, rec), null, 2) + '\n', 'utf8'));
       }
 
@@ -970,6 +986,169 @@ export function createPublish(ctx: PublishContext): Publish {
     }
     counts.sources = sourceRecords.length;
 
+    // Evidence graph: nodes for every shipped record, source, evidence
+    // passage and correction decision, edges for cites, support, disputes,
+    // rests_on, passage_of, republished_by, decided and the domain links.
+    // Every endpoint resolves inside this tree: domain edges are emitted
+    // only when the record they name shipped in this release. Passage
+    // nodes carry no passage text, so the graph stays small. Lineage steps
+    // beyond the originator become republished_by self-edges on the passage
+    // carrying publisher, url and step, because lineage steps are not
+    // records or sources with nodes of their own.
+    let graphRel: string | null = null;
+    if (options.graph !== false) {
+      const shipped = new Map<string, Set<string>>();
+      const idKinds = new Map<string, string[]>();
+      for (const rec of graphRecords) {
+        const kind = String(rec.kind);
+        const id = String(rec.id);
+        if (!shipped.has(kind)) shipped.set(kind, new Set());
+        shipped.get(kind)?.add(id);
+        idKinds.set(id, [...(idKinds.get(id) ?? []), kind]);
+      }
+      const has = (kind: string, id: string): boolean => shipped.get(kind)?.has(id) ?? false;
+      const sourcePub = new Map(
+        sourceRecords.map((s) => [String(s.id), isRecord(s.source) ? s.source : {}] as const)
+      );
+      const nodes: Record<string, unknown>[] = [];
+      const edges: Record<string, unknown>[] = [];
+      for (const rec of graphRecords) {
+        nodes.push({ type: 'node', kind: rec.kind, id: rec.id, record_hash: rec.record_hash });
+      }
+      for (const src of sourceRecords) {
+        nodes.push({ type: 'node', kind: 'source', id: src.id, record_hash: src.record_hash });
+      }
+      for (const decision of correctionsInfo?.decisions ?? []) {
+        nodes.push({ type: 'node', kind: 'decision', id: decision.id, line_hash: decision.lineHash });
+      }
+      for (const rec of graphRecords) {
+        const kind = String(rec.kind);
+        const id = String(rec.id);
+        const ref = `${kind}/${id}`;
+        const claim = isRecord(rec.claim) ? rec.claim : {};
+        const env = isRecord(rec.envelope) ? rec.envelope : null;
+        if (env) {
+          for (const sid of arr(env.sources) as string[]) {
+            edges.push({ type: 'edge', relation: 'cites', from: ref, to: `source/${sid}` });
+          }
+          for (const s of arr(env.support) as Record<string, unknown>[]) {
+            edges.push({
+              type: 'edge',
+              relation: 'supports',
+              from: ref,
+              to: `source/${String(s.source)}`,
+              state: s.state ?? null,
+              method: s.method ?? null,
+              actor: s.actor ?? null
+            });
+          }
+          for (const d of arr(env.disputes) as Record<string, unknown>[]) {
+            if (str(d.source)) {
+              edges.push({
+                type: 'edge',
+                relation: 'disputes',
+                from: ref,
+                to: `source/${str(d.source)}`,
+                status: str(d.status) ?? null
+              });
+            }
+          }
+          const evidence = arr(env.evidence).filter(isRecord) as Record<string, unknown>[];
+          evidence.forEach((entry, n) => {
+            const passageId = `${ref}#e${n}`;
+            nodes.push({
+              type: 'node',
+              kind: 'passage',
+              id: passageId,
+              passage_type: entry.passage_type ?? null,
+              locator: entry.locator ?? null,
+              retrieved_at: entry.retrieved_at ?? null,
+              ...(str(entry.capture_url)
+                ? { capture_url: entry.capture_url }
+                : { capture_missing: str(entry.capture_missing) ?? null })
+            });
+            edges.push({ type: 'edge', relation: 'rests_on', from: ref, to: passageId });
+            const lineage = arr(entry.lineage).filter(isRecord) as Record<string, unknown>[];
+            const capture = str(entry.capture_url);
+            const originUrl = str(lineage[0]?.url);
+            let matched: string | null = null;
+            for (const sid of arr(env.sources) as string[]) {
+              const sp = sourcePub.get(sid);
+              if (!sp) continue;
+              if (
+                (capture !== undefined && (sp.url === capture || sp.archive_url === capture)) ||
+                (originUrl !== undefined && sp.url === originUrl)
+              ) {
+                matched = sid;
+                break;
+              }
+            }
+            if (matched !== null) {
+              edges.push({ type: 'edge', relation: 'passage_of', from: passageId, to: `source/${matched}` });
+            }
+            lineage.slice(1).forEach((step, i) => {
+              edges.push({
+                type: 'edge',
+                relation: 'republished_by',
+                from: passageId,
+                to: passageId,
+                publisher: step.publisher ?? null,
+                ...(str(step.url) ? { url: step.url } : {}),
+                step: i + 1
+              });
+            });
+          });
+          for (const line of correctionsInfo?.byRecord.get(id) ?? []) {
+            const lineId = str(line.id);
+            if (lineId) {
+              edges.push({
+                type: 'edge',
+                relation: 'decided',
+                from: ref,
+                to: lineId,
+                outcome: str(line.outcome) ?? null
+              });
+            }
+          }
+        }
+        const holder = str(claim.holder);
+        if (holder && has('person', holder)) {
+          edges.push({ type: 'edge', relation: 'holds', from: `person/${holder}`, to: ref });
+        }
+        const roleId = str(claim.role);
+        if (roleId && has('role', roleId)) {
+          edges.push({ type: 'edge', relation: 'of_role', from: ref, to: `role/${roleId}` });
+        }
+        for (const actor of arr(claim.actors)) {
+          if (typeof actor === 'string' && has('person', actor)) {
+            edges.push({ type: 'edge', relation: 'actor_in', from: ref, to: `person/${actor}` });
+          }
+        }
+        for (const inst of arr(claim.institutions)) {
+          if (typeof inst === 'string' && has('institution', inst)) {
+            edges.push({ type: 'edge', relation: 'institution_in', from: ref, to: `institution/${inst}` });
+          }
+        }
+        for (const relation of ['from', 'to'] as const) {
+          const endpoint = str(claim[relation]);
+          if (!endpoint) continue;
+          const kinds = idKinds.get(endpoint) ?? [];
+          if (kinds.length === 1) {
+            edges.push({ type: 'edge', relation, from: ref, to: `${kinds[0]}/${endpoint}` });
+          }
+        }
+      }
+      nodes.sort((a, b) => `${String(a.kind)}\0${String(a.id)}`.localeCompare(`${String(b.kind)}\0${String(b.id)}`));
+      const edgeKey = (e: Record<string, unknown>): string =>
+        [e.relation, e.from, e.to, e.state ?? '', e.status ?? '', e.outcome ?? '', e.publisher ?? '', e.step ?? '']
+          .map(String)
+          .join('\0');
+      edges.sort((a, b) => edgeKey(a).localeCompare(edgeKey(b)));
+      const graphText = [...nodes, ...edges].map((l) => JSON.stringify(l)).join('\n') + (nodes.length || edges.length ? '\n' : '');
+      files.set('bulk/evidence-graph.jsonl.gz', gzipDeterministic(Buffer.from(graphText, 'utf8')));
+      graphRel = 'bulk/evidence-graph.jsonl.gz';
+    }
+
     if (options.changelog) files.set('api-changelog.md', Buffer.from(options.changelog, 'utf8'));
     if (options.codeLicense) files.set('LICENSE', Buffer.from(options.codeLicense, 'utf8'));
     if (options.dataLicense) files.set('data/LICENSE', Buffer.from(options.dataLicense, 'utf8'));
@@ -1049,6 +1228,7 @@ export function createPublish(ctx: PublishContext): Publish {
             outcomes: correctionsInfo.outcomes
           }
         : null,
+      graph: graphRel,
       files: manifestFiles,
       doi: options.doi ?? null,
       concept_doi: options.conceptDoi ?? null,

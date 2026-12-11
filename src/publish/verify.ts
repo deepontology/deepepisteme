@@ -96,6 +96,158 @@ export interface VerifyResult {
   counts: Readonly<Record<string, number>>;
 }
 
+type GraphRecord = {
+  kind: string;
+  id: string;
+  claim: Record<string, unknown>;
+  envelope: unknown;
+  record_hash: unknown;
+};
+type GraphSource = { id: string; record_hash: unknown; url: unknown; archive_url: unknown };
+
+function arrOf(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function strOf(v: unknown): string | undefined {
+  return typeof v === 'string' && v !== '' ? v : undefined;
+}
+
+/**
+ * The expected evidence graph, derived from the shipped record files alone.
+ * This mirrors the builder's derivation rule for rule (nodes for records,
+ * sources, passages and decisions; cites, supports, disputes, rests_on,
+ * passage_of by capture/origin URL identity against cited sources,
+ * republished_by self-edges per lineage step beyond the originator, decided
+ * edges from register targets, and domain links only to shipped records),
+ * written again here so a builder drift fails verification.
+ */
+function expectedGraphLines(
+  records: GraphRecord[],
+  sources: GraphSource[],
+  correctionsBytes: Buffer | null,
+  fail: (m: string) => void
+): Record<string, unknown>[] {
+  const shipped = new Map<string, Set<string>>();
+  const idKinds = new Map<string, string[]>();
+  for (const r of records) {
+    if (!shipped.has(r.kind)) shipped.set(r.kind, new Set());
+    shipped.get(r.kind)?.add(r.id);
+    idKinds.set(r.id, [...(idKinds.get(r.id) ?? []), r.kind]);
+  }
+  const has = (kind: string, id: string): boolean => shipped.get(kind)?.has(id) ?? false;
+  const sourcePub = new Map(sources.map((s) => [s.id, s] as const));
+
+  const decisions: { id: string; outcome: string | null; lineHash: string }[] = [];
+  const byTarget = new Map<string, Record<string, unknown>[]>();
+  if (correctionsBytes !== null) {
+    correctionsBytes
+      .toString('utf8')
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== '')
+      .forEach((line) => {
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          fail('corrections.jsonl line does not parse as JSON');
+          return;
+        }
+        if (strOf(parsed.id)) {
+          decisions.push({ id: strOf(parsed.id) as string, outcome: strOf(parsed.outcome) ?? null, lineHash: `sha256:${sha256Hex(line)}` });
+        }
+        const target = isObject(parsed.target) ? parsed.target : null;
+        const targetId =
+          typeof parsed.target === 'string' ? parsed.target : target !== null && strOf(target.id) ? (strOf(target.id) as string) : strOf(parsed.target_id);
+        if (targetId) byTarget.set(targetId, [...(byTarget.get(targetId) ?? []), parsed]);
+      });
+  }
+
+  const nodes: Record<string, unknown>[] = [];
+  const edges: Record<string, unknown>[] = [];
+  for (const r of records) nodes.push({ type: 'node', kind: r.kind, id: r.id, record_hash: r.record_hash });
+  for (const s of sources) nodes.push({ type: 'node', kind: 'source', id: s.id, record_hash: s.record_hash });
+  for (const d of decisions) nodes.push({ type: 'node', kind: 'decision', id: d.id, line_hash: d.lineHash });
+
+  for (const rec of records) {
+    const ref = `${rec.kind}/${rec.id}`;
+    const env = isObject(rec.envelope) ? rec.envelope : null;
+    if (env) {
+      for (const sid of arrOf(env.sources) as string[]) {
+        edges.push({ type: 'edge', relation: 'cites', from: ref, to: `source/${sid}` });
+      }
+      for (const s of arrOf(env.support) as Record<string, unknown>[]) {
+        if (!isObject(s)) continue;
+        edges.push({ type: 'edge', relation: 'supports', from: ref, to: `source/${String(s.source)}`, state: s.state ?? null, method: s.method ?? null, actor: s.actor ?? null });
+      }
+      for (const d of arrOf(env.disputes) as Record<string, unknown>[]) {
+        if (isObject(d) && strOf(d.source)) {
+          edges.push({ type: 'edge', relation: 'disputes', from: ref, to: `source/${strOf(d.source)}`, status: strOf(d.status) ?? null });
+        }
+      }
+      const evidence = arrOf(env.evidence).filter(isObject) as Record<string, unknown>[];
+      evidence.forEach((entry, n) => {
+        const passageId = `${ref}#e${n}`;
+        nodes.push({
+          type: 'node',
+          kind: 'passage',
+          id: passageId,
+          passage_type: entry.passage_type ?? null,
+          locator: entry.locator ?? null,
+          retrieved_at: entry.retrieved_at ?? null,
+          ...(strOf(entry.capture_url) ? { capture_url: entry.capture_url } : { capture_missing: strOf(entry.capture_missing) ?? null })
+        });
+        edges.push({ type: 'edge', relation: 'rests_on', from: ref, to: passageId });
+        const lineage = arrOf(entry.lineage).filter(isObject) as Record<string, unknown>[];
+        const capture = strOf(entry.capture_url);
+        const originUrl = strOf(lineage[0]?.url);
+        let matched: string | null = null;
+        for (const sid of arrOf(env.sources) as string[]) {
+          const sp = sourcePub.get(sid);
+          if (!sp) continue;
+          if ((capture !== undefined && (sp.url === capture || sp.archive_url === capture)) || (originUrl !== undefined && sp.url === originUrl)) {
+            matched = sid;
+            break;
+          }
+        }
+        if (matched !== null) edges.push({ type: 'edge', relation: 'passage_of', from: passageId, to: `source/${matched}` });
+        lineage.slice(1).forEach((step, i) => {
+          edges.push({
+            type: 'edge',
+            relation: 'republished_by',
+            from: passageId,
+            to: passageId,
+            publisher: step.publisher ?? null,
+            ...(strOf(step.url) ? { url: step.url } : {}),
+            step: i + 1
+          });
+        });
+      });
+      for (const line of byTarget.get(rec.id) ?? []) {
+        const lineId = strOf(line.id);
+        if (lineId) edges.push({ type: 'edge', relation: 'decided', from: ref, to: lineId, outcome: strOf(line.outcome) ?? null });
+      }
+    }
+    const holder = strOf(rec.claim.holder);
+    if (holder && has('person', holder)) edges.push({ type: 'edge', relation: 'holds', from: `person/${holder}`, to: ref });
+    const roleId = strOf(rec.claim.role);
+    if (roleId && has('role', roleId)) edges.push({ type: 'edge', relation: 'of_role', from: ref, to: `role/${roleId}` });
+    for (const actor of arrOf(rec.claim.actors)) {
+      if (typeof actor === 'string' && has('person', actor)) edges.push({ type: 'edge', relation: 'actor_in', from: ref, to: `person/${actor}` });
+    }
+    for (const inst of arrOf(rec.claim.institutions)) {
+      if (typeof inst === 'string' && has('institution', inst)) edges.push({ type: 'edge', relation: 'institution_in', from: ref, to: `institution/${inst}` });
+    }
+    for (const relation of ['from', 'to'] as const) {
+      const endpoint = strOf(rec.claim[relation]);
+      if (!endpoint) continue;
+      const kinds = idKinds.get(endpoint) ?? [];
+      if (kinds.length === 1) edges.push({ type: 'edge', relation, from: ref, to: `${kinds[0]}/${endpoint}` });
+    }
+  }
+  return [...nodes, ...edges];
+}
+
 export function verifyReleaseTree(dir: string): VerifyResult {
   const errors: string[] = [];
   const fail = (m: string): void => {
@@ -201,6 +353,8 @@ export function verifyReleaseTree(dir: string): VerifyResult {
   const counts: Record<string, number> = {};
   const basisCounts: Record<string, number> = { documented: 0, reported: 0, inferred: 0, unsubstantiated: 0 };
   const recordLines: string[] = [];
+  const graphRecords: { kind: string; id: string; claim: Record<string, unknown>; envelope: unknown; record_hash: unknown }[] = [];
+  const graphSources: { id: string; record_hash: unknown; url: unknown; archive_url: unknown }[] = [];
   const fileExistsForRef = (ref: string): boolean => {
     const slash = ref.indexOf('/');
     if (slash <= 0) return false;
@@ -247,6 +401,7 @@ export function verifyReleaseTree(dir: string): VerifyResult {
       if (data.record_hash !== expectHash) fail(`${relPath}: record_hash does not recompute`);
       hashById.set(id, String(data.record_hash));
       recordLines.push(`${kind}/${id} ${data.record_hash}`);
+      graphRecords.push({ kind, id, claim, envelope: envelopeRaw, record_hash: data.record_hash });
 
       for (const key of Object.keys(claim)) {
         if (key === 'id' || ENVELOPE_FIELD_SET.has(key) || DERIVED_KEYS.has(key) || /_(?:[a-z]{2})_by$/.test(key)) {
@@ -425,6 +580,12 @@ export function verifyReleaseTree(dir: string): VerifyResult {
     )}`;
     if (data.record_hash !== expectHash) fail(`${relPath}: record_hash does not recompute`);
     recordLines.push(`source/${id} ${data.record_hash}`);
+    graphSources.push({
+      id,
+      record_hash: data.record_hash,
+      url: isObject(data.source) ? data.source.url : undefined,
+      archive_url: isObject(data.source) ? data.source.archive_url : undefined
+    });
     const citedBy = isObject(data.cited_by) ? data.cited_by : undefined;
     const citedIds = Array.isArray(citedBy?.ids) ? (citedBy.ids as string[]) : [];
     if (!citedBy || citedBy.count !== citedIds.length) fail(`${relPath}: cited_by count disagrees with its ids`);
@@ -446,6 +607,61 @@ export function verifyReleaseTree(dir: string): VerifyResult {
   for (const b of Object.keys(basisCounts)) {
     if (manifestBasis[b] !== basisCounts[b]) {
       fail(`manifest basis_counts.${b} is ${manifestBasis[b]}, recomputed ${basisCounts[b]}`);
+    }
+  }
+
+  // Evidence graph: recompute the expected lines from the shipped records
+  // with a second derivation (mirroring the builder's rules on purpose) and
+  // compare sets. A dangling edge, a wrong node hash or a tampered edge
+  // attribute all surface here even if the checksums were updated to match.
+  const graphRel = 'bulk/evidence-graph.jsonl.gz';
+  const manifestGraph = manifest.graph;
+  if (manifestGraph === null && exists(graphRel)) {
+    fail('evidence graph is in the tree but the manifest graph field is null');
+  }
+  if (typeof manifestGraph === 'string' && manifestGraph !== graphRel) {
+    fail(`manifest graph field is ${JSON.stringify(manifestGraph)}, expected "${graphRel}" or null`);
+  }
+  if ((typeof manifestGraph === 'string' && manifestGraph === graphRel) || (manifestGraph === undefined && exists(graphRel))) {
+    if (!exists(graphRel)) {
+      fail('manifest graph field names the evidence graph but the file is missing');
+    } else {
+      let actualText: string | undefined;
+      try {
+        actualText = gunzipSync(read(graphRel)).toString('utf8');
+      } catch {
+        fail(`${graphRel} does not gunzip`);
+      }
+      if (actualText !== undefined) {
+        const actual: unknown[] = [];
+        actualText
+          .split('\n')
+          .filter((l) => l.trim() !== '')
+          .forEach((line, i) => {
+            try {
+              actual.push(JSON.parse(line) as unknown);
+            } catch {
+              fail(`${graphRel} line ${i + 1} does not parse as JSON`);
+            }
+          });
+        const expected = expectedGraphLines(graphRecords, graphSources, exists('corrections.jsonl') ? read('corrections.jsonl') : null, fail);
+        const canon = (v: unknown): string => JSON.stringify(sortKeys(v));
+        const actualSet = actual.map(canon).sort();
+        const expectedSet = expected.map(canon).sort();
+        if (JSON.stringify(actualSet) !== JSON.stringify(expectedSet)) {
+          fail(`evidence graph does not recompute from the shipped records (actual ${actualSet.length} lines, expected ${expectedSet.length})`);
+          const actualOnly = actualSet.filter((l) => !expectedSet.includes(l));
+          const expectedOnly = expectedSet.filter((l) => !actualSet.includes(l));
+          for (const l of [...actualOnly.slice(0, 2), ...expectedOnly.slice(0, 2)]) {
+            fail(`graph line mismatch: ${l.slice(0, 200)}`);
+          }
+        }
+        const nodeKeys = actual
+          .filter((l) => isObject(l) && l.type === 'node')
+          .map((l) => `${String((l as Record<string, unknown>).kind)}\0${String((l as Record<string, unknown>).id)}`);
+        const sortedNodeKeys = [...nodeKeys].sort();
+        if (JSON.stringify(nodeKeys) !== JSON.stringify(sortedNodeKeys)) fail('evidence graph nodes are not sorted by kind and id');
+      }
     }
   }
 

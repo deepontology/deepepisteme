@@ -44,6 +44,7 @@
         }
       ]
     },
+    "graph": { "type": ["string", "null"] },
     "files": {
       "type": "array",
       "items": {

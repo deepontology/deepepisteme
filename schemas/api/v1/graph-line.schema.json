@@ -10,8 +10,22 @@
     "kind": { "type": "string" },
     "id": { "type": "string" },
     "record_hash": { "type": "string" },
+    "passage_type": { "type": ["string", "null"] },
+    "locator": { "type": ["string", "null"] },
+    "retrieved_at": { "type": ["string", "null"] },
+    "capture_url": { "type": "string" },
+    "capture_missing": { "type": ["string", "null"] },
+    "line_hash": { "type": "string" },
     "from": { "type": "string" },
     "to": { "type": "string" },
-    "relation": { "type": "string" }
+    "relation": { "type": "string" },
+    "status": { "type": ["string", "null"] },
+    "state": { "type": "string" },
+    "method": { "type": ["string", "null"] },
+    "actor": { "type": ["string", "null"] },
+    "outcome": { "type": ["string", "null"] },
+    "publisher": { "type": ["string", "null"] },
+    "url": { "type": "string" },
+    "step": { "type": "integer" }
   }
 }

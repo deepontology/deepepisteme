@@ -11,11 +11,12 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { createEngine } from '../src/engine.ts';
 import { loadDeployment } from '../src/ops/loader.ts';
 import ruritania from '../examples/ruritania/deployment.ts';
@@ -156,6 +157,7 @@ try {
   assert('tree carries the manifest and checksums', files.has('manifest.json') && files.has('SHA256SUMS'));
   assert('tree carries one file per event', events.every((e) => files.has(`events/${e.id}.json`)));
   assert('tree carries the index and bulk files', files.has('events/index.json') && files.has('bulk/events.jsonl.gz') && files.has('bulk/events.csv.gz'));
+  assert('tree carries the evidence graph', files.has('bulk/evidence-graph.jsonl.gz'));
 
   const manifest = JSON.parse(files.get('manifest.json')?.toString('utf8') ?? '{}') as Record<string, unknown>;
   assert('manifest schema validates', schemaErrors(manifest, 'manifest.schema.json').length === 0, schemaErrors(manifest, 'manifest.schema.json').join('; '));
@@ -209,6 +211,129 @@ try {
   writeFileSync(victim, original.replace('deepepisteme.api/1.0', 'deepepisteme.api/9.9'));
   assert('verifier catches a tampered record', engine.publish.verifyReleaseTree(treeDir).errors.length > 0);
   writeFileSync(victim, original);
+
+  // -- evidence graph: synthetic passage record --------------------------------
+  const passageDataset = {
+    meta: { datasetHash: 'c'.repeat(64) },
+    source: [
+      {
+        id: 'wire-one',
+        title: 'Wire report',
+        publisher: 'Wire Service',
+        date: '2024-01-01',
+        url: 'https://example.invalid/wire/one',
+        archive_url: 'https://web.archive.org/web/20240102000000/https://example.invalid/wire/one',
+        tier: 2,
+        lang: 'en'
+      }
+    ],
+    event: [
+      {
+        id: 'ev-passage',
+        date: '2024-01-02',
+        title_en: 'Passage event',
+        category: 'political',
+        location: [],
+        documents: [],
+        materials: [],
+        causes: [],
+        consequences: [],
+        rupture: false,
+        summary: 'An event resting on a quoted passage.',
+        actors: [],
+        institutions: [],
+        confidence: 'B',
+        verification: 'unflagged',
+        disputes: [],
+        sources: ['wire-one'],
+        evidence: [
+          {
+            passage_type: 'quote',
+            passage: 'The exact words of the wire report matter here.',
+            locator: 'lede',
+            retrieved_at: '2024-02-01',
+            capture_url: 'https://web.archive.org/web/20240102000000/https://example.invalid/wire/one',
+            lineage: [
+              { publisher: 'Wire Service', url: 'https://example.invalid/wire/one' },
+              { publisher: 'Daily Example', url: 'https://example.invalid/daily/one' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const passageFiles = engine.publish.buildReleaseTree(passageDataset, {
+    release: '2026.06',
+    kinds: ['event'],
+    baseUrl: 'https://data.example.invalid',
+    commit: '0'.repeat(40)
+  });
+  const graphLines = gunzipSync(passageFiles.get('bulk/evidence-graph.jsonl.gz') as Buffer)
+    .toString('utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  const passageNode = graphLines.find((l) => l.type === 'node' && l.kind === 'passage');
+  assert('graph carries a passage node with its capture', passageNode?.id === 'event/ev-passage#e0' && passageNode?.capture_url === 'https://web.archive.org/web/20240102000000/https://example.invalid/wire/one', JSON.stringify(passageNode));
+  assert('graph rests_on edge reaches the passage', graphLines.some((l) => l.relation === 'rests_on' && l.to === 'event/ev-passage#e0'));
+  assert('graph passage_of edge reaches the matched source', graphLines.some((l) => l.relation === 'passage_of' && l.to === 'source/wire-one'));
+  assert('graph republished_by carries the second lineage step', graphLines.some((l) => l.relation === 'republished_by' && l.publisher === 'Daily Example' && l.step === 1));
+  const passageDir = join(work, 'tree-passage');
+  engine.publish.writeReleaseTree(passageDataset, { release: '2026.06', kinds: ['event'], baseUrl: 'https://data.example.invalid', commit: '0'.repeat(40), outDir: passageDir });
+  assert('synthetic passage tree verifies clean', engine.publish.verifyReleaseTree(passageDir).errors.length === 0, engine.publish.verifyReleaseTree(passageDir).errors.slice(0, 3).join('; '));
+
+  // -- evidence graph bites (checksums refreshed, so only graph recomputation catches them)
+  const graphPath = join(treeDir, 'bulk', 'evidence-graph.jsonl.gz');
+  const graphOriginal = readFileSync(graphPath);
+  const refreshSums = (dir: string): void => {
+    const manifestPath = join(dir, 'manifest.json');
+    const man = JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: { path: string; bytes: number; sha256: string }[] };
+    for (const entry of man.files) {
+      const bytes = readFileSync(join(dir, entry.path));
+      entry.bytes = bytes.length;
+      entry.sha256 = createHash('sha256').update(bytes).digest('hex');
+    }
+    writeFileSync(manifestPath, JSON.stringify(man, null, 2) + '\n');
+    const lines: string[] = [];
+    const walkSums = (d: string): void => {
+      for (const name of readdirSync(d)) {
+        const full = join(d, name);
+        if (statSync(full).isDirectory()) walkSums(full);
+        else if (name !== 'SHA256SUMS') lines.push(relative(dir, full));
+      }
+    };
+    walkSums(dir);
+    lines.sort();
+    writeFileSync(join(dir, 'SHA256SUMS'), lines.map((p) => `${createHash('sha256').update(readFileSync(join(dir, p))).digest('hex')}  ${p}`).join('\n') + '\n');
+  };
+  const mutateGraph = (mutate: (lines: Record<string, unknown>[]) => void): void => {
+    const lines = gunzipSync(readFileSync(graphPath))
+      .toString('utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    mutate(lines);
+    const text = lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+    writeFileSync(graphPath, gzipSync(Buffer.from(text, 'utf8')));
+    refreshSums(treeDir);
+  };
+  mutateGraph((lines) => {
+    const edge = lines.find((l) => l.relation === 'cites') as Record<string, unknown>;
+    edge.to = 'source/no-such-source';
+  });
+  const danglingErrors = engine.publish.verifyReleaseTree(treeDir).errors;
+  assert('verifier catches a dangling graph line', danglingErrors.some((e) => e.includes('graph')), danglingErrors.slice(0, 3).join('; '));
+  writeFileSync(graphPath, graphOriginal);
+  refreshSums(treeDir);
+  mutateGraph((lines) => {
+    const edge = lines.find((l) => l.relation === 'supports') as Record<string, unknown>;
+    edge.state = 'supported';
+  });
+  const tamperErrors = engine.publish.verifyReleaseTree(treeDir).errors;
+  assert('verifier catches a tampered graph line', tamperErrors.some((e) => e.includes('graph')), tamperErrors.slice(0, 3).join('; '));
+  writeFileSync(graphPath, graphOriginal);
+  refreshSums(treeDir);
+  assert('restored graph verifies clean again', engine.publish.verifyReleaseTree(treeDir).errors.length === 0, engine.publish.verifyReleaseTree(treeDir).errors.slice(0, 3).join('; '));
 
   // -- default kinds: every claim kind with records ----------------------------
   const allFiles = engine.publish.buildReleaseTree(dataset, { ...options, kinds: undefined });
