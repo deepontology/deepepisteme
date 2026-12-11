@@ -494,7 +494,7 @@ export function renderOverviewPage(
         `<li><strong>${escapeHtml(state)}</strong>: ${summary.verificationCounts?.[state] ?? 0}</li>`
     ).join('\n      ')}
   </ul>
-  <p class="muted">Human-verified means a record carries a source-check review stamped by the local Verification Desk workflow (V33 checks the review record; the reviewer is a role label, not an authenticated identity). Basis and verification are separate axes: a documented claim may still await human verification.</p>
+  <p class="muted">Human-verified means a record carries a source-check review stamped by the local Verification Desk workflow (V33 checks the review record; the reviewer is a role label, not an authenticated identity). Basis and verification are separate axes: a documented claim may still await human verification. Verification counts cover claim-bearing records only; sources and generic kinds carry no verification state, so they do not appear in these counts.</p>
 </section>
 
 <section aria-label="Record directory">
@@ -919,9 +919,9 @@ export function renderRankingsPage(dataset: SiteDataset, config: SiteConfig): st
   <div class="rankings-formulas">
     <h2>How each index is calculated</h2>
     <ul>
-      <li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed.</li>
+      <li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed, falling back to housed positions when no roles exist.</li>
       <li><strong>Proximity</strong>: basis-weighted direct relationships touching the entity.</li>
-      <li><strong>Survival</strong>: years between the earliest and latest dates on records touching the entity.</li>
+      <li><strong>Survival</strong>: years between the earliest and latest dates on touching positions, events and relationships.</li>
       <li><strong>Brokerage</strong>: distinct layers spanned by the entity and its counterparties.</li>
       <li><strong>Reach</strong>: distinct entities connected through positions, relationships and events.</li>
       <li><strong>Influence</strong>: basis-weighted total over touching positions, relationships, events, contracts and agreements.</li>

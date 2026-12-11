@@ -38,11 +38,11 @@ function describeYamlShape(parsed: unknown): string {
  * explicitly empty file. Anything else is a wrongly shaped file and throws
  * naming the file, so a formatting accident cannot silently drop records.
  */
-function yamlListRows(path: string, parsed: unknown, what: string): unknown[] {
+function yamlListRows(path: string, parsed: unknown, what: string, caller = 'loadDeployment'): unknown[] {
   if (Array.isArray(parsed)) return parsed as unknown[];
   if (parsed === null || parsed === undefined) return [];
   throw new Error(
-    `loadDeployment: ${path} must contain a YAML list of ${what}, got ${describeYamlShape(parsed)}`
+    `${caller}: ${path} must contain a YAML list of ${what}, got ${describeYamlShape(parsed)}`
   );
 }
 
@@ -54,6 +54,34 @@ interface RegisterEntry {
   reason: string;
   implied?: string;
   authored?: string;
+}
+
+/**
+ * One register row, validated before it reaches the maps: a null or scalar
+ * row is a formatting accident and fails with a named error here, never a
+ * raw TypeError or a silently keyed `undefined:undefined` entry.
+ */
+function validateRegisterEntry(row: unknown, index: number, path: string): RegisterEntry {
+  const fail = (detail: string): never => {
+    throw new Error(
+      `readExceptionRegister: ${path} entry ${index} must be a mapping with string fields rule, kind, id, deadline, reason (${detail})`
+    );
+  };
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+    fail(row === null ? 'got null' : `got ${Array.isArray(row) ? 'a list' : typeof row}`);
+  }
+  const entry = row as Record<string, unknown>;
+  for (const field of ['rule', 'kind', 'id', 'deadline', 'reason'] as const) {
+    if (typeof entry[field] !== 'string' || (entry[field] as string).length === 0) {
+      fail(`field "${field}" is missing or not a non-empty string`);
+    }
+  }
+  for (const field of ['implied', 'authored'] as const) {
+    if (entry[field] !== undefined && typeof entry[field] !== 'string') {
+      fail(`field "${field}" must be a string when present`);
+    }
+  }
+  return entry as unknown as RegisterEntry;
 }
 
 /**
@@ -69,7 +97,8 @@ export function readExceptionRegister(dir: string): ExceptionRegister | undefine
   const path = join(dir, 'data', 'source-exceptions.yaml');
   if (!existsSync(path)) return undefined;
   const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
-  const entries = yamlListRows(path, parsed, 'source exceptions') as RegisterEntry[];
+  const rows = yamlListRows(path, parsed, 'source exceptions', 'readExceptionRegister');
+  const entries = rows.map((row, i) => validateRegisterEntry(row, i, path));
   const sourceExceptions = new Map<string, { rule: string; expires: string; reason: string }>();
   const basisOverrides = new Map<string, { reason: string; source: string; expires: string }>();
   for (const entry of entries) {

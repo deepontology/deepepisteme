@@ -30,13 +30,16 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      # Trusted publishing needs npm >= 11.5.1. Node 24 bundles a recent
-      # npm, but guard explicitly so an image or action change cannot
-      # silently downgrade the publisher below the trusted-publishing floor.
+      # Trusted publishing needs npm >= 11.5.1. Rely on the npm bundled
+      # with Node 24 and fail closed below the floor; installing an
+      # unpinned npm inside this OIDC job would widen the trust surface.
       - name: Guard npm version for trusted publishing
         run: |
-          npm install -g npm@latest
-          node -e "const v=require('child_process').execSync('npm --version').toString().trim().split('.').map(Number); if(!(v[0]>11||(v[0]===11&&v[1]>=5))){console.error('npm >= 11.5.1 required, got '+v.join('.'));process.exit(1)} console.log('npm '+v.join('.'))"
+          node -e "const v=require('child_process').execSync('npm --version').toString().trim().split('.').map(Number); while(v.length<3)v.push(0); const f=[11,5,1]; const ok=v[0]>f[0]||(v[0]===f[0]&&(v[1]>f[1]||(v[1]===f[1]&&v[2]>=f[2]))); if(!ok){console.error('npm >= 11.5.1 required, got '+v.join('.'));process.exit(1)} console.log('npm '+v.join('.'))"
+      - name: Guard tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          node -e "const v=require('./package.json').version; const tag=process.env.GITHUB_REF_NAME; if(tag!==('v'+v)){console.error('tag '+tag+' does not match package version '+v);process.exit(1)} console.log('tag '+tag+' matches package '+v)"
       - run: npm ci
       - run: npm test
       - run: npm run check

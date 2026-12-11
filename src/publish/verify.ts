@@ -371,6 +371,11 @@ export function verifyReleaseTree(dir: string): VerifyResult {
     );
     counts[plural] = recordFiles.length;
     const hashById = new Map<string, string>();
+    const basisById = new Map<string, string>();
+    // Whether this kind shipped envelopes (claim kinds). The CSV basis
+    // check below is scoped to those kinds: generic kinds carry authored
+    // basis as a claim field on some rows and legitimately none on others.
+    let kindHasEnvelope = false;
 
     for (const relPath of recordFiles) {
       let doc: Record<string, unknown>;
@@ -414,6 +419,7 @@ export function verifyReleaseTree(dir: string): VerifyResult {
       }
 
       if (envelopeRaw !== null && envelopeRaw !== undefined) {
+        kindHasEnvelope = true;
         if (!isObject(envelopeRaw)) {
           fail(`${relPath}: envelope is not an object`);
           continue;
@@ -430,6 +436,7 @@ export function verifyReleaseTree(dir: string): VerifyResult {
           fail(`${relPath}: basis ${JSON.stringify(env.basis)} is not in the closed enum`);
         } else {
           basisCounts[String(env.basis)] = (basisCounts[String(env.basis)] ?? 0) + 1;
+          basisById.set(id, String(env.basis));
         }
         const cited = Array.isArray(env.sources) ? (env.sources as string[]) : [];
         if (cited.length === 0 && env.source_exception === null) fail(`${relPath}: cites no source`);
@@ -548,13 +555,16 @@ export function verifyReleaseTree(dir: string): VerifyResult {
           fail(`${csvRel} has ${rows.length - 1} data rows for ${recordFiles.length} records`);
         }
         const basisCol = header.indexOf('basis');
+        if (kindHasEnvelope && basisCol < 0) {
+          fail(`${csvRel} is missing the basis column`);
+        }
         for (const row of rows.slice(1)) {
           const rowId = row[1] ?? '';
           if (!rowId || !hashById.has(rowId) || row[2] !== hashById.get(rowId)) {
             fail(`${csvRel} row "${rowId}" record_hash disagrees with its file`);
           }
-          if (basisCol >= 0 && !BASES.has(row[basisCol] as string)) {
-            fail(`${csvRel} row "${rowId}" carries no valid basis`);
+          if (kindHasEnvelope && basisCol >= 0 && row[basisCol] !== basisById.get(rowId)) {
+            fail(`${csvRel} row "${rowId}" basis disagrees with its record envelope`);
           }
         }
       }
