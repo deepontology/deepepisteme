@@ -31,6 +31,8 @@ Every scaffolded project includes `deployment.ts`, `site.json`, starter YAML
 under `data/`, a `data/contrib/` candidate outbox, `AGENTS.md`, four tailored
 subagent blueprints under `agents/`, and a GitHub Actions workflow.
 
+2.0.0 is the first public release; 0.x and 1.0.0 were internal releases during the extraction.
+
 ## Documentation
 
 Full guides live under [docs/](docs/README.md):
