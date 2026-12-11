@@ -527,6 +527,138 @@ try {
     engine.publish.verifyReleaseTree(genericDir).errors.slice(0, 3).join('; ')
   );
 
+  // -- generic questions: authored basis on some rows, none on others ------------
+  const questionsDataset = {
+    meta: { datasetHash: 'e'.repeat(64) },
+    source: [
+      {
+        id: 'wire-one',
+        title: 'Wire report',
+        publisher: 'Wire Service',
+        date: '2024-01-01',
+        url: 'https://example.invalid/wire/one',
+        tier: 2,
+        lang: 'en'
+      }
+    ],
+    question: [
+      {
+        id: 'q-one',
+        question: 'First question text here?',
+        kind: 'analytical',
+        status: 'open',
+        relates_to: [],
+        references: [],
+        sources: ['wire-one'],
+        basis: 'reported',
+        confidence: 'B',
+        verification: 'unflagged'
+      },
+      {
+        id: 'q-two',
+        question: 'Second question text here?',
+        kind: 'analytical',
+        status: 'open',
+        relates_to: [],
+        references: [],
+        sources: ['wire-one']
+      }
+    ]
+  };
+  const questionsDir = join(work, 'tree-questions');
+  engine.publish.writeReleaseTree(questionsDataset, {
+    release: '2026.06',
+    kinds: ['question'],
+    baseUrl: 'https://data.example.invalid',
+    commit: '0'.repeat(40),
+    outDir: questionsDir
+  });
+  assert(
+    'generic questions with mixed authored basis verify clean',
+    engine.publish.verifyReleaseTree(questionsDir).errors.length === 0,
+    engine.publish.verifyReleaseTree(questionsDir).errors.slice(0, 3).join('; ')
+  );
+
+  // -- claim-kind CSV basis bite (checksums refreshed, only the basis check catches it)
+  {
+    const csvPath = join(passageDir, 'bulk', 'events.csv.gz');
+    const csvOriginal = readFileSync(csvPath);
+    const csvText = gunzipSync(csvOriginal).toString('utf8');
+    const csvLines = csvText.trim().split('\n');
+    const header = (csvLines[0] as string).split(',');
+    const basisIdx = header.indexOf('basis');
+    const cells = (csvLines[1] as string).split(',');
+    cells[basisIdx] = 'bogus-basis';
+    csvLines[1] = cells.join(',');
+    writeFileSync(csvPath, gzipSync(Buffer.from(csvLines.join('\n') + '\n', 'utf8')));
+    refreshSums(passageDir);
+    const biteErrors = engine.publish.verifyReleaseTree(passageDir).errors;
+    assert(
+      'claim-kind CSV row with invalid basis still fails',
+      biteErrors.some((e) => e.includes('basis')),
+      biteErrors.slice(0, 3).join('; ')
+    );
+    writeFileSync(csvPath, csvOriginal);
+    refreshSums(passageDir);
+
+    // Valid enum value, wrong record: equality with the envelope is what catches it.
+    const wrongBasis = (csvLines[1] as string).split(',');
+    wrongBasis[basisIdx] = 'documented';
+    csvLines[1] = wrongBasis.join(',');
+    writeFileSync(csvPath, gzipSync(Buffer.from(csvLines.join('\n') + '\n', 'utf8')));
+    refreshSums(passageDir);
+    const wrongErrors = engine.publish.verifyReleaseTree(passageDir).errors;
+    assert(
+      'claim-kind CSV row with another valid basis still fails',
+      wrongErrors.some((e) => e.includes('basis disagrees with its record envelope')),
+      wrongErrors.slice(0, 3).join('; ')
+    );
+    writeFileSync(csvPath, csvOriginal);
+    refreshSums(passageDir);
+  }
+
+  // -- release pointers order patch releases numerically --------------------------
+  {
+    const ptrRoot = join(work, 'ptrroot');
+    for (const rel of ['2026.12.2', '2026.12.10']) {
+      engine.publish.writeReleaseTree(passageDataset, {
+        release: rel,
+        kinds: ['event'],
+        baseUrl: 'https://data.example.invalid',
+        commit: '0'.repeat(40),
+        outDir: join(ptrRoot, 'v1', rel)
+      });
+    }
+    const ptrEntries = JSON.parse(readFileSync(join(ptrRoot, 'releases.json'), 'utf8')) as { release: string }[];
+    assert(
+      'releases.json orders patch releases numerically',
+      ptrEntries[0]?.release === '2026.12.10' && ptrEntries[1]?.release === '2026.12.2',
+      JSON.stringify(ptrEntries.map((e) => e.release))
+    );
+    const ptrLatest = JSON.parse(readFileSync(join(ptrRoot, 'v1', 'latest.json'), 'utf8')) as { release: string };
+    assert('latest.json points at the numeric newest patch', ptrLatest.release === '2026.12.10', ptrLatest.release);
+  }
+
+  // -- code-unit ordering with mixed dash/underscore and case ids ------------------
+  {
+    const sortDataset = structuredClone(passageDataset) as Record<string, unknown>;
+    const base = (sortDataset.event as Record<string, unknown>[])[0] as Record<string, unknown>;
+    sortDataset.event = ['ev-1', 'ev_1', 'Beta', 'alpha'].map((id) => ({ ...base, id }));
+    const sortDir = join(work, 'tree-sort');
+    engine.publish.writeReleaseTree(sortDataset, {
+      release: '2026.06',
+      kinds: ['event'],
+      baseUrl: 'https://data.example.invalid',
+      commit: '0'.repeat(40),
+      outDir: sortDir
+    });
+    assert(
+      'mixed dash/underscore/case ids build and verify clean',
+      engine.publish.verifyReleaseTree(sortDir).errors.length === 0,
+      engine.publish.verifyReleaseTree(sortDir).errors.slice(0, 3).join('; ')
+    );
+  }
+
   // -- CLI previous-tree detection orders patch releases numerically -------------
   const patchRoot = join(work, 'patchroot');
   for (const rel of ['2026.12.2', '2026.12.10']) {

@@ -165,6 +165,30 @@ function assert(name: string, cond: boolean, detail = '') {
       scalarMessage
     );
 
+    for (const [label, content] of [
+      ['a null entry', '- null\n'],
+      ['a scalar entry', '- bogus\n'],
+      ['an entry missing deadline', '- id: ev-x\n  rule: no-source\n  kind: event\n  reason: because\n']
+    ] as const) {
+      writeFileSync(registerPath, content, 'utf8');
+      let entryThrew = false;
+      let entryMessage = '';
+      try {
+        readExceptionRegister(work);
+      } catch (e) {
+        entryThrew = true;
+        entryMessage = (e as Error).message;
+      }
+      assert(
+        `register: ${label} throws a named readExceptionRegister error`,
+        entryThrew &&
+          entryMessage.includes('readExceptionRegister') &&
+          entryMessage.includes('entry 0') &&
+          !entryMessage.includes('undefined:undefined'),
+        entryMessage
+      );
+    }
+
     writeFileSync(registerPath, '', 'utf8');
     const empty = readExceptionRegister(work);
     assert(

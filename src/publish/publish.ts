@@ -286,7 +286,7 @@ function writeReleasePointers(outDir: string, baseUrl: string): string[] {
       manifest: `${baseUrl.replace(/\/$/, '')}/v1/${String(manifest.release)}/manifest.json`
     });
   }
-  entries.sort((a, b) => String(b.release).localeCompare(String(a.release)));
+  entries.sort((a, b) => compareReleaseIds(String(b.release), String(a.release)));
   if (entries.length === 0) return [];
   const releasesPath = join(dirname(v1Dir), 'releases.json');
   const latestPath = join(v1Dir, 'latest.json');
@@ -357,6 +357,23 @@ const IRREGULAR_PLURALS: Readonly<Record<string, string>> = {
   person: 'people',
   child: 'children'
 };
+
+/** Release-id ordering: YYYY.MM[.N] compared numerically, so 2026.12.10 sorts after 2026.12.9. */
+export function compareReleaseIds(a: string, b: string): number {
+  const parts = (s: string): number[] => s.split('.').map((p) => Number.parseInt(p, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** Deterministic code-unit ordering, independent of host locale. */
+export function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 /** The file-tier collection segment for one kind: `event` to `events`, `company` to `companies`. */
 export function pluralizeKind(kind: string): string {
@@ -914,7 +931,7 @@ export function createPublish(ctx: PublishContext): Publish {
     for (const kind of kindNames) {
       const plural = collectionOf(kind, options.collectionNames);
       const rows = (Array.isArray(dataset[kind]) ? dataset[kind] : []) as Record<string, unknown>[];
-      const sorted = [...rows].sort((a, b) => String(a.id ?? '').localeCompare(String(b.id ?? '')));
+      const sorted = [...rows].sort((a, b) => compareCodeUnits(String(a.id ?? ''), String(b.id ?? '')));
       const records = sorted.map((row) => projectRecordFull(kind, row, projectOpts));
       counts[plural] = records.length;
 
@@ -1234,12 +1251,12 @@ export function createPublish(ctx: PublishContext): Publish {
           }
         }
       }
-      nodes.sort((a, b) => `${String(a.kind)}\0${String(a.id)}`.localeCompare(`${String(b.kind)}\0${String(b.id)}`));
+      nodes.sort((a, b) => compareCodeUnits(`${String(a.kind)}\0${String(a.id)}`, `${String(b.kind)}\0${String(b.id)}`));
       const edgeKey = (e: Record<string, unknown>): string =>
         [e.relation, e.from, e.to, e.state ?? '', e.status ?? '', e.outcome ?? '', e.publisher ?? '', e.step ?? '']
           .map(String)
           .join('\0');
-      edges.sort((a, b) => edgeKey(a).localeCompare(edgeKey(b)));
+      edges.sort((a, b) => compareCodeUnits(edgeKey(a), edgeKey(b)));
       const graphText = [...nodes, ...edges].map((l) => JSON.stringify(l)).join('\n') + (nodes.length || edges.length ? '\n' : '');
       files.set('bulk/evidence-graph.jsonl.gz', gzipDeterministic(Buffer.from(graphText, 'utf8')));
       graphRel = 'bulk/evidence-graph.jsonl.gz';
@@ -1300,7 +1317,7 @@ export function createPublish(ctx: PublishContext): Publish {
 
     const manifestFiles = [...files.entries()]
       .map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha256Hex(bytes) }))
-      .sort((a, b) => a.path.localeCompare(b.path));
+      .sort((a, b) => compareCodeUnits(a.path, b.path));
 
     const manifest: Record<string, unknown> = {
       schema: API_SCHEMA,
@@ -1344,7 +1361,7 @@ export function createPublish(ctx: PublishContext): Publish {
     };
     files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8'));
 
-    const byPath = [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const byPath = [...files.entries()].sort((a, b) => compareCodeUnits(a[0] as string, b[0] as string));
     const sumText = byPath.map(([path, bytes]) => `${sha256Hex(bytes)}  ${path}`).join('\n') + '\n';
     files.set('SHA256SUMS', Buffer.from(sumText, 'utf8'));
 
@@ -1368,7 +1385,7 @@ export function createPublish(ctx: PublishContext): Publish {
       rmSync(outDir, { recursive: true, force: true });
     }
     mkdirSync(outDir, { recursive: true });
-    for (const [path, bytes] of [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    for (const [path, bytes] of [...files.entries()].sort((a, b) => compareCodeUnits(a[0] as string, b[0] as string))) {
       const target = join(outDir, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes);

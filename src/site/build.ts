@@ -261,10 +261,11 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
 
   writeFileSync(join(outDir, 'interval-trims.json'), JSON.stringify(trims, null, 2) + '\n', 'utf8');
 
+  const { counts: recordCounts } = recordCountsByKind(dataset, Object.keys(counts));
   const llms = buildLlmsTxt({
     jurisdiction: engine.deployment.name,
     datasetHash,
-    counts: recordCountsByKind(dataset, Object.keys(counts)).counts,
+    counts: recordCounts,
     hasSources: sources.length > 0,
     trimCount: trims.length
   });
@@ -273,7 +274,9 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
   writeFileSync(join(assetsDir, 'style.css'), renderStylesheet(config), 'utf8');
   writeFileSync(join(assetsDir, 'app.js'), renderClientScript(), 'utf8');
 
-  const kinds = Object.keys(counts).filter((kind) => (counts[kind] ?? 0) > 0);
+  // Filter chips list record kinds only: presentation kinds such as
+  // group-layer carry no id-bearing records and would match nothing.
+  const kinds = Object.keys(recordCounts).filter((kind) => (recordCounts[kind] ?? 0) > 0);
   const summary = overviewSummary(siteDataset, counts);
 
   const writePage = (relDir: string, html: string): void => {
