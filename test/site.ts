@@ -20,6 +20,7 @@ import { Script } from 'node:vm';
 import { initDeployment, type InitTemplate } from '../src/ops/init.ts';
 import { loadDeployment } from '../src/ops/loader.ts';
 import { hash as canonicalHash } from '../src/kernel/canonical.ts';
+import { atlasDefaults } from '../src/atlas/vocabulary.ts';
 import { buildSite, SITE_META_DROP_PATHS, verifySiteDatasetHash } from '../src/site/build.ts';
 import { startSiteServer } from '../src/site/serve.ts';
 
@@ -58,6 +59,37 @@ function cleanupTempDirs(): void {
 
 function runCli(args: readonly string[]) {
   return spawnSync(process.execPath, [BIN, ...args], { cwd: ROOT, encoding: 'utf8' });
+}
+
+function makeVerifiedCopy(work: string): string {
+  const copy = join(work, 'ruritania-verified');
+  cpSync(join(ROOT, 'examples', 'ruritania'), copy, { recursive: true });
+  const dep = readFileSync(join(copy, 'deployment.ts'), 'utf8');
+  writeFileSync(
+    join(copy, 'deployment.ts'),
+    dep.replaceAll('../../src/', `${pathToFileURL(join(ROOT, 'src')).href}/`)
+  );
+  const events = readFileSync(join(copy, 'data', 'events.yaml'), 'utf8');
+  writeFileSync(
+    join(copy, 'data', 'events.yaml'),
+    `${events}
+- id: ev-verified-fixture
+  date: "2024-05-01"
+  title_en: "Verified fixture event"
+  category: political
+  summary: "A fixture event carrying a human source-check review."
+  confidence: B
+  verification: verified
+  review:
+    by: maintainer
+    date: "2024-06-01"
+    method: source-check
+    actor: human
+    note: "Checked against the cited gazette text."
+  sources: [gazette-2024-decree-11]
+`
+  );
+  return copy;
 }
 
 function makeBrokenCopy(work: string): string {
@@ -208,6 +240,8 @@ async function main(): Promise<void> {
                   (item) =>
                     item !== null &&
                     typeof item === 'object' &&
+                    typeof (item as { id?: unknown }).id === 'string' &&
+                    ((item as { id: string }).id.length > 0) &&
                     (item as { verification?: unknown }).verification === 'verified'
                 ).length
               : 0),
@@ -243,6 +277,24 @@ async function main(): Promise<void> {
           'ruritania: overview has no group-layer kind card',
           !overview.includes('>group-layer<'),
           'group-layer presentation rows are presented as a record kind'
+        );
+        const exploreHtml = readFileSync(join(out, 'explore', 'index.html'), 'utf8');
+        const timelineHtml = readFileSync(join(out, 'timeline', 'index.html'), 'utf8');
+        assert(
+          'ruritania: explore has no group-layer kind chip',
+          !exploreHtml.includes('>group-layer<'),
+          'explore filter chips present group-layer as a record kind'
+        );
+        assert(
+          'ruritania: timeline has no group-layer kind chip',
+          !timelineHtml.includes('>group-layer<'),
+          'timeline filter chips present group-layer as a record kind'
+        );
+        assert(
+          'ruritania: emitted dataset carries the configured index weights end to end',
+          JSON.stringify((dataset.meta as { indexWeights?: unknown }).indexWeights) ===
+            JSON.stringify(atlasDefaults.index),
+          JSON.stringify((dataset.meta as { indexWeights?: unknown }).indexWeights)
         );
       }
 
@@ -587,6 +639,26 @@ async function main(): Promise<void> {
           deployment.includes('model-release') && deployment.includes('Starter AI')
         );
       }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  // 7. A verified record with a valid V33 review renders in the overview counts.
+  {
+    const work = tempDir('verified-fixture');
+    try {
+      const sourceDir = makeVerifiedCopy(work);
+      const out = join(work, 'out');
+      const result = await buildSite(sourceDir, { outDir: out });
+      assert('verified fixture: buildSite ok', result.ok === true, JSON.stringify(result.findings.slice(0, 3)));
+      const overviewHtml = readFileSync(join(out, 'index.html'), 'utf8');
+      assert(
+        'verified fixture: overview shows one human-verified record',
+        overviewHtml.includes('<strong>1</strong> human-verified') &&
+          overviewHtml.includes('<strong>verified</strong>: 1'),
+        'overview does not render the verified fixture count'
+      );
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
