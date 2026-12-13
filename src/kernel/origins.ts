@@ -20,6 +20,16 @@
  * than inventing a count. It never returns 0.
  */
 
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustCountOrigins,
+  rustNormalisePublisher,
+  rustOriginHost,
+  rustRestsOnDefault,
+  useRustBackend
+} from './bridge.ts';
+
 /** One lineage step: the originating report first, then each republisher. */
 export interface LineageStep {
   publisher: string;
@@ -36,7 +46,7 @@ export interface EvidenceLike {
  * "tunis-afrique presse" land on the same key; distinct outlets keep distinct
  * keys, which is all the equality test needs because the host is a second key.
  */
-export function normalisePublisher(publisher: string): string {
+function normalisePublisherTs(publisher: string): string {
   return publisher
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -46,12 +56,23 @@ export function normalisePublisher(publisher: string): string {
     .trim();
 }
 
+export function normalisePublisher(publisher: string): string {
+  if (useRustBackend()) {
+    const rust = rustNormalisePublisher(publisher);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('origins.normalisePublisher', rust, normalisePublisherTs(publisher));
+      return rust;
+    }
+  }
+  return normalisePublisherTs(publisher);
+}
+
 /**
  * Host identity for an origin URL. Archive hosts are ignored: a lineage entry
  * that carries a capture URL says nothing about who the publisher is, and
  * treating web.archive.org as a shared host would merge every origin into one.
  */
-export function originHost(url: string | undefined): string {
+function originHostTs(url: string | undefined): string {
   if (!url) return '';
   try {
     const host = new URL(url).host.toLowerCase().replace(/^www\./, '');
@@ -62,20 +83,31 @@ export function originHost(url: string | undefined): string {
   }
 }
 
+export function originHost(url: string | undefined): string {
+  if (useRustBackend()) {
+    const rust = rustOriginHost(url);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('origins.originHost', rust, originHostTs(url));
+      return rust;
+    }
+  }
+  return originHostTs(url);
+}
+
 /**
  * Count independent origins behind a record's evidence. Each evidence entry
  * contributes its first lineage step; entries without a lineage contribute
  * nothing. Two entries belong to the same origin when their normalised
  * publisher or their host matches, and groups merge transitively.
  */
-export function countOrigins(evidence: readonly EvidenceLike[] | undefined): number | undefined {
+function countOriginsTs(evidence: readonly EvidenceLike[] | undefined): number | undefined {
   if (!evidence?.length) return undefined;
   const groups: { publishers: Set<string>; hosts: Set<string> }[] = [];
   for (const entry of evidence) {
     const origin = entry.lineage?.[0];
     if (!origin) continue;
-    const pub = normalisePublisher(origin.publisher);
-    const host = originHost(origin.url);
+    const pub = normalisePublisherTs(origin.publisher);
+    const host = originHostTs(origin.url);
     if (!pub && !host) continue;
 
     const sharesPublisher = pub !== '' && groups.some((g) => g.publishers.has(pub));
@@ -100,6 +132,17 @@ export function countOrigins(evidence: readonly EvidenceLike[] | undefined): num
     }
   }
   return groups.length === 0 ? undefined : groups.length;
+}
+
+export function countOrigins(evidence: readonly EvidenceLike[] | undefined): number | undefined {
+  if (useRustBackend()) {
+    const rust = rustCountOrigins(evidence);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('origins.countOrigins', rust, countOriginsTs(evidence));
+      return rust;
+    }
+  }
+  return countOriginsTs(evidence);
 }
 
 /**
@@ -171,7 +214,7 @@ export function originOf(
  * emitted as zero. `encyclopediaOnly` is true only when there is at least one
  * source and every one of them is an encyclopedia.
  */
-export function restsOn(
+function restsOnTs(
   publishers: readonly string[],
   rules: readonly OriginRule[] = ORIGIN_RULES
 ): { restsOnOrigins: number; encyclopediaOnly: boolean } | undefined {
@@ -184,4 +227,18 @@ export function restsOn(
     if (found.class !== 'encyclopedia') encyclopediaOnly = false;
   }
   return { restsOnOrigins: origins.size, encyclopediaOnly };
+}
+
+export function restsOn(
+  publishers: readonly string[],
+  rules: readonly OriginRule[] = ORIGIN_RULES
+): { restsOnOrigins: number; encyclopediaOnly: boolean } | undefined {
+  if (useRustBackend() && rules === ORIGIN_RULES) {
+    const rust = rustRestsOnDefault(publishers);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('origins.restsOn', rust, restsOnTs(publishers, rules));
+      return rust;
+    }
+  }
+  return restsOnTs(publishers, rules);
 }

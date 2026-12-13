@@ -15,6 +15,8 @@
  * cp1252 bytes are not valid UTF-8.
  */
 
+import { assertShadowParity, isShadowMode, rustHasDoubleEncoding, useRustBackend } from './bridge.ts';
+
 // cp1252 code points for bytes 0x80-0x9F (Latin-1 maps the rest identically).
 // Checked byte-by-byte against the Windows-1252 specification: quotes at
 // 0x91-0x94, dashes at 0x96-0x97.
@@ -73,7 +75,7 @@ function fromCp1252Byte(b: number): string | null {
  * and pass; a run of suspect characters that cp1252-decodes to valid,
  * different UTF-8 is corruption by construction.
  */
-export function hasDoubleEncoding(text: string): { found: boolean; detail?: string } {
+function hasDoubleEncodingTs(text: string): { found: boolean; detail?: string } {
   for (let i = 0; i < text.length; i++) {
     if (!SUSPECT.has(text.codePointAt(i)!)) continue;
     let j = i;
@@ -115,4 +117,15 @@ export function hasDoubleEncoding(text: string): { found: boolean; detail?: stri
     i = j - 1;
   }
   return { found: false };
+}
+
+export function hasDoubleEncoding(text: string): { found: boolean; detail?: string } {
+  if (useRustBackend()) {
+    const rust = rustHasDoubleEncoding(text);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('encoding.hasDoubleEncoding', rust, hasDoubleEncodingTs(text));
+      return rust;
+    }
+  }
+  return hasDoubleEncodingTs(text);
 }

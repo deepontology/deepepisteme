@@ -28,6 +28,12 @@ import {
   missingSourceCitation,
   REQUIRED_SOURCE_KINDS
 } from './envelope.ts';
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustRunKernelRules,
+  useRustBackend
+} from './bridge.ts';
 import type { ConvertedExceptions } from './exceptions.ts';
 import type { ResolvedInterval } from './time.ts';
 
@@ -132,17 +138,26 @@ function idOf(record: LooseRecord): string {
   return typeof record.id === 'string' ? record.id : '';
 }
 
+function runKernelRuleWithRust(
+  id: string,
+  ctx: RuleContext,
+  tsRun: (ctx: RuleContext) => Finding[]
+): Finding[] {
+  if (useRustBackend()) {
+    const rust = rustRunKernelRules(ctx, [id]);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity(`rules.${id}`, rust, tsRun(ctx));
+      return rust;
+    }
+  }
+  return tsRun(ctx);
+}
+
 // ---------------------------------------------------------------------------------------------
 // V12: a claim record cites at least one source, or is registered as not yet
 // ---------------------------------------------------------------------------------------------
 
-export const V12: Rule = Object.freeze({
-  id: 'V12',
-  title: 'Every claim record cites at least one source, or is a live exception',
-  layer: 'kernel',
-  severity: 'error',
-  needs: 'parsed',
-  run(ctx: RuleContext): Finding[] {
+function runV12Ts(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
     const required = ctx.sourceRequiredKinds ?? REQUIRED_SOURCE_KINDS;
     for (const kind of kinds(ctx)) {
@@ -169,6 +184,16 @@ export const V12: Rule = Object.freeze({
       }
     }
     return findings;
+}
+
+export const V12: Rule = Object.freeze({
+  id: 'V12',
+  title: 'Every claim record cites at least one source, or is a live exception',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V12', ctx, runV12Ts);
   }
 });
 
@@ -187,13 +212,7 @@ function tierById(ctx: RuleContext): Map<string, number> {
   return tiers;
 }
 
-export const V25: Rule = Object.freeze({
-  id: 'V25',
-  title: 'A grade-A claim record cites a tier-1 or tier-2 source, or is a live exception',
-  layer: 'kernel',
-  severity: 'error',
-  needs: 'parsed',
-  run(ctx: RuleContext): Finding[] {
+function runV25Ts(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
     const tiers = tierById(ctx);
     for (const kind of kinds(ctx)) {
@@ -233,6 +252,16 @@ export const V25: Rule = Object.freeze({
       }
     }
     return findings;
+}
+
+export const V25: Rule = Object.freeze({
+  id: 'V25',
+  title: 'A grade-A claim record cites a tier-1 or tier-2 source, or is a live exception',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V25', ctx, runV25Ts);
   }
 });
 
@@ -240,13 +269,7 @@ export const V25: Rule = Object.freeze({
 // V27: an authored basis stronger than the grade implies owes its provenance
 // ---------------------------------------------------------------------------------------------
 
-export const V27: Rule = Object.freeze({
-  id: 'V27',
-  title: 'A basis override carries a review, reasoning, a falsifier where owed, a source and a reason',
-  layer: 'kernel',
-  severity: 'error',
-  needs: 'parsed',
-  run(ctx: RuleContext): Finding[] {
+function runV27Ts(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
     for (const kind of kinds(ctx)) {
       if (!ctx.claimKinds.has(kind)) continue;
@@ -272,6 +295,16 @@ export const V27: Rule = Object.freeze({
       }
     }
     return findings;
+}
+
+export const V27: Rule = Object.freeze({
+  id: 'V27',
+  title: 'A basis override carries a review, reasoning, a falsifier where owed, a source and a reason',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V27', ctx, runV27Ts);
   }
 });
 
@@ -292,13 +325,7 @@ export function verifiedGrounded(record: { verification?: unknown; review?: unkn
   return actor === 'human' && method === 'source-check';
 }
 
-export const V33: Rule = Object.freeze({
-  id: 'V33',
-  title: 'A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)',
-  layer: 'kernel',
-  severity: 'error',
-  needs: 'parsed',
-  run(ctx: RuleContext): Finding[] {
+function runV33Ts(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
     for (const kind of kinds(ctx)) {
       if (kind === 'source' || kind === 'verification' || kind === 'group-layer') continue;
@@ -316,6 +343,16 @@ export const V33: Rule = Object.freeze({
       }
     }
     return findings;
+}
+
+export const V33: Rule = Object.freeze({
+  id: 'V33',
+  title: 'A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V33', ctx, runV33Ts);
   }
 });
 
