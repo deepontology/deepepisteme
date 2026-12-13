@@ -17,3 +17,4 @@ export * from './canonical.ts';
 export * from './splicer.ts';
 export * from './encoding.ts';
 export * from './origins.ts';
+export * from './bridge.ts';

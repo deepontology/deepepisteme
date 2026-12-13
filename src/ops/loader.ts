@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { createEngine, type Deployment, type Engine } from '../engine.ts';
+import { rustLoadYamlFile, rustLoadYamlFilesJson } from '../kernel/bridge.ts';
 import type { ExceptionRegister } from '../kernel/exceptions.ts';
 
 export interface LoadedDeployment {
@@ -26,6 +27,12 @@ export interface LoadedDeployment {
   engine: Engine;
   raw: Record<string, unknown[]>;
   register?: ExceptionRegister;
+}
+
+function parseYamlFile(path: string): unknown {
+  const rust = rustLoadYamlFile(path);
+  if (rust !== null && rust.ok) return rust.value;
+  return parseYaml(readFileSync(path, 'utf8'));
 }
 
 function describeYamlShape(parsed: unknown): string {
@@ -96,7 +103,7 @@ function validateRegisterEntry(row: unknown, index: number, path: string): Regis
 export function readExceptionRegister(dir: string): ExceptionRegister | undefined {
   const path = join(dir, 'data', 'source-exceptions.yaml');
   if (!existsSync(path)) return undefined;
-  const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
+  const parsed: unknown = parseYamlFile(path);
   const rows = yamlListRows(path, parsed, 'source exceptions', 'readExceptionRegister');
   const entries = rows.map((row, i) => validateRegisterEntry(row, i, path));
   const sourceExceptions = new Map<string, { rule: string; expires: string; reason: string }>();
@@ -132,12 +139,25 @@ export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
   const engine = createEngine(loaded.default);
 
   const register = readExceptionRegister(resolvedDir);
-  const raw: Record<string, unknown[]> = {};
+  const existing: Array<{ kind: string; path: string }> = [];
   for (const def of engine.kinds.values()) {
     const path = join(resolvedDir, 'data', def.file);
-    if (!existsSync(path)) continue;
-    const parsed: unknown = parseYaml(readFileSync(path, 'utf8'));
-    raw[def.kind] = yamlListRows(path, parsed, `${def.kind} records`);
+    if (existsSync(path)) existing.push({ kind: def.kind, path });
+  }
+  const batchJson =
+    existing.length > 1 ? rustLoadYamlFilesJson(existing.map((entry) => entry.path)) : null;
+  const raw: Record<string, unknown[]> = {};
+  if (batchJson !== null) {
+    for (let i = 0; i < existing.length; i++) {
+      const { kind, path } = existing[i]!;
+      const parsed: unknown = JSON.parse(batchJson[i]!);
+      raw[kind] = yamlListRows(path, parsed, `${kind} records`);
+    }
+  } else {
+    for (const { kind, path } of existing) {
+      const parsed: unknown = parseYamlFile(path);
+      raw[kind] = yamlListRows(path, parsed, `${kind} records`);
+    }
   }
 
   return {

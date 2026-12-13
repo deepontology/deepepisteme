@@ -13,6 +13,7 @@
   },
   "files": [
     "bin",
+    "dist/wasm",
     "src",
     "README.md",
     "LICENSE",

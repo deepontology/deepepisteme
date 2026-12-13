@@ -14,6 +14,12 @@
  */
 
 import { z } from 'zod';
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustReviewOverclaims,
+  useRustBackend
+} from './bridge.ts';
 import { nonBlank, slug } from './envelope.ts';
 
 export const ReviewMethod = z.enum(['source-check', 'dedup', 'attribute', 'accept-reject', 'judge']);
@@ -125,7 +131,7 @@ function escapeRegex(s: string): string {
  * citing a matching source. The vocabulary and source prefixes are the
  * deployment's; an empty vocabulary disables the check.
  */
-export function reviewOverclaims(
+function reviewOverclaimsTs(
   gazette: GazetteVocabulary,
   method: string | undefined,
   sources: readonly string[]
@@ -137,5 +143,20 @@ export function reviewOverclaims(
   if (gazette.sourcePrefixes.length === 0) return true;
   const gazetteSource = new RegExp(`^(${gazette.sourcePrefixes.map(escapeRegex).join('|')})`);
   return !sources.some((s) => gazetteSource.test(s));
+}
+
+export function reviewOverclaims(
+  gazette: GazetteVocabulary,
+  method: string | undefined,
+  sources: readonly string[]
+): boolean {
+  if (useRustBackend()) {
+    const rust = rustReviewOverclaims(gazette, method, sources);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('review.reviewOverclaims', rust, reviewOverclaimsTs(gazette, method, sources));
+      return rust;
+    }
+  }
+  return reviewOverclaimsTs(gazette, method, sources);
 }
 
