@@ -186,6 +186,27 @@ pub fn count_origins(evidence: Option<&[EvidenceLike]>) -> Option<usize> {
     }
 }
 
+/// Count evidence entries that carry a determinable first lineage step: one
+/// whose normalised publisher or origin host is non-empty. Later lineage steps
+/// never add an entry, matching [`count_origins`].
+pub fn count_lineage_entries(evidence: Option<&[EvidenceLike]>) -> usize {
+    let Some(items) = evidence else {
+        return 0;
+    };
+    let mut count = 0usize;
+    for entry in items {
+        let Some(origin) = entry.lineage.as_ref().and_then(|steps| steps.first()) else {
+            continue;
+        };
+        let publisher = normalise_publisher(&origin.publisher);
+        let host = origin_host(origin.url.as_deref());
+        if !publisher.is_empty() || !host.is_empty() {
+            count += 1;
+        }
+    }
+    count
+}
+
 static DEFAULT_RULES: OnceLock<Vec<OriginRule>> = OnceLock::new();
 
 /// The default encyclopedia rules: every encyclopedia publisher spelling in
@@ -499,6 +520,41 @@ mod tests {
             ev(vec![step("Alpha News", None)]),
         ];
         assert_eq!(count_origins(Some(&evidence)), Some(1));
+    }
+
+    #[test]
+    fn count_lineage_entries_counts_only_determinable_first_steps() {
+        assert_eq!(count_lineage_entries(None), 0);
+        assert_eq!(count_lineage_entries(Some(&[])), 0);
+        assert_eq!(
+            count_lineage_entries(Some(&[
+                EvidenceLike { lineage: None },
+                ev(vec![]),
+                ev(vec![step("", None)]),
+                ev(vec![step("", Some("https://archive.org/details/x"))]),
+                ev(vec![
+                    step("", None),
+                    step("Later News", Some("https://later.example/1")),
+                ]),
+            ])),
+            0
+        );
+
+        let wire_chain = vec![
+            ev(vec![
+                step("Wire News Service", Some("https://wire.example/story")),
+                step("Daily One", None),
+            ]),
+            ev(vec![step("wire news service", Some("https://wire.example/other"))]),
+            ev(vec![step("Wire-News Service", None)]),
+            ev(vec![step("", Some("https://wire.example/third"))]),
+            ev(vec![
+                step("Beta News", Some("https://beta.example/1")),
+                step("Gamma", None),
+            ]),
+            EvidenceLike { lineage: None },
+        ];
+        assert_eq!(count_lineage_entries(Some(&wire_chain)), 5);
     }
 
     #[test]

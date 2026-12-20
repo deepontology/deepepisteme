@@ -34,7 +34,9 @@ import {
   rustRunKernelRules,
   useRustBackend
 } from './bridge.ts';
+import { checkAlignmentSpan, type AlignmentRecord } from './alignment.ts';
 import type { ConvertedExceptions } from './exceptions.ts';
+import { countLineageEntries, countOrigins, type EvidenceLike } from './origins.ts';
 import type { ResolvedInterval } from './time.ts';
 
 /** Records as parsed, keyed by kind. */
@@ -57,6 +59,8 @@ export interface ResolvedView {
   readonly index: ReadonlyMap<string, { kind: string; record: { id: string } }>;
   /** The derived basis of every claim record, by `kind:id`. */
   readonly basis: ReadonlyMap<string, BasisValue>;
+  /** Independent origin count from evidence lineage, by `kind:id`. */
+  readonly independentOrigins?: ReadonlyMap<string, number>;
   /** The resolved interval of every dated record, by `kind:id`. */
   readonly intervals: ReadonlyMap<string, ResolvedInterval>;
   /**
@@ -90,6 +94,10 @@ export interface RuleContext {
    * verified without a human source-check review, by name.
    */
   readonly verifiedExceptions?: ReadonlySet<string>;
+  /** Alignment records to check against captured sources, when the caller supplies them. */
+  readonly alignments?: readonly AlignmentRecord[];
+  /** Capture bytes by capture hash, used by the span check rule. */
+  readonly captures?: ReadonlyMap<string, Uint8Array>;
   /** Present when the runner built the context; resolved-stage rules read it. */
   readonly resolved?: ResolvedView;
 }
@@ -124,6 +132,9 @@ type LooseRecord = {
   falsifiable_by?: unknown;
   basis_override_reason?: unknown;
   tier?: unknown;
+  evidence?: unknown;
+  source_relation?: unknown;
+  independence?: unknown;
 };
 
 function rows(ctx: RuleContext, kind: string): LooseRecord[] {
@@ -356,5 +367,163 @@ export const V33: Rule = Object.freeze({
   }
 });
 
+// ---------------------------------------------------------------------------------------------
+// V26: multi-source corroboration matches the origin count evidence lineage computes
+// ---------------------------------------------------------------------------------------------
+
+function runV26Ts(ctx: RuleContext): Finding[] {
+  const findings: Finding[] = [];
+  for (const kind of kinds(ctx)) {
+    if (!ctx.claimKinds.has(kind)) continue;
+    for (const record of rows(ctx, kind)) {
+      const id = idOf(record);
+      const evidence = Array.isArray(record.evidence)
+        ? (record.evidence as readonly EvidenceLike[])
+        : undefined;
+      const computed = ctx.resolved?.independentOrigins?.get(`${kind}:${id}`) ?? countOrigins(evidence);
+      if (computed === undefined) continue;
+      const declaredIndependence =
+        typeof record.independence === 'number' && Number.isFinite(record.independence)
+          ? record.independence
+          : undefined;
+      const relation = typeof record.source_relation === 'string' ? record.source_relation : undefined;
+      if (declaredIndependence !== undefined && declaredIndependence > computed) {
+        findings.push({
+          rule: 'V26',
+          severity: 'warning',
+          record: { kind, id },
+          message: `declared independence ${declaredIndependence} exceeds computed independentOrigins ${computed} from evidence lineage (V26)`
+        });
+      }
+      if (relation === 'corroborated-report' && computed < 2) {
+        findings.push({
+          rule: 'V26',
+          severity: 'warning',
+          record: { kind, id },
+          message: `source_relation "corroborated-report" collapses to ${computed} independent origin(s) from evidence lineage (V26)`
+        });
+      } else if (declaredIndependence === undefined && relation === undefined && computed === 1) {
+        const lineageCount = countLineageEntries(evidence);
+        if (lineageCount >= 2) {
+          findings.push({
+            rule: 'V26',
+            severity: 'warning',
+            record: { kind, id },
+            message: `${lineageCount} evidence entries with lineage collapse to 1 independent origin (V26)`
+          });
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+export const V26: Rule = Object.freeze({
+  id: 'V26',
+  title: 'Multi-source corroboration matches computed independent origin count from evidence lineage',
+  layer: 'kernel',
+  severity: 'warning',
+  needs: 'resolved',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V26', ctx, runV26Ts);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// V34: alignment spans match the captured source bytes
+// ---------------------------------------------------------------------------------------------
+
+function runV34Ts(ctx: RuleContext): Finding[] {
+  if (!ctx.alignments?.length) return [];
+  const findings: Finding[] = [];
+  for (const alignment of ctx.alignments) {
+    const hasSpan = alignment.slots.some((s) => s.span !== undefined);
+    if (hasSpan) {
+      const capture = ctx.captures?.get(alignment.captureHash);
+      if (capture === undefined) {
+        findings.push({
+          rule: 'V34',
+          severity: 'warning',
+          record: { kind: alignment.record.kind, id: alignment.record.id },
+          message: `alignment ${alignment.id}: capture ${alignment.captureHash} not provided for span verification (V34)`
+        });
+      } else {
+        const checked = checkAlignmentSpan(alignment, capture);
+        for (const issue of checked.issues) {
+          findings.push({
+            rule: 'V34',
+            severity: 'warning',
+            record: { kind: alignment.record.kind, id: alignment.record.id },
+            message: `alignment ${alignment.id} ${issue.message} (V34)`
+          });
+        }
+      }
+    }
+    for (const slot of alignment.slots) {
+      if (slot.span === undefined && slot.flag === 'span-not-found') {
+        findings.push({
+          rule: 'V34',
+          severity: 'warning',
+          record: { kind: alignment.record.kind, id: alignment.record.id },
+          message: `alignment ${alignment.id} slot "${slot.slot}": flagged span-not-found (V34)`
+        });
+      }
+    }
+  }
+  return findings;
+}
+
+export const V34: Rule = Object.freeze({
+  id: 'V34',
+  title: 'Alignment spans match the captured source bytes',
+  layer: 'kernel',
+  severity: 'warning',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V34', ctx, runV34Ts);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// V35: contradicted alignment findings are flagged for human review
+// ---------------------------------------------------------------------------------------------
+
+function runV35Ts(ctx: RuleContext): Finding[] {
+  if (!ctx.alignments?.length) return [];
+  const findings: Finding[] = [];
+  for (const alignment of ctx.alignments) {
+    const contradictedSlots = alignment.slots
+      .filter((s) => s.verdict === 'contradicted')
+      .map((s) => s.slot);
+    if (contradictedSlots.length > 0) {
+      findings.push({
+        rule: 'V35',
+        severity: 'warning',
+        record: { kind: alignment.record.kind, id: alignment.record.id },
+        message: `alignment ${alignment.id} (${alignment.sourceId}) contradicts record on slot(s) ${contradictedSlots.join(', ')}; flagged for human review (V35)`
+      });
+    } else if (alignment.verdict === 'contradicted') {
+      findings.push({
+        rule: 'V35',
+        severity: 'warning',
+        record: { kind: alignment.record.kind, id: alignment.record.id },
+        message: `alignment ${alignment.id} (${alignment.sourceId}) has verdict "contradicted"; flagged for human review (V35)`
+      });
+    }
+  }
+  return findings;
+}
+
+export const V35: Rule = Object.freeze({
+  id: 'V35',
+  title: 'Contradicted alignment findings are flagged for human review',
+  layer: 'kernel',
+  severity: 'warning',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V35', ctx, runV35Ts);
+  }
+});
+
 /** The kernel rules, in register order. */
-export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27, V33]);
+export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27, V33, V26, V34, V35]);

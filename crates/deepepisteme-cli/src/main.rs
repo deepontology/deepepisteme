@@ -648,6 +648,9 @@ fn run_check(
         claim_kinds,
         source_required_kinds: None,
         verified_exceptions: None,
+        independent_origins: None,
+        alignments: Vec::new(),
+        captures: None,
     };
     findings.extend(run_kernel_rules(&ctx, None));
 

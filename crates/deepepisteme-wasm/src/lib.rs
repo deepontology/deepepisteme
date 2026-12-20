@@ -16,6 +16,7 @@ use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 use deepepisteme_kernel::canonical;
+use deepepisteme_kernel::core::alignment;
 use deepepisteme_kernel::core::basis::{self, Basis, Confidence, Verification};
 use deepepisteme_kernel::core::envelope::{self, ClaimEnvelopeInput, EnvelopeTexts};
 use deepepisteme_kernel::core::rules;
@@ -163,6 +164,22 @@ fn inner_run_kernel_rules_json(
     let only = parse_optional_string_array(only_json, "rule filter")?;
     let findings = rules::run_kernel_rules(&ctx, only.as_deref());
     to_json(&findings)
+}
+
+fn inner_derive_record_verdict_json(slots_json: &str) -> Result<String, String> {
+    let value: Value = parse_json(slots_json, "alignment slots")?;
+    let verdicts = alignment::verdicts_from_json_value(&value)?;
+    to_json(&alignment::derive_record_verdict(&verdicts))
+}
+
+fn inner_check_alignment_span_json(
+    alignment_json: &str,
+    capture_bytes: &[u8],
+) -> Result<String, String> {
+    let value: Value = parse_json(alignment_json, "alignment line")?;
+    let slots = alignment::checkable_slots_from_json_value(&value)?;
+    let result = alignment::check_alignment_span_entries(&slots, capture_bytes);
+    to_json(&result)
 }
 
 fn inner_derive_basis(
@@ -378,6 +395,20 @@ pub fn run_kernel_rules_json(
     only_json: Option<String>,
 ) -> Result<String, JsValue> {
     inner_run_kernel_rules_json(ctx_json, only_json.as_deref())
+        .map_err(|err| JsValue::from_str(&err))
+}
+
+#[wasm_bindgen]
+pub fn derive_record_verdict_json(slots_json: &str) -> Result<String, JsValue> {
+    inner_derive_record_verdict_json(slots_json).map_err(|err| JsValue::from_str(&err))
+}
+
+#[wasm_bindgen]
+pub fn check_alignment_span_json(
+    alignment_json: &str,
+    capture_bytes: &[u8],
+) -> Result<String, JsValue> {
+    inner_check_alignment_span_json(alignment_json, capture_bytes)
         .map_err(|err| JsValue::from_str(&err))
 }
 
@@ -598,6 +629,104 @@ mod tests {
         assert_eq!(parsed["intervals"][0][0], json!("position:pos-1"));
         assert_eq!(parsed["intervals"][0][1]["status"], json!("ongoing"));
         assert_eq!(parsed["findings"], json!([]));
+    }
+
+    #[test]
+    fn alignment_verdict_and_span_helpers() {
+        let slots = json!([
+            { "slot": "holder", "verdict": "supported" },
+            { "slot": "role", "verdict": "supported" }
+        ])
+        .to_string();
+        assert_eq!(
+            inner_derive_record_verdict_json(&slots).expect("verdict"),
+            "\"supported\""
+        );
+        assert_eq!(
+            inner_derive_record_verdict_json("[]").expect("empty"),
+            "\"unreadable\""
+        );
+        assert_eq!(
+            inner_derive_record_verdict_json(r#"["partly","unreadable"]"#).expect("strings"),
+            "\"partly\""
+        );
+        assert!(inner_derive_record_verdict_json("{broken").is_err());
+        assert!(inner_derive_record_verdict_json(r#"[{"verdict":"maybe"}]"#).is_err());
+
+        let line = json!({
+            "slots": [
+                { "slot": "ok", "span": { "quote": "café", "startByte": 3, "endByte": 8 } },
+                { "slot": "empty", "span": { "quote": "" } },
+                { "slot": "missing", "span": { "quote": "not here" } },
+                { "slot": "none" }
+            ]
+        })
+        .to_string();
+        let capture = "Le café".as_bytes();
+        let parsed = value(&inner_check_alignment_span_json(&line, capture).expect("span"));
+        assert_eq!(parsed["ok"], json!(false));
+        assert_eq!(parsed["issues"].as_array().map(Vec::len), Some(2));
+        assert_eq!(parsed["issues"][0]["code"], json!("missing-quote"));
+        assert_eq!(parsed["issues"][1]["code"], json!("quote-not-found"));
+
+        let clean = json!({ "slots": [{ "slot": "ok", "span": { "quote": "café" } }] }).to_string();
+        let clean_parsed =
+            value(&inner_check_alignment_span_json(&clean, capture).expect("clean span"));
+        assert_eq!(clean_parsed["ok"], json!(true));
+        assert!(inner_check_alignment_span_json("{broken", capture).is_err());
+    }
+
+    #[test]
+    fn kernel_rules_accept_alignment_evidence_context() {
+        let ctx = json!({
+            "records": {
+                "position": [{
+                    "id": "p-1",
+                    "sources": ["s-1"],
+                    "verification": "verified",
+                    "evidence": [{ "lineage": [{ "publisher": "Alpha News", "url": "https://alpha.example/a" }] }],
+                    "source_relation": "corroborated-report"
+                }]
+            },
+            "claimKinds": ["position"],
+            "alignments": [{
+                "id": "a-1",
+                "record": { "kind": "position", "id": "p-1" },
+                "sourceId": "s-1",
+                "captureHash": "missing",
+                "datasetHash": "d",
+                "modelId": "m",
+                "rubricHash": "r",
+                "evaluatedAt": "2026-11-12T03:04:05Z",
+                "verdict": "contradicted",
+                "slots": [{
+                    "slot": "s",
+                    "verdict": "contradicted",
+                    "span": { "quote": "x", "startByte": 0, "endByte": 1 }
+                }]
+            }]
+        })
+        .to_string();
+        let findings = value(&inner_run_kernel_rules_json(&ctx, None).expect("rules"));
+        let rules: Vec<&str> = findings
+            .as_array()
+            .expect("findings array")
+            .iter()
+            .map(|finding| finding["rule"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(rules, vec!["V33", "V26", "V34", "V35"]);
+        assert_eq!(
+            findings[1]["message"],
+            json!("source_relation \"corroborated-report\" collapses to 1 independent origin(s) from evidence lineage (V26)")
+        );
+        assert_eq!(
+            findings[2]["message"],
+            json!("alignment a-1: capture missing not provided for span verification (V34)")
+        );
+        assert_eq!(
+            findings[3]["message"],
+            json!("alignment a-1 (s-1) contradicts record on slot(s) s; flagged for human review (V35)")
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ import {
 const BASES: ReadonlySet<string> = new Set(['documented', 'reported', 'inferred', 'unsubstantiated']);
 const DISPUTE_STATUSES: ReadonlySet<string> = new Set(['open', 'adopted', 'rejected']);
 const ENVELOPE_FIELD_SET: ReadonlySet<string> = new Set(ENVELOPE_FIELDS);
-const DERIVED_KEYS: ReadonlySet<string> = new Set(['interval', 'restsOnOrigins', 'encyclopediaOnly', 'origins']);
+const DERIVED_KEYS: ReadonlySet<string> = new Set(['interval', 'restsOnOrigins', 'encyclopediaOnly', 'origins', 'independentOrigins']);
 
 /** Deep key sort, arrays in order. Mirrors the kernel canonical projection. */
 function sortKeys(value: unknown): unknown {
