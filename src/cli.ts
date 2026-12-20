@@ -31,6 +31,18 @@ import { fileURLToPath } from 'node:url';
 import type { Engine, Finding } from './engine.ts';
 import { captureSources, type CaptureSource } from './ops/capture.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
+import {
+  assertOutsideDataDir,
+  runAlignment,
+  validateRunName,
+  type AlignmentPolicy
+} from './ops/align.ts';
+import {
+  createGeminiDecisionAdapter,
+  createJevDecisionAdapter,
+  createLocalDecisionAdapter,
+  type DecisionAdapter
+} from './ops/decision.ts';
 import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
 import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
@@ -50,11 +62,13 @@ const USAGE = [
   '  deepepisteme diff <before.json> <after.json>',
   '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]',
   '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]',
+  '  deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini|jev|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
   '  deepepisteme release-verify <treeDir|releaseRoot>'
 ].join('\n');
 
 const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
+type AlignAdapterName = 'gemini' | 'jev' | 'local';
 
 type ParsedArgs =
   | { command: 'check'; dir: string }
@@ -85,7 +99,19 @@ type ParsedArgs =
       noPrevious: boolean;
       force: boolean;
     }
-  | { command: 'release-verify'; dir: string };
+  | { command: 'release-verify'; dir: string }
+  | {
+      command: 'align';
+      dir: string;
+      run: string;
+      captures: string;
+      outFile?: string;
+      adapters?: readonly AlignAdapterName[];
+      policyFile?: string;
+      dryRun: boolean;
+      limit?: number;
+      ids?: readonly string[];
+    };
 
 interface ParsedFlags {
   values: ReadonlyMap<string, string>;
@@ -239,6 +265,60 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
       ocrEn: flags.bools.has('--ocr-en'),
       noWayback: flags.bools.has('--no-wayback'),
       ...(outDir !== undefined ? { outDir } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(ids !== undefined ? { ids } : {})
+    };
+  }
+
+  if (command === 'align') {
+    const flags = parseFlags(
+      rest,
+      new Set(['--run', '--captures', '--out', '--adapter', '--policy', '--limit', '--ids']),
+      new Set(['--dry-run'])
+    );
+    if (!flags) return null;
+    const run = flags.values.get('--run');
+    const captures = flags.values.get('--captures');
+    if (run === undefined || captures === undefined) return null;
+    const dryRun = flags.bools.has('--dry-run');
+    const adapterText = flags.values.get('--adapter');
+    let adapters: AlignAdapterName[] | undefined;
+    if (adapterText !== undefined) {
+      const names = adapterText
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (names.length === 0) return null;
+      const known: readonly AlignAdapterName[] = ['gemini', 'jev', 'local'];
+      for (const name of names) {
+        if (!(known as readonly string[]).includes(name)) return null;
+      }
+      adapters = names as AlignAdapterName[];
+    }
+    if (!dryRun && (adapters === undefined || adapters.length === 0)) return null;
+    const limitText = flags.values.get('--limit');
+    const limit = limitText === undefined ? undefined : parsePositiveInt(limitText);
+    if (limit === null) return null;
+    const idsText = flags.values.get('--ids');
+    const ids =
+      idsText === undefined
+        ? undefined
+        : idsText
+            .split(',')
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0);
+    if (ids !== undefined && ids.length === 0) return null;
+    const outFile = flags.values.get('--out');
+    const policyFile = flags.values.get('--policy');
+    return {
+      command: 'align',
+      dir,
+      run,
+      captures,
+      dryRun,
+      ...(outFile !== undefined ? { outFile } : {}),
+      ...(adapters !== undefined ? { adapters } : {}),
+      ...(policyFile !== undefined ? { policyFile } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(ids !== undefined ? { ids } : {})
     };
@@ -988,6 +1068,109 @@ function runReleaseVerify(dir: string): number {
   return failed ? 1 : 0;
 }
 
+async function runAlign(
+  dir: string,
+  opts: {
+    run: string;
+    captures: string;
+    outFile?: string;
+    adapters?: readonly AlignAdapterName[];
+    policyFile?: string;
+    dryRun: boolean;
+    limit?: number;
+    ids?: readonly string[];
+  }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'align');
+  if (!loaded) return 2;
+
+  const { engine, register, raw } = loaded;
+  const checked = engine.check(raw, register);
+  if (!checked.ok || !checked.resolved) {
+    reportFindings('align', checked.findings);
+    return 1;
+  }
+
+  try {
+    validateRunName(opts.run);
+    const defaultOut = join(loaded.dir, 'alignments', `${opts.run}.jsonl`);
+    assertOutsideDataDir(loaded.dir, opts.outFile ?? defaultOut);
+  } catch (err) {
+    console.error(`align: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  let policy: AlignmentPolicy | undefined;
+  if (opts.policyFile !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(resolve(opts.policyFile), 'utf8'));
+      if (!isLooseRecord(parsed)) throw new Error('policy must be a JSON object');
+      const autoAccept = parsed['autoAccept'];
+      const autoReject = parsed['autoReject'];
+      if (
+        typeof autoAccept !== 'number' ||
+        !Number.isFinite(autoAccept) ||
+        autoAccept < 0 ||
+        autoAccept > 1
+      ) {
+        throw new Error('policy autoAccept must be a finite number in [0, 1]');
+      }
+      if (
+        typeof autoReject !== 'number' ||
+        !Number.isFinite(autoReject) ||
+        autoReject < 0 ||
+        autoReject > 1
+      ) {
+        throw new Error('policy autoReject must be a finite number in [0, 1]');
+      }
+      policy = parsed as unknown as AlignmentPolicy;
+    } catch (err) {
+      console.error(`align: cannot read policy ${opts.policyFile}: ${errorMessage(err)}`);
+      return 2;
+    }
+  }
+
+  const adapters: DecisionAdapter[] = [];
+  for (const name of opts.adapters ?? []) {
+    if (name === 'gemini') adapters.push(createGeminiDecisionAdapter());
+    else if (name === 'jev') adapters.push(createJevDecisionAdapter());
+    else adapters.push(createLocalDecisionAdapter());
+  }
+
+  const { dataset } = assembleDataset(engine, checked.resolved);
+  const meta = dataset.meta as { datasetHash: string };
+  let summary;
+  try {
+    summary = await runAlignment({
+      deploymentDir: loaded.dir,
+      run: opts.run,
+      capturesDir: opts.captures,
+      ...(opts.outFile !== undefined ? { outPath: opts.outFile } : {}),
+      records: dataset as unknown as Readonly<Record<string, readonly unknown[]>>,
+      datasetHash: meta.datasetHash,
+      ...(adapters.length > 0 ? { adapters } : {}),
+      ...(policy !== undefined ? { policy } : {}),
+      ...(opts.dryRun ? { dryRun: true } : {}),
+      ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+      ...(opts.ids !== undefined ? { ids: opts.ids } : {})
+    });
+  } catch (err) {
+    console.error(`align: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  if (summary.dryRun) {
+    console.log(
+      `  ✓ ${dir} align dry-run (${summary.run}): ${summary.consideredPairs} pair(s), ${summary.locatedSlots} located slot(s), ${summary.unreadableSlots} unreadable slot(s), ${summary.spanNotFoundSlots} span-not-found slot(s), ~${summary.estimatedQuestions} question(s), ~${summary.estimatedInputTokens} input token(s)`
+    );
+  } else {
+    console.log(
+      `  ✓ ${dir} align (${summary.run}): ${summary.written} written, ${summary.skippedResumed} skipped, ${summary.disagreements} disagreement(s), ${summary.consideredPairs} pair(s) -> ${summary.outPath}`
+    );
+  }
+  return 0;
+}
+
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed) {
@@ -1043,6 +1226,17 @@ async function main(): Promise<number> {
       });
     case 'release-verify':
       return runReleaseVerify(parsed.dir);
+    case 'align':
+      return runAlign(parsed.dir, {
+        run: parsed.run,
+        captures: parsed.captures,
+        dryRun: parsed.dryRun,
+        ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
+        ...(parsed.adapters !== undefined ? { adapters: parsed.adapters } : {}),
+        ...(parsed.policyFile !== undefined ? { policyFile: parsed.policyFile } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
   }
 }
 

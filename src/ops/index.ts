@@ -9,3 +9,5 @@ export * from './capture.ts';
 export * from './desk.ts';
 export * from './init.ts';
 export * from './figures.ts';
+export * from './decision.ts';
+export * from './align.ts';
