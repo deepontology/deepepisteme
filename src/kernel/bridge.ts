@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { AlignmentVerdict, CheckableAlignmentLine, SlotAlignmentResult, SpanCheckResult } from './alignment.ts';
 import type { ExceptionRegister } from './exceptions.ts';
 import type { EvidenceLike } from './origins.ts';
 import type { GazetteVocabulary } from './review.ts';
@@ -63,6 +64,7 @@ export interface ResolveBatchOutput {
   basis: Array<[string, string]>;
   exceptions: RustConvertedExceptions;
   findings: Finding[];
+  independentOrigins: Array<[string, number]>;
 }
 
 interface NativeKernel {
@@ -86,6 +88,8 @@ interface NativeKernel {
   ): boolean;
   loadYamlFile(path: string): unknown;
   loadYamlFilesJson(paths: string[]): string[];
+  deriveRecordVerdictJson?(slotsJson: string): string;
+  checkAlignmentSpanJson?(alignmentJson: string, captureBytes: Buffer): string;
 }
 
 interface WasmKernel {
@@ -101,6 +105,8 @@ interface WasmKernel {
   count_origins_json(evidenceJson?: string | null): number | undefined;
   rests_on_default_json(publishersJson: string): string | undefined;
   review_overclaims_json(gazetteJson: string, method: string | null | undefined, sourcesJson: string): boolean;
+  derive_record_verdict_json?(slotsJson: string): string;
+  check_alignment_span_json?(alignmentJson: string, captureBytes: Uint8Array): string;
 }
 
 interface LoadedBackend {
@@ -480,6 +486,91 @@ export function rustRestsOnDefault(
   return null;
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let index = 0; index < bytes.length; index += 1) {
+    const byte = bytes[index] ?? 0;
+    out += byte.toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+const ALIGNMENT_VERDICT_VALUES: ReadonlySet<string> = new Set([
+  'supported',
+  'partly',
+  'contradicted',
+  'not-stated',
+  'unreadable'
+]);
+
+export function rustDeriveRecordVerdict(
+  slots: readonly Pick<SlotAlignmentResult, 'verdict'>[]
+): AlignmentVerdict | null {
+  if (!useRustBackend()) return null;
+  if (!Array.isArray(slots)) return null;
+  const slotsJson = stringifyJson(slots);
+  if (slotsJson === null) return null;
+  let parsed: unknown;
+  if (BACKEND.native !== null) {
+    if (typeof BACKEND.native.deriveRecordVerdictJson !== 'function') return null;
+    parsed = parseJsonOrNull(BACKEND.native.deriveRecordVerdictJson(slotsJson));
+  } else if (BACKEND.wasm !== null) {
+    if (typeof BACKEND.wasm.derive_record_verdict_json !== 'function') return null;
+    parsed = parseJsonOrNull(BACKEND.wasm.derive_record_verdict_json(slotsJson));
+  } else {
+    return null;
+  }
+  return typeof parsed === 'string' && ALIGNMENT_VERDICT_VALUES.has(parsed)
+    ? (parsed as AlignmentVerdict)
+    : null;
+}
+
+function normalizeSpanCheckResult(raw: unknown): SpanCheckResult | null {
+  const record = asRecord(raw);
+  if (record === null || typeof record.ok !== 'boolean' || !Array.isArray(record.issues)) return null;
+  const issues: SpanCheckResult['issues'] = [];
+  for (const entry of record.issues) {
+    const issue = asRecord(entry);
+    if (
+      issue === null ||
+      typeof issue.slot !== 'string' ||
+      typeof issue.code !== 'string' ||
+      typeof issue.message !== 'string'
+    ) {
+      return null;
+    }
+    issues.push({
+      slot: issue.slot,
+      code: issue.code as SpanCheckResult['issues'][number]['code'],
+      message: issue.message
+    });
+  }
+  return { ok: record.ok, issues };
+}
+
+export function rustCheckAlignmentSpan(
+  line: CheckableAlignmentLine,
+  captureBytes: Uint8Array
+): SpanCheckResult | null {
+  if (!useRustBackend()) return null;
+  if (!(captureBytes instanceof Uint8Array)) return null;
+  const alignmentJson = stringifyJson(line);
+  if (alignmentJson === null) return null;
+  let parsed: unknown;
+  if (BACKEND.native !== null) {
+    if (typeof BACKEND.native.checkAlignmentSpanJson !== 'function') return null;
+    parsed = parseJsonOrNull(
+      BACKEND.native.checkAlignmentSpanJson(alignmentJson, Buffer.from(captureBytes))
+    );
+  } else if (BACKEND.wasm !== null) {
+    if (typeof BACKEND.wasm.check_alignment_span_json !== 'function') return null;
+    parsed = parseJsonOrNull(BACKEND.wasm.check_alignment_span_json(alignmentJson, captureBytes));
+  } else {
+    return null;
+  }
+  return normalizeSpanCheckResult(parsed);
+}
+
 export function rustReviewOverclaims(
   gazette: GazetteVocabulary,
   method: string | undefined,
@@ -675,6 +766,7 @@ export function rustResolveBatch(input: unknown): ResolveBatchOutput | null {
     record === null ||
     !Array.isArray(record.intervals) ||
     !Array.isArray(record.basis) ||
+    !Array.isArray(record.independentOrigins) ||
     !Array.isArray(record.findings) ||
     normalizeConvertedWire(record.exceptions) === null
   ) {
@@ -740,6 +832,46 @@ function ruleContextToWire(ctx: unknown): Record<string, unknown> | null {
     const verifiedExceptions = stringArrayFrom(record.verifiedExceptions);
     if (verifiedExceptions === null) return null;
     wire.verifiedExceptions = verifiedExceptions;
+  }
+  const resolved = asRecord(record.resolved);
+  if (resolved !== null) {
+    const origins = resolved.independentOrigins;
+    if (origins instanceof Map && origins.size > 0) {
+      const independentOrigins: Record<string, number> = {};
+      for (const [key, value] of origins) {
+        if (typeof key !== 'string' || typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+          return null;
+        }
+        independentOrigins[key] = value;
+      }
+      wire.independentOrigins = independentOrigins;
+    } else if (Array.isArray(origins) && origins.length > 0) {
+      const independentOrigins: Record<string, number> = {};
+      for (const pair of origins) {
+        if (
+          !Array.isArray(pair) ||
+          typeof pair[0] !== 'string' ||
+          typeof pair[1] !== 'number' ||
+          !Number.isInteger(pair[1]) ||
+          pair[1] < 0
+        ) {
+          return null;
+        }
+        independentOrigins[pair[0]] = pair[1];
+      }
+      wire.independentOrigins = independentOrigins;
+    }
+  }
+  if (Array.isArray(record.alignments) && record.alignments.length > 0) {
+    wire.alignments = record.alignments;
+  }
+  if (record.captures instanceof Map && record.captures.size > 0) {
+    const captures: Record<string, string> = {};
+    for (const [hash, bytes] of record.captures) {
+      if (typeof hash !== 'string' || !(bytes instanceof Uint8Array)) return null;
+      captures[hash] = bytesToHex(bytes);
+    }
+    wire.captures = captures;
   }
   return wire;
 }

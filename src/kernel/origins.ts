@@ -146,6 +146,25 @@ export function countOrigins(evidence: readonly EvidenceLike[] | undefined): num
 }
 
 /**
+ * Count evidence entries that carry a determinable origin lineage. Uses the
+ * local TypeScript helpers directly, so a rule can explain a collapse without
+ * per-entry FFI overhead. Entries without a first lineage step, or whose first
+ * step has neither a normalised publisher nor a host identity, are not counted.
+ */
+export function countLineageEntries(evidence: readonly EvidenceLike[] | undefined): number {
+  if (!evidence?.length) return 0;
+  let count = 0;
+  for (const entry of evidence) {
+    const origin = entry.lineage?.[0];
+    if (!origin) continue;
+    const pub = typeof origin.publisher === 'string' ? normalisePublisherTs(origin.publisher) : '';
+    const host = originHostTs(origin.url);
+    if (pub !== '' || host !== '') count++;
+  }
+  return count;
+}
+
+/**
  * What a record rests on.
  *
  * A record cites sources; each source names a publisher. The number a reader

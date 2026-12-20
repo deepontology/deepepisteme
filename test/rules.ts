@@ -51,17 +51,25 @@ const sources = [
 // The register
 // ---------------------------------------------------------------------------------------------
 
-assert('engine.rules carries the four kernel rules', engine.rules.slice(0, 4).map((r) => r.id).join(',') === 'V12,V25,V27,V33');
+assert('engine.rules carries the seven kernel rules', engine.rules.slice(0, 7).map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35');
 assert(
   'every kernel rule declares its layer, severity and stage',
-  engine.rules.slice(0, 4).every((r) => r.layer === 'kernel' && r.severity === 'error' && r.needs === 'parsed')
+  engine.rules.slice(0, 4).every((r) => r.layer === 'kernel' && r.severity === 'error' && r.needs === 'parsed') &&
+    engine.rules
+      .slice(4, 7)
+      .every(
+        (r) =>
+          r.layer === 'kernel' &&
+          r.severity === 'warning' &&
+          r.needs === (r.id === 'V26' ? 'resolved' : 'parsed')
+      )
 );
 assert(
   'a deployment rule joins the register after the atlas rules',
   (() => {
     const extra = { ...engine.rules[0], id: 'V90' };
     const withExtra: Deployment = { ...ruritania, extraRules: [extra] };
-    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14,V90';
+    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14,V90';
   })()
 );
 

@@ -609,7 +609,7 @@ function compareRules(
   return { ts, napi, wasm };
 }
 
-const KERNEL_RULE_IDS = new Set(['V12', 'V25', 'V27', 'V33']);
+const KERNEL_RULE_IDS = new Set(['V12', 'V25', 'V27', 'V33', 'V26', 'V34', 'V35']);
 
 // ---------------------------------------------------------------------------
 // Suite 1: epistemic bypass red-team

@@ -5,6 +5,7 @@
 
 use std::cmp::Ordering;
 
+use crate::core::alignment::{derive_record_verdict, AlignmentVerdict};
 use crate::core::basis::{
     basis_strength, derive_basis, is_basis_upgrade, Basis, Confidence, Verification,
 };
@@ -13,7 +14,8 @@ use crate::core::envelope::{
     BasisOverrideInput, SourceRelation, REQUIRED_SOURCE_KINDS,
 };
 use crate::core::rules::{
-    check_v33_record, v25_has_primary_source, v33_checks_kind, verified_grounded, Severity,
+    check_v33_record, v25_has_primary_source, v26_checks, v33_checks_kind, v35_flags,
+    verified_grounded, Severity, V26Checks,
 };
 use crate::core::time::{
     ApproxSlackDays, IntervalStatus, Precision, RawInterval, ResolvedInterval, TimeModel,
@@ -93,6 +95,18 @@ fn any_interval_status() -> IntervalStatus {
         1 => IntervalStatus::Ongoing,
         2 => IntervalStatus::LastVerified,
         _ => IntervalStatus::Unknown,
+    }
+}
+
+fn any_alignment_verdict() -> AlignmentVerdict {
+    let v: u8 = kani::any();
+    kani::assume(v < 5);
+    match v {
+        0 => AlignmentVerdict::Supported,
+        1 => AlignmentVerdict::Partly,
+        2 => AlignmentVerdict::Contradicted,
+        3 => AlignmentVerdict::NotStated,
+        _ => AlignmentVerdict::Unreadable,
     }
 }
 
@@ -680,4 +694,125 @@ fn proof_canonical_utf16_key_sort_order_invariance() {
     assert!(k_10000.cmp_utf16(&k_1f600) == Ordering::Less);
     assert!(k_1f600.cmp_utf16(&k_e000) == Ordering::Less);
     assert!(k_e000.cmp_utf16(&k_ffff) == Ordering::Less);
+}
+
+// ---------------------------------------------------------------------------
+// Proof 8: alignment verdict aggregation lattice and permutation invariance
+// ---------------------------------------------------------------------------
+
+#[kani::proof]
+#[kani::unwind(12)]
+fn proof_alignment_verdict_lattice() {
+    const SAMPLE: usize = 4;
+    let mut verdicts = [AlignmentVerdict::Supported; SAMPLE];
+    let len: usize = kani::any();
+    kani::assume(len <= SAMPLE);
+    for i in 0..SAMPLE {
+        if i < len {
+            verdicts[i] = any_alignment_verdict();
+        }
+    }
+    let slice = &verdicts[..len];
+    let result = derive_record_verdict(slice);
+    if len == 0 {
+        assert_eq!(result, AlignmentVerdict::Unreadable);
+    } else if slice
+        .iter()
+        .any(|verdict| *verdict == AlignmentVerdict::Contradicted)
+    {
+        assert_eq!(result, AlignmentVerdict::Contradicted);
+    } else if slice
+        .iter()
+        .all(|verdict| *verdict == AlignmentVerdict::Unreadable)
+    {
+        assert_eq!(result, AlignmentVerdict::Unreadable);
+    } else if slice
+        .iter()
+        .all(|verdict| *verdict == AlignmentVerdict::Supported)
+    {
+        assert_eq!(result, AlignmentVerdict::Supported);
+    } else if slice.iter().any(|verdict| {
+        matches!(
+            verdict,
+            AlignmentVerdict::Supported | AlignmentVerdict::Partly
+        )
+    }) {
+        assert_eq!(result, AlignmentVerdict::Partly);
+    } else {
+        assert_eq!(result, AlignmentVerdict::NotStated);
+    }
+
+    // Every permutation of three symbolic verdicts yields the same aggregate.
+    let a = any_alignment_verdict();
+    let b = any_alignment_verdict();
+    let c = any_alignment_verdict();
+    let base = derive_record_verdict(&[a, b, c]);
+    assert_eq!(base, derive_record_verdict(&[a, c, b]));
+    assert_eq!(base, derive_record_verdict(&[b, a, c]));
+    assert_eq!(base, derive_record_verdict(&[b, c, a]));
+    assert_eq!(base, derive_record_verdict(&[c, a, b]));
+    assert_eq!(base, derive_record_verdict(&[c, b, a]));
+}
+
+// ---------------------------------------------------------------------------
+// Proof 9: V26 silence invariant and V35 contradiction flag equivalence
+// ---------------------------------------------------------------------------
+
+#[kani::proof]
+#[kani::unwind(32)]
+fn proof_v26_and_v35_invariants() {
+    // V26 fires nothing when the computed count is at least the declared one,
+    // the relation is not corroborated-report, and fewer than two evidence
+    // entries carry lineage.
+    let has_declared: bool = kani::any();
+    let declared = if has_declared {
+        let value: u8 = kani::any();
+        Some(value as f64)
+    } else {
+        None
+    };
+    let computed_value: u8 = kani::any();
+    let computed = Some(computed_value as usize);
+    let relation_index: u8 = kani::any();
+    kani::assume(relation_index < 7);
+    let relation: Option<&str> = match relation_index {
+        0 => None,
+        1 => Some("direct-record"),
+        2 => Some("direct-report"),
+        3 => Some("corroborated-report"),
+        4 => Some("single-report"),
+        5 => Some("inference-from-records"),
+        _ => Some("circulating-claim"),
+    };
+    let lineage_raw: u8 = kani::any();
+    let lineage_entries = (lineage_raw % 2) as usize;
+    kani::assume(match declared {
+        Some(value) => value <= computed_value as f64,
+        None => true,
+    });
+    kani::assume(relation != Some("corroborated-report"));
+    let checks = v26_checks(declared, relation, computed, lineage_entries);
+    assert_eq!(checks, V26Checks::default());
+    assert_eq!(
+        v26_checks(declared, relation, None, lineage_entries),
+        V26Checks::default()
+    );
+
+    // V35 flags exactly when the overall verdict is contradicted or at least
+    // one slot verdict is contradicted.
+    let verdict = any_alignment_verdict();
+    let slot_len: usize = kani::any();
+    kani::assume(slot_len <= 3);
+    let mut slot_verdicts = [AlignmentVerdict::Supported; 3];
+    for i in 0..3 {
+        if i < slot_len {
+            slot_verdicts[i] = any_alignment_verdict();
+        }
+    }
+    let slot_slice = &slot_verdicts[..slot_len];
+    let expected = verdict == AlignmentVerdict::Contradicted
+        || slot_slice
+            .iter()
+            .any(|slot_verdict| *slot_verdict == AlignmentVerdict::Contradicted);
+    assert_eq!(v35_flags(verdict, slot_slice), expected);
 }

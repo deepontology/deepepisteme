@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use deepepisteme_kernel::canonical;
+use deepepisteme_kernel::core::alignment::{self, AlignmentRecord};
 use deepepisteme_kernel::core::basis::{self, Basis, Confidence, Verification};
 use deepepisteme_kernel::core::envelope::{self, ClaimEnvelopeInput, EnvelopeTexts};
 use deepepisteme_kernel::core::rules::{self, RuleContextInput};
@@ -273,6 +274,10 @@ struct RuleContextWire {
     source_required_kinds: Option<BTreeSet<String>>,
     #[serde(alias = "verified_exceptions")]
     verified_exceptions: Option<BTreeSet<String>>,
+    #[serde(alias = "independent_origins")]
+    independent_origins: Option<std::collections::BTreeMap<String, usize>>,
+    alignments: Vec<AlignmentRecord>,
+    captures: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -437,9 +442,28 @@ fn inner_run_kernel_rules_json(ctx_json: &str, only: Option<&[String]>) -> Resul
         claim_kinds: wire.claim_kinds,
         source_required_kinds: wire.source_required_kinds,
         verified_exceptions: wire.verified_exceptions,
+        independent_origins: wire.independent_origins,
+        alignments: wire.alignments,
+        captures: wire.captures,
     };
     let findings = rules::run_kernel_rules(&ctx, only);
     to_json(&findings)
+}
+
+fn inner_derive_record_verdict_json(slots_json: &str) -> Result<String, String> {
+    let value: Value = parse_json(slots_json, "alignment slots")?;
+    let verdicts = alignment::verdicts_from_json_value(&value)?;
+    to_json(&alignment::derive_record_verdict(&verdicts))
+}
+
+fn inner_check_alignment_span_json(
+    alignment_json: &str,
+    capture_bytes: &[u8],
+) -> Result<String, String> {
+    let value: Value = parse_json(alignment_json, "alignment line")?;
+    let slots = alignment::checkable_slots_from_json_value(&value)?;
+    let result = alignment::check_alignment_span_entries(&slots, capture_bytes);
+    to_json(&result)
 }
 
 fn inner_derive_basis(
@@ -660,13 +684,30 @@ pub fn resolve_batch_json(input_json: String) -> napi::Result<String> {
     inner_resolve_batch_json(&input_json).map_err(napi_err)
 }
 
-/// Run kernel validation rules (`V12`, `V25`, `V27`, `V33`), optionally filtered by `only`.
+/// Run kernel validation rules (`V12`, `V25`, `V27`, `V33`, `V26`, `V34`,
+/// `V35`), optionally filtered by `only`.
 #[napi]
 pub fn run_kernel_rules_json(
     ctx_json: String,
     only: Option<Vec<String>>,
 ) -> napi::Result<String> {
     inner_run_kernel_rules_json(&ctx_json, only.as_deref()).map_err(napi_err)
+}
+
+/// Derive the aggregate alignment verdict from a JSON slot list.
+#[napi]
+pub fn derive_record_verdict_json(slots_json: String) -> napi::Result<String> {
+    inner_derive_record_verdict_json(&slots_json).map_err(napi_err)
+}
+
+/// Check alignment span entries against raw capture bytes.
+#[napi]
+pub fn check_alignment_span_json(
+    alignment_json: String,
+    capture_bytes: napi::bindgen_prelude::Buffer,
+) -> napi::Result<String> {
+    let bytes: &[u8] = capture_bytes.as_ref();
+    inner_check_alignment_span_json(&alignment_json, bytes).map_err(napi_err)
 }
 
 /// Derive claim basis from `confidence`, `verification`, and optional explicit authored `basis`.
@@ -1190,6 +1231,103 @@ sub:
             "Research pass 2026-10-09"
         ));
         assert!(!inner_reviewer_label_matches(&[], "Jane Doe"));
+    }
+
+    #[test]
+    fn alignment_verdict_and_span_helpers() {
+        let slots = json!([
+            { "slot": "holder", "verdict": "supported" },
+            { "slot": "role", "verdict": "partly" }
+        ])
+        .to_string();
+        assert_eq!(
+            inner_derive_record_verdict_json(&slots).expect("verdict"),
+            "\"partly\""
+        );
+        assert_eq!(
+            inner_derive_record_verdict_json("[]").expect("empty"),
+            "\"unreadable\""
+        );
+        assert_eq!(
+            inner_derive_record_verdict_json(r#"["supported","contradicted"]"#).expect("strings"),
+            "\"contradicted\""
+        );
+        assert!(inner_derive_record_verdict_json("{broken").is_err());
+        assert!(inner_derive_record_verdict_json(r#"[{"verdict":"maybe"}]"#).is_err());
+
+        let line = json!({
+            "slots": [
+                { "slot": "ok", "span": { "quote": "café", "startByte": 3, "endByte": 8 } },
+                { "slot": "missing", "span": { "quote": "" } },
+                { "slot": "bad", "span": { "quote": "x", "startByte": "0", "endByte": 1 } },
+                { "slot": "none" }
+            ]
+        })
+        .to_string();
+        let capture = "Le café".as_bytes();
+        let parsed = parse(&inner_check_alignment_span_json(&line, capture).expect("span"));
+        assert_eq!(parsed["ok"], json!(false));
+        assert_eq!(parsed["issues"].as_array().map(Vec::len), Some(2));
+        assert_eq!(parsed["issues"][0]["code"], json!("missing-quote"));
+        assert_eq!(parsed["issues"][1]["code"], json!("invalid-range"));
+        assert_eq!(
+            parsed["issues"][1]["message"],
+            json!("slot \"bad\": invalid byte range [0, 1)")
+        );
+
+        let clean = json!({ "slots": [{ "slot": "ok", "span": { "quote": "café" } }] }).to_string();
+        let clean_parsed =
+            parse(&inner_check_alignment_span_json(&clean, capture).expect("clean span"));
+        assert_eq!(clean_parsed["ok"], json!(true));
+        assert_eq!(clean_parsed["issues"], json!([]));
+        assert!(inner_check_alignment_span_json("{broken", capture).is_err());
+    }
+
+    #[test]
+    fn kernel_rules_accept_alignment_evidence_context() {
+        let ctx = json!({
+            "records": {
+                "position": [{
+                    "id": "p-1",
+                    "sources": ["s-1"],
+                    "independence": 2,
+                    "evidence": [{ "lineage": [{ "publisher": "Wire News", "url": "https://wire.example/a" }] }],
+                    "verification": "verified"
+                }]
+            },
+            "claimKinds": ["position"],
+            "independentOrigins": { "position:p-1": 1 },
+            "alignments": [{
+                "id": "a-1",
+                "record": { "kind": "position", "id": "p-1" },
+                "sourceId": "s-1",
+                "captureHash": "abc",
+                "datasetHash": "d",
+                "modelId": "m",
+                "rubricHash": "r",
+                "evaluatedAt": "2026-11-12T03:04:05Z",
+                "verdict": "contradicted",
+                "slots": [{ "slot": "s", "verdict": "supported", "span": { "quote": "café", "startByte": 3, "endByte": 8 } }]
+            }],
+            "captures": { "abc": "4c6520636166c3a9" }
+        })
+        .to_string();
+        let findings = parse(&inner_run_kernel_rules_json(&ctx, None).expect("rules"));
+        let rules: Vec<&str> = findings
+            .as_array()
+            .expect("findings array")
+            .iter()
+            .map(|finding| finding["rule"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(rules, vec!["V33", "V26", "V35"]);
+        let v26 = &findings[1];
+        assert_eq!(v26["severity"], json!("warning"));
+        assert_eq!(
+            v26["message"],
+            json!("declared independence 2 exceeds computed independentOrigins 1 from evidence lineage (V26)")
+        );
+        // The V34 rule reads captures; here the bytes match, so V34 is silent.
+        assert!(findings.as_array().unwrap().iter().all(|f| f["rule"] != json!("V34")));
     }
 
     #[test]

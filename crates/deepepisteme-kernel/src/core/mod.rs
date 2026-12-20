@@ -4,6 +4,7 @@
 //! mutability or dynamic dispatch so both Kani and future Aeneas -> Lean 4
 //! verification apply cleanly.
 
+pub mod alignment;
 pub mod basis;
 pub mod envelope;
 pub mod rules;
