@@ -45,6 +45,7 @@ Full guides live under [docs/](docs/README.md):
 - [Agora and Studies](docs/agora-and-studies.md): opt-in hash-chained public corrections (`deepepisteme/agora`) and pre-registered surveys, commitment ledgers, and kappa (`deepepisteme/studies`).
 - [Architecture](docs/architecture.md): module boundaries, zero-global-state guarantees, and hash determinism.
 - [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
+- [Roadmap](ROADMAP.md): progressive opt-in architecture and planned milestones (`v2.2` through `Horizon / RFC`).
 
 ## The three stages
 

@@ -16,7 +16,53 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+      - name: Install Rust stable (with wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli 0.2.130
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: npm ci
-      - run: npm run test
+      - name: Build native addon (dist/native)
+        run: |
+          cargo build --release -p deepepisteme-napi
+          mkdir -p dist/native
+          cp target/release/libdeepepisteme_napi.so dist/native/deepepisteme-kernel.linux-x64-gnu.node
+      - name: Build WASM fallback (dist/wasm)
+        run: |
+          cargo build --profile wasm-release --target wasm32-unknown-unknown -p deepepisteme-wasm
+          wasm-bindgen --target nodejs --out-dir dist/wasm target/wasm32-unknown-unknown/wasm-release/deepepisteme_wasm.wasm
+      - name: Rust unit and property tests
+        run: cargo test --workspace
+      - name: Rust clippy (warnings denied)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: TypeScript tests (native backend)
+        run: npm test
+      - name: TypeScript tests (forced WASM backend)
+        env:
+          DEEPEPISTEME_FORCE_WASM: "1"
+        run: npm test
+      - name: TypeScript tests (shadow parity mode)
+        env:
+          DEEPEPISTEME_KERNEL_MODE: shadow
+        run: npm test
+      - name: Differential TS-vs-Rust parity harness
+        run: npx tsx test/rust-parity.ts
       - run: npm run check
       - run: npm run check:example
+
+  kani:
+    name: Kani proofs (deepepisteme-kernel)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install Kani verifier
+        run: |
+          cargo install --locked kani-verifier
+          cargo kani setup
+      - name: Run Kani proof harnesses
+        run: cargo kani -p deepepisteme-kernel

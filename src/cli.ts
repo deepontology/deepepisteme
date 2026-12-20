@@ -8,6 +8,7 @@
  *   deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]
  *   deepepisteme diff <before.json> <after.json>
  *   deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]
+ *   deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]
  *   deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>]
  *     [--dataset <file.json>] [--base-url <url>] [--force]
  *   deepepisteme release-verify <treeDir|releaseRoot>
@@ -28,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Engine, Finding } from './engine.ts';
+import { captureSources, type CaptureSource } from './ops/capture.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
 import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
@@ -47,6 +49,7 @@ const USAGE = [
   '  deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]',
   '  deepepisteme diff <before.json> <after.json>',
   '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]',
+  '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
   '  deepepisteme release-verify <treeDir|releaseRoot>'
 ].join('\n');
@@ -61,6 +64,15 @@ type ParsedArgs =
   | { command: 'init'; dir: string; template?: InitTemplate; name?: string; force: boolean }
   | { command: 'diff'; before: string; after: string }
   | { command: 'precheck'; dir: string; outFile?: string; limit?: number; ids?: readonly string[] }
+  | {
+      command: 'capture';
+      dir: string;
+      outDir?: string;
+      ocrEn: boolean;
+      noWayback: boolean;
+      limit?: number;
+      ids?: readonly string[];
+    }
   | {
       command: 'release-tree';
       dir: string;
@@ -196,6 +208,37 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
       command: 'precheck',
       dir,
       ...(outFile !== undefined ? { outFile } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(ids !== undefined ? { ids } : {})
+    };
+  }
+
+  if (command === 'capture') {
+    const flags = parseFlags(
+      rest,
+      new Set(['--out', '--limit', '--ids']),
+      new Set(['--ocr-en', '--no-wayback'])
+    );
+    if (!flags) return null;
+    const limitText = flags.values.get('--limit');
+    const limit = limitText === undefined ? undefined : parsePositiveInt(limitText);
+    if (limit === null) return null;
+    const idsText = flags.values.get('--ids');
+    const ids =
+      idsText === undefined
+        ? undefined
+        : idsText
+            .split(',')
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0);
+    if (ids !== undefined && ids.length === 0) return null;
+    const outDir = flags.values.get('--out');
+    return {
+      command: 'capture',
+      dir,
+      ocrEn: flags.bools.has('--ocr-en'),
+      noWayback: flags.bools.has('--no-wayback'),
+      ...(outDir !== undefined ? { outDir } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(ids !== undefined ? { ids } : {})
     };
@@ -694,6 +737,75 @@ async function runPrecheck(
   return 0;
 }
 
+async function runCapture(
+  dir: string,
+  opts: {
+    outDir?: string;
+    ocrEn: boolean;
+    noWayback: boolean;
+    limit?: number;
+    ids?: readonly string[];
+  }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'capture');
+  if (!loaded) return 2;
+
+  const rawSources = loaded.raw['source'] ?? [];
+  let sources: CaptureSource[] = [];
+  for (const item of rawSources) {
+    if (!isLooseRecord(item)) continue;
+    const id = item['id'];
+    const url = item['url'];
+    if (typeof id !== 'string' || id.length === 0 || typeof url !== 'string' || url.length === 0) continue;
+    sources.push({ id, url });
+  }
+
+  if (opts.ids !== undefined) {
+    const wanted = new Set(opts.ids);
+    sources = sources.filter((source) => wanted.has(source.id));
+  }
+  if (opts.limit !== undefined) {
+    sources = sources.slice(0, opts.limit);
+  }
+
+  const storeDir = opts.outDir ?? join(resolve(dir), 'captures');
+  let results;
+  try {
+    results = await captureSources(sources, {
+      storeDir,
+      ...(opts.ocrEn ? { ocr: { enabled: true, lang: 'eng' } } : {}),
+      ...(opts.noWayback ? { waybackApi: null } : {})
+    });
+  } catch (err) {
+    console.error(`capture: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  const jsonl =
+    results
+      .map((result) =>
+        JSON.stringify({
+          id: result.id,
+          url: result.url,
+          status: result.status,
+          sha256: result.sha256,
+          dir: result.dir,
+          httpStatus: result.httpStatus,
+          finalUrl: result.finalUrl,
+          waybackSnapshotUrl: result.waybackSnapshotUrl,
+          extractor: result.extractor,
+          quality: result.quality,
+          reused: result.reused,
+          wrote: result.wrote,
+          ...(result.error !== undefined ? { error: result.error } : {}),
+          ...(result.flag !== undefined ? { flag: result.flag } : {})
+        })
+      )
+      .join('\n') + (results.length > 0 ? '\n' : '');
+  process.stdout.write(jsonl);
+  return 0;
+}
+
 function readOptionalText(path: string): string | null {
   return existsSync(path) ? readFileSync(path, 'utf8') : null;
 }
@@ -907,6 +1019,14 @@ async function main(): Promise<number> {
     case 'precheck':
       return runPrecheck(parsed.dir, {
         ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
+    case 'capture':
+      return runCapture(parsed.dir, {
+        ocrEn: parsed.ocrEn,
+        noWayback: parsed.noWayback,
+        ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
         ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
       });

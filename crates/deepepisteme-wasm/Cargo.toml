@@ -1,0 +1,16 @@
+[package]
+name = "deepepisteme-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Single-threaded WebAssembly bindings for the DeepEpisteme kernel"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+deepepisteme-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "0.2"

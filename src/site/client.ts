@@ -199,6 +199,10 @@ export function renderClientScript(): string {
     if (!aside) return { open: function () {}, close: function () {}, setCompareHandler: function () {} };
     let compareHandler = null;
 
+    function safeCount(v) {
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0;
+    }
+
     function close() {
       aside.hidden = true;
       aside.innerHTML = '';
@@ -212,7 +216,7 @@ export function renderClientScript(): string {
       if (ev.key === 'Escape' && !aside.hidden) close();
     });
 
-    function open(entry) {
+    function open(entry, opts) {
       if (!entry) return;
       const rec = entry.record || {};
       const pageHref = root + 'e/' + encodeURIComponent(entry.slug) + '/';
@@ -225,6 +229,46 @@ export function renderClientScript(): string {
         entry.confidence ? '<span class="badge">Confidence: ' + esc(entry.confidence) + '</span>' : '',
         entry.verification ? '<span class="badge">Verification: ' + esc(entry.verification) + '</span>' : ''
       ].filter(Boolean).join(' ');
+
+      let rankingsCountsHtml = '';
+      if (isObj(opts) && isObj(opts.rankings) && isObj(opts.rankings.counts)) {
+        const rc = opts.rankings.counts;
+        const positionsHeld = safeCount(rc.positionsHeld);
+        const positionsHoused = safeCount(rc.positionsHoused);
+        const rolesHoused = safeCount(rc.rolesHoused);
+        const relationships = safeCount(rc.relationships);
+        const events = safeCount(rc.events);
+        const contracts = safeCount(rc.contracts);
+        const agreements = safeCount(rc.agreements);
+        const total =
+          typeof rc.total === 'number' && Number.isFinite(rc.total) && rc.total >= 0
+            ? Math.trunc(rc.total)
+            : positionsHeld + positionsHoused + rolesHoused + relationships + events + contracts + agreements;
+        const countRows = [
+          ['Positions held', positionsHeld],
+          ['Positions housed', positionsHoused],
+          ['Roles housed', rolesHoused],
+          ['Relationships', relationships],
+          ['Events', events],
+          ['Contracts', contracts],
+          ['Agreements', agreements],
+          ['Total contributing records', total]
+        ].map(function (pair) {
+          return '<tr><th scope="row">' + esc(pair[0]) + '</th><td>' + esc(String(pair[1])) + '</td></tr>';
+        }).join('');
+        let countsNoteHtml = 'Counts match the six-index Rankings calculation for this entity.';
+        if (entry.kind !== 'person' && rolesHoused > 0) {
+          countsNoteHtml += ' Authority uses roles housed (' + esc(String(rolesHoused)) + ') rather than housed positions.';
+        } else if (entry.kind !== 'person' && positionsHoused > 0) {
+          countsNoteHtml += ' No roles are housed for this entity, so Authority falls back to housed positions (' + esc(String(positionsHoused)) + ').';
+        }
+        rankingsCountsHtml =
+          '<div class="inspector-section" data-inspector-section="rankings-counts">' +
+            '<h3>Contributing records (' + esc(String(total)) + ')</h3>' +
+            '<table class="attributes-table rankings-counts-table"><tbody>' + countRows + '</tbody></table>' +
+            '<p class="muted" style="margin:0.4rem 0 0;font-size:0.82rem;">' + countsNoteHtml + '</p>' +
+          '</div>';
+      }
 
       let intervalHtml = '';
       if (isObj(rec.interval)) {
@@ -308,6 +352,7 @@ export function renderClientScript(): string {
         '<p><a class="json-link" href="' + esc(pageHref) + '">Open static record page</a> &middot; <a href="' + esc(jsonHref) + '">JSON</a>' +
         (compareHandler ? ' &middot; <button type="button" id="inspector-compare-btn" class="chip">Compare with another node</button>' : '') +
         '</p>' +
+        rankingsCountsHtml +
         intervalHtml +
         disputesHtml +
         reviewHtml +
@@ -3950,6 +3995,16 @@ export function renderClientScript(): string {
           const layers = layerById.get(counterparty) || [];
           for (let j = 0; j < layers.length; j++) layerSet.add(layers[j]);
         });
+        const counts = {
+          positionsHeld: acc.heldPositions.length,
+          positionsHoused: acc.housedPositions.length,
+          rolesHoused: acc.housedRoles.length,
+          relationships: acc.relationships.length,
+          events: acc.events.length,
+          contracts: acc.contracts.length,
+          agreements: acc.agreements.length,
+          total: acc.heldPositions.length + acc.housedPositions.length + acc.housedRoles.length + acc.relationships.length + acc.events.length + acc.contracts.length + acc.agreements.length
+        };
         rowsRaw.push({
           entry: entry,
           raw: {
@@ -3959,7 +4014,8 @@ export function renderClientScript(): string {
             brokerage: layerSet.size,
             reach: acc.counterparties.size,
             influence: rankRound2(influence)
-          }
+          },
+          counts: counts
         });
       }
 
@@ -3980,7 +4036,7 @@ export function renderClientScript(): string {
           const mx = maxCol[key];
           norm[key] = mx > 0 ? Math.max(0, Math.min(100, (item.raw[key] / mx) * 100)) : 0;
         }
-        return { entry: item.entry, raw: item.raw, norm: norm };
+        return { entry: item.entry, raw: item.raw, norm: norm, counts: item.counts };
       });
     }
 
@@ -4011,8 +4067,10 @@ export function renderClientScript(): string {
       }).map(function (row) {
         return {
           entry: row.entry,
+          raw: row.raw,
           norm: row.norm,
-          composite: compositeOf(row.norm)
+          composite: compositeOf(row.norm),
+          counts: row.counts
         };
       });
 
@@ -4092,12 +4150,12 @@ export function renderClientScript(): string {
           '<td><span class="badge badge-basis-' + esc(basis) + '">' + esc(basis) + '</span></td>' +
           scoreCells;
         tr.addEventListener('click', function () {
-          inspector.open(row.entry);
+          inspector.open(row.entry, { rankings: { counts: row.counts, raw: row.raw, norm: row.norm, composite: row.composite } });
         });
         tr.addEventListener('keydown', function (ev) {
           if (ev.key === 'Enter' || ev.key === ' ') {
             ev.preventDefault();
-            inspector.open(row.entry);
+            inspector.open(row.entry, { rankings: { counts: row.counts, raw: row.raw, norm: row.norm, composite: row.composite } });
           }
         });
         tbody.appendChild(tr);

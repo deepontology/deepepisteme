@@ -1,0 +1,21 @@
+[package]
+name = "deepepisteme-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Standalone zero-Node CLI for DeepEpisteme kernel verification and canonical hashing"
+
+[[bin]]
+name = "deepepisteme-kernel"
+path = "src/main.rs"
+
+[dependencies]
+deepepisteme-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+rayon.workspace = true
+
+[target.'cfg(all(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"), not(target_env = "msvc")))'.dependencies]
+deepepisteme-kernel = { workspace = true, features = ["sha2-asm"] }

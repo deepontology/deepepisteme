@@ -41,8 +41,148 @@ jobs:
         run: |
           node -e "const v=require('./package.json').version; const tag=process.env.GITHUB_REF_NAME; if(tag!==('v'+v)){console.error('tag '+tag+' does not match package version '+v);process.exit(1)} console.log('tag '+tag+' matches package '+v)"
       - run: npm ci
+      - name: Install Rust stable (with wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-bindgen-cli 0.2.130
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      # The universal single-threaded WASM fallback ships inside the
+      # deepepisteme npm package, so every platform (including ones with
+      # no native .node addon) runs the Rust kernel via dist/wasm.
+      - name: Build WASM fallback (dist/wasm)
+        run: |
+          cargo build --profile wasm-release --target wasm32-unknown-unknown -p deepepisteme-wasm
+          wasm-bindgen --target nodejs --out-dir dist/wasm target/wasm32-unknown-unknown/wasm-release/deepepisteme_wasm.wasm
       - run: npm test
+      - name: Test with forced WASM backend
+        env:
+          DEEPEPISTEME_FORCE_WASM: "1"
+        run: npm test
       - run: npm run check
+      - run: npm run check:example
       - name: Stage publish (owner approves on npmjs.com)
         run: npm stage publish --access public
         # Direct alternative (unattended publishing): npm publish --access public
+
+  # Standalone zero-Node CLI + native addon binaries, attached to the
+  # GitHub Release for the tag. `contents: write` is granted only to the
+  # tag-triggered release jobs below -- never to the npm OIDC job above
+  # and never workflow-wide.
+  release-cli:
+    name: Release CLI (${{ matrix.target }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: deepepisteme-kernel-linux-x64-gnu
+            archive_ext: .tar.gz
+            node_name: deepepisteme-kernel.linux-x64-gnu.node
+            lib_name: libdeepepisteme_napi.so
+            bin_ext: ""
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: deepepisteme-kernel-darwin-arm64
+            archive_ext: .tar.gz
+            node_name: deepepisteme-kernel.darwin-arm64.node
+            lib_name: libdeepepisteme_napi.dylib
+            bin_ext: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: deepepisteme-kernel-win32-x64-msvc
+            archive_ext: .zip
+            node_name: deepepisteme-kernel.win32-x64-msvc.node
+            lib_name: deepepisteme_napi.dll
+            bin_ext: ".exe"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust stable for ${{ matrix.target }}
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build standalone CLI and native addon
+        run: cargo build --release --target ${{ matrix.target }} -p deepepisteme-cli -p deepepisteme-napi
+      - name: Stage release artifact
+        shell: bash
+        run: |
+          mkdir -p "release/${{ matrix.artifact }}"
+          cp "target/${{ matrix.target }}/release/deepepisteme-kernel${{ matrix.bin_ext }}" "release/${{ matrix.artifact }}/"
+          cp "target/${{ matrix.target }}/release/${{ matrix.lib_name }}" "release/${{ matrix.artifact }}/${{ matrix.node_name }}"
+          ls -l "release/${{ matrix.artifact }}"
+      - name: Smoke test staged CLI binary
+        shell: bash
+        run: |
+          out=$("./release/${{ matrix.artifact }}/deepepisteme-kernel${{ matrix.bin_ext }}" version)
+          echo "$out"
+          echo "$out" | grep -q "^deepepisteme-kernel "
+      - name: Archive artifact (tar.gz)
+        if: runner.os != 'Windows'
+        run: tar -czf "${{ matrix.artifact }}.tar.gz" -C release "${{ matrix.artifact }}"
+      - name: Archive artifact (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "release/${{ matrix.artifact }}" -DestinationPath "${{ matrix.artifact }}.zip"
+      - name: Attach archive and checksum to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          archive="${{ matrix.artifact }}${{ matrix.archive_ext }}"
+          tag="$GITHUB_REF_NAME"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          cat "$archive.sha256"
+          # Create the Release once: the legs that lose the create race
+          # retry until the winner's Release is visible, then upload.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$tag" --verify-tag --title "deepepisteme $tag" --generate-notes >/dev/null 2>&1; then
+              break
+            fi
+            sleep 5
+          done
+          gh release upload "$tag" "$archive" "$archive.sha256" --clobber
+
+  # A single SHA256SUMS.txt can only be written once every matrix leg has
+  # uploaded its archive, so aggregation runs as a follow-up job that
+  # downloads the Release assets and uploads the combined sums file.
+  release-sums:
+    name: Aggregate SHA256SUMS.txt
+    needs: release-cli
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Build and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          mkdir -p release-assets
+          # Downloads the deepepisteme-kernel-* assets (archives and the
+          # per-leg .sha256 files); the sums below cover archives only.
+          gh release download "$tag" --pattern 'deepepisteme-kernel-*' --dir release-assets
+          cd release-assets
+          : > SHA256SUMS.txt
+          for archive in *.tar.gz *.zip; do
+            [ -e "$archive" ] || continue
+            sha256sum "$archive" >> SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+          test -s SHA256SUMS.txt
+          gh release upload "$tag" SHA256SUMS.txt --clobber
