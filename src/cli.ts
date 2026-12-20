@@ -25,12 +25,30 @@
  * the operation itself fails), 2 on usage errors and unloadable deployments.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  AGORA_WELL_KNOWN_PATH,
+  AgoraDiscoveryManifestSchema,
+  discoverAgoraManifest,
+  signAgentSubmission,
+  submitAgoraProposalToEndpoint,
+  type AgoraDiscoveryManifest
+} from './agora/agent-intake.ts';
+import { ProposalIntent, type ProposalIntentValue } from './agora/register.ts';
 import type { Engine, Finding } from './engine.ts';
 import { captureSources, type CaptureSource } from './ops/capture.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
@@ -81,7 +99,9 @@ const USAGE = [
   '  deepepisteme slots <dir> <kind:id> [--format json|text]',
   '  deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini|jev|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
-  '  deepepisteme release-verify <treeDir|releaseRoot>'
+  '  deepepisteme release-verify <treeDir|releaseRoot>',
+  '  deepepisteme agora discover <url-or-file>',
+  '  deepepisteme agora propose <endpoint-or-dir> --key <keyFile> --intent <intent> --record <kind:id> --source <url-or-id> --reason <text> [--agent-client <name>] [--actor <human|agent>] [--evidence <text>] [--locator <text>] [--difficulty <bits>] [--manifest <url-or-file>] [--dry-run]'
 ].join('\n');
 
 const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
@@ -152,6 +172,25 @@ type ParsedArgs =
       dryRun: boolean;
       limit?: number;
       ids?: readonly string[];
+    }
+  | { command: 'agora'; subcommand: 'discover'; target: string }
+  | {
+      command: 'agora';
+      subcommand: 'propose';
+      endpoint: string;
+      keyFile: string;
+      intent: ProposalIntentValue;
+      recordKind: string;
+      recordId: string;
+      source: string;
+      reason: string;
+      agentClient?: string;
+      actor?: 'human' | 'agent';
+      evidence?: string;
+      locator?: string;
+      difficulty?: number;
+      manifest?: string;
+      dryRun: boolean;
     };
 
 interface ParsedFlags {
@@ -257,6 +296,86 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
         dir: targetDir,
         alignments,
         ...(calDir !== undefined ? { calDir } : {})
+      };
+    }
+    return null;
+  }
+
+  if (command === 'agora') {
+    const subcommand = dir;
+    const target = rest[0];
+    if (!subcommand || !target || target.startsWith('-')) return null;
+    const flagArgs = rest.slice(1);
+    if (subcommand === 'discover') {
+      if (flagArgs.length > 0) return null;
+      return { command: 'agora', subcommand: 'discover', target };
+    }
+    if (subcommand === 'propose') {
+      const flags = parseFlags(
+        flagArgs,
+        new Set([
+          '--key',
+          '--intent',
+          '--record',
+          '--source',
+          '--reason',
+          '--agent-client',
+          '--actor',
+          '--evidence',
+          '--locator',
+          '--difficulty',
+          '--manifest'
+        ]),
+        new Set(['--dry-run'])
+      );
+      if (!flags) return null;
+      const keyFile = flags.values.get('--key');
+      const intentText = flags.values.get('--intent');
+      const recordText = flags.values.get('--record');
+      const source = flags.values.get('--source');
+      const reason = flags.values.get('--reason');
+      if (!keyFile || !intentText || !recordText || !source || !reason) return null;
+      const parsedIntent = ProposalIntent.safeParse(intentText);
+      if (!parsedIntent.success) return null;
+      const separator = recordText.indexOf(':');
+      if (
+        separator <= 0 ||
+        separator === recordText.length - 1 ||
+        recordText.indexOf(':', separator + 1) !== -1
+      ) {
+        return null;
+      }
+      const actorText = flags.values.get('--actor');
+      if (actorText !== undefined && actorText !== 'human' && actorText !== 'agent') return null;
+      const difficultyText = flags.values.get('--difficulty');
+      let difficulty: number | undefined;
+      if (difficultyText !== undefined) {
+        if (!/^\d+$/.test(difficultyText)) return null;
+        const parsedDifficulty = Number(difficultyText);
+        if (!Number.isInteger(parsedDifficulty) || parsedDifficulty > 256) return null;
+        difficulty = parsedDifficulty;
+      }
+      const agentClient = flags.values.get('--agent-client');
+      const evidence = flags.values.get('--evidence');
+      const locator = flags.values.get('--locator');
+      const manifest = flags.values.get('--manifest');
+      return {
+        command: 'agora',
+        subcommand: 'propose',
+        endpoint: target,
+        keyFile,
+        intent: parsedIntent.data,
+        recordKind: recordText.slice(0, separator),
+        recordId: recordText.slice(separator + 1),
+        source,
+        reason,
+        ...(agentClient !== undefined ? { agentClient } : {}),
+        ...(actorText !== undefined ? { actor: actorText as 'human' | 'agent' } : {}),
+        ...(evidence !== undefined ? { evidence } : {}),
+        ...(locator !== undefined ? { locator } : {}),
+        ...(difficulty !== undefined ? { difficulty } : {}),
+        ...(manifest !== undefined ? { manifest } : {}),
+        dryRun: flags.bools.has('--dry-run')
       };
     }
     return null;
@@ -1490,6 +1609,202 @@ async function runAlign(
   return 0;
 }
 
+function missingFileError(message: string): Error & { missingFile: true } {
+  return Object.assign(new Error(message), { missingFile: true as const });
+}
+
+function isExistingDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function loadAgoraManifestSource(source: string): Promise<AgoraDiscoveryManifest> {
+  if (/^https?:\/\//i.test(source)) {
+    return discoverAgoraManifest(source);
+  }
+  const resolved = resolve(source);
+  if (!existsSync(resolved)) {
+    throw missingFileError(`${source} not found`);
+  }
+  let manifestPath = resolved;
+  if (statSync(resolved).isDirectory()) {
+    manifestPath = join(
+      resolved,
+      ...AGORA_WELL_KNOWN_PATH.split('/').filter((part) => part.length > 0)
+    );
+    if (!existsSync(manifestPath)) {
+      throw missingFileError(`${manifestPath} not found`);
+    }
+  }
+  const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+  return AgoraDiscoveryManifestSchema.parse(raw);
+}
+
+async function runAgoraDiscover(target: string): Promise<number> {
+  try {
+    const manifest = await loadAgoraManifestSource(target);
+    console.log(JSON.stringify(manifest, null, 2));
+    return 0;
+  } catch (err) {
+    console.error(`agora discover: ${errorMessage(err)}`);
+    return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+  }
+}
+
+function loadAgoraPrivateKey(keyFile: string): string {
+  const resolved = resolve(keyFile);
+  if (!existsSync(resolved)) {
+    throw missingFileError(`${keyFile} not found`);
+  }
+  const text = readFileSync(resolved, 'utf8').trim();
+  if (text.startsWith('-----BEGIN')) return text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(`key file ${keyFile} must be a PEM private key or JSON with privateKeyPem`);
+  }
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const privateKeyPem = (parsed as Record<string, unknown>)['privateKeyPem'];
+    if (typeof privateKeyPem === 'string' && privateKeyPem.trim().length > 0) {
+      return privateKeyPem;
+    }
+  }
+  throw new Error(`key file ${keyFile} must contain privateKeyPem`);
+}
+
+async function runAgoraPropose(opts: {
+  endpoint: string;
+  keyFile: string;
+  intent: ProposalIntentValue;
+  recordKind: string;
+  recordId: string;
+  source: string;
+  reason: string;
+  agentClient?: string;
+  actor?: 'human' | 'agent';
+  evidence?: string;
+  locator?: string;
+  difficulty?: number;
+  manifest?: string;
+  dryRun: boolean;
+}): Promise<number> {
+  let manifest: AgoraDiscoveryManifest;
+  if (opts.manifest !== undefined) {
+    try {
+      manifest = await loadAgoraManifestSource(opts.manifest);
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+    }
+  } else if (/^https?:\/\//i.test(opts.endpoint)) {
+    try {
+      manifest = await discoverAgoraManifest(opts.endpoint);
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return 1;
+    }
+  } else {
+    const endpointPath = resolve(opts.endpoint);
+    let manifestPath: string;
+    if (isExistingDirectory(endpointPath)) {
+      manifestPath = join(
+        endpointPath,
+        ...AGORA_WELL_KNOWN_PATH.split('/').filter((part) => part.length > 0)
+      );
+      if (!existsSync(manifestPath)) {
+        console.error(
+          `agora propose: ${manifestPath} not found (pass --manifest or build a site with agora enabled)`
+        );
+        return 2;
+      }
+    } else if (existsSync(endpointPath)) {
+      manifestPath = endpointPath;
+    } else {
+      console.error(
+        `agora propose: ${opts.endpoint} is not an http(s) URL, local directory, or manifest file`
+      );
+      return 2;
+    }
+    try {
+      manifest = AgoraDiscoveryManifestSchema.parse(
+        JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown
+      );
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return 1;
+    }
+  }
+
+  if (!opts.dryRun && !/^https?:\/\//i.test(opts.endpoint)) {
+    console.error(
+      'agora propose: endpoint must be an http(s) URL; pass an HTTP endpoint URL or --dry-run for a local directory'
+    );
+    return 2;
+  }
+
+  let privateKeyPem: string;
+  try {
+    privateKeyPem = loadAgoraPrivateKey(opts.keyFile);
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const proposalId = `prop-${now}-${randomBytes(4).toString('hex')}`;
+  const nonce = randomBytes(16).toString('hex');
+  const difficultyBits = opts.difficulty ?? manifest.pow.difficultyBits;
+
+  let signed;
+  try {
+    signed = signAgentSubmission({
+      privateKeyPem,
+      difficultyBits,
+      nowMs: now,
+      payload: {
+        deploymentId: manifest.deploymentId,
+        proposal: {
+          id: proposalId,
+          target: { kind: opts.recordKind, id: opts.recordId },
+          intent: opts.intent,
+          changes: [],
+          sources: [opts.source],
+          reason: opts.reason,
+          createdAt: nowIso,
+          ...(opts.locator !== undefined ? { locator: opts.locator } : {}),
+          actor: opts.actor ?? 'agent',
+          ...(opts.agentClient !== undefined ? { agent_client: opts.agentClient } : {}),
+          ...(opts.evidence !== undefined ? { evidencePassage: opts.evidence } : {})
+        },
+        nonce,
+        timestamp: nowIso
+      }
+    });
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  if (opts.dryRun) {
+    console.log(JSON.stringify(signed, null, 2));
+    return 0;
+  }
+
+  try {
+    const receipt = await submitAgoraProposalToEndpoint(opts.endpoint, signed);
+    console.log(JSON.stringify(receipt, null, 2));
+    return receipt['ok'] === true ? 0 : 1;
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed) {
@@ -1578,6 +1893,24 @@ async function main(): Promise<number> {
         ...(parsed.policyFile !== undefined ? { policyFile: parsed.policyFile } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
         ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
+    case 'agora':
+      if (parsed.subcommand === 'discover') return runAgoraDiscover(parsed.target);
+      return runAgoraPropose({
+        endpoint: parsed.endpoint,
+        keyFile: parsed.keyFile,
+        intent: parsed.intent,
+        recordKind: parsed.recordKind,
+        recordId: parsed.recordId,
+        source: parsed.source,
+        reason: parsed.reason,
+        dryRun: parsed.dryRun,
+        ...(parsed.agentClient !== undefined ? { agentClient: parsed.agentClient } : {}),
+        ...(parsed.actor !== undefined ? { actor: parsed.actor } : {}),
+        ...(parsed.evidence !== undefined ? { evidence: parsed.evidence } : {}),
+        ...(parsed.locator !== undefined ? { locator: parsed.locator } : {}),
+        ...(parsed.difficulty !== undefined ? { difficulty: parsed.difficulty } : {}),
+        ...(parsed.manifest !== undefined ? { manifest: parsed.manifest } : {})
       });
   }
 }

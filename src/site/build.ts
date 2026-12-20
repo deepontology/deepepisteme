@@ -14,12 +14,17 @@
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import {
+  AGORA_WELL_KNOWN_PATH,
+  buildAgoraDiscoveryManifest,
+  renderAgoraLlmsSection
+} from '../agora/agent-intake.ts';
 import type { Finding } from '../engine.ts';
 import { hash as canonicalHash } from '../kernel/canonical.ts';
 import { loadDeployment } from '../ops/loader.ts';
 import { renderClientScript } from './client.ts';
-import { loadSiteConfig, SiteConfigSchema, type SiteConfig } from './config.ts';
+import { loadSiteConfig, SiteConfigSchema, type SiteConfig, type SiteConfigInput } from './config.ts';
 import { writeRecordPages, type SiteDataset } from './records.ts';
 import { renderStylesheet } from './theme.ts';
 import {
@@ -37,7 +42,7 @@ import {
 
 export type BuildSiteOptions = {
   outDir?: string;
-  config?: Partial<SiteConfig>;
+  config?: Partial<SiteConfigInput>;
 };
 
 export type BuildSiteResult = {
@@ -262,14 +267,36 @@ export async function buildSite(dir: string, opts?: BuildSiteOptions): Promise<B
   writeFileSync(join(outDir, 'interval-trims.json'), JSON.stringify(trims, null, 2) + '\n', 'utf8');
 
   const { counts: recordCounts } = recordCountsByKind(dataset, Object.keys(counts));
-  const llms = buildLlmsTxt({
+  const baseLlms = buildLlmsTxt({
     jurisdiction: engine.deployment.name,
     datasetHash,
     counts: recordCounts,
     hasSources: sources.length > 0,
     trimCount: trims.length
   });
+  const agoraConfig = config.agora;
+  const agoraEnabled =
+    agoraConfig !== undefined && agoraConfig.enabled !== false && agoraConfig.mode !== 'off';
+  const agoraManifest =
+    agoraEnabled && agoraConfig !== undefined
+      ? buildAgoraDiscoveryManifest(agoraConfig, {
+          deploymentId: agoraConfig.deploymentId ?? engine.deployment.name,
+          datasetHash
+        })
+      : undefined;
+  const llms =
+    agoraManifest !== undefined
+      ? `${baseLlms}\n${renderAgoraLlmsSection(agoraManifest)}`
+      : baseLlms;
   writeFileSync(join(outDir, 'llms.txt'), llms, 'utf8');
+  if (agoraManifest !== undefined) {
+    const manifestPath = join(
+      outDir,
+      ...AGORA_WELL_KNOWN_PATH.split('/').filter((part) => part.length > 0)
+    );
+    mkdirSync(dirname(manifestPath), { recursive: true });
+    writeFileSync(manifestPath, JSON.stringify(agoraManifest, null, 2) + '\n', 'utf8');
+  }
 
   writeFileSync(join(assetsDir, 'style.css'), renderStylesheet(config), 'utf8');
   writeFileSync(join(assetsDir, 'app.js'), renderClientScript(), 'utf8');
