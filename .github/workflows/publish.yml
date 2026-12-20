@@ -118,6 +118,12 @@ jobs:
           cp "target/${{ matrix.target }}/release/deepepisteme-kernel${{ matrix.bin_ext }}" "release/${{ matrix.artifact }}/"
           cp "target/${{ matrix.target }}/release/${{ matrix.lib_name }}" "release/${{ matrix.artifact }}/${{ matrix.node_name }}"
           ls -l "release/${{ matrix.artifact }}"
+      - name: Smoke test staged CLI binary
+        shell: bash
+        run: |
+          out=$("./release/${{ matrix.artifact }}/deepepisteme-kernel${{ matrix.bin_ext }}" version)
+          echo "$out"
+          echo "$out" | grep -q "^deepepisteme-kernel "
       - name: Archive artifact (tar.gz)
         if: runner.os != 'Windows'
         run: tar -czf "${{ matrix.artifact }}.tar.gz" -C release "${{ matrix.artifact }}"
