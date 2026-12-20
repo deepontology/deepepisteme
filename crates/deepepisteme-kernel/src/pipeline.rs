@@ -15,6 +15,7 @@ use crate::core::time::{
     IntervalStatus, ResolveOptions, ResolvedInterval, TimeError, TimeModel, TimeParameters,
 };
 use crate::exceptions::{convert_register, ConvertedExceptions, ExceptionRegister, RecordRef};
+use crate::origins::{count_origins, EvidenceLike};
 
 const MS_PER_DAY: i64 = 86_400_000;
 const MS_PER_HOUR: i64 = 3_600_000;
@@ -47,6 +48,8 @@ pub struct ClaimBasisInput {
     pub confidence: Option<Confidence>,
     pub verification: Option<Verification>,
     pub basis: Option<Basis>,
+    #[serde(default)]
+    pub evidence: Option<Vec<EvidenceLike>>,
 }
 
 /// One source record projection carrying its id and authored date string.
@@ -80,6 +83,8 @@ pub struct ResolveBatchOutput {
     pub basis: Vec<(String, Basis)>,
     pub exceptions: ConvertedExceptions,
     pub findings: Vec<Finding>,
+    #[serde(default)]
+    pub independent_origins: Vec<(String, usize)>,
 }
 
 const fn parse_ascii_digit(b: u8) -> Option<i64> {
@@ -296,11 +301,21 @@ pub fn resolve_batch(input: &ResolveBatchInput) -> Result<ResolveBatchOutput, Ti
 
     let mut basis: Vec<(String, Basis)> = Vec::new();
     let mut basis_pos: BTreeMap<String, usize> = BTreeMap::new();
+    let mut independent_origins: Vec<(String, usize)> = Vec::new();
+    let mut origin_pos: BTreeMap<String, usize> = BTreeMap::new();
     for claim in &input.claims {
         if let (Some(confidence), Some(verification)) = (claim.confidence, claim.verification) {
             let key = format!("{}:{}", claim.kind, claim.id);
             let derived = derive_basis(confidence, verification, claim.basis);
             set_kv(&mut basis, &mut basis_pos, key, derived);
+        }
+        if let Some(count) = count_origins(claim.evidence.as_deref()) {
+            set_kv(
+                &mut independent_origins,
+                &mut origin_pos,
+                format!("{}:{}", claim.kind, claim.id),
+                count,
+            );
         }
     }
 
@@ -383,6 +398,7 @@ pub fn resolve_batch(input: &ResolveBatchInput) -> Result<ResolveBatchOutput, Ti
         basis,
         exceptions,
         findings,
+        independent_origins,
     })
 }
 
@@ -536,6 +552,7 @@ mod tests {
         .unwrap();
         assert!(out.intervals.is_empty());
         assert!(out.basis.is_empty());
+        assert!(out.independent_origins.is_empty());
         assert_eq!(out.exceptions, ConvertedExceptions::default());
         assert!(out.findings.is_empty());
     }
@@ -595,6 +612,7 @@ mod tests {
                     confidence: Some(Confidence::B),
                     verification: Some(Verification::Unflagged),
                     basis: None,
+                    evidence: None,
                 },
                 ClaimBasisInput {
                     kind: "vacancy".to_string(),
@@ -602,6 +620,7 @@ mod tests {
                     confidence: Some(Confidence::C),
                     verification: Some(Verification::NeedsPrimarySource),
                     basis: None,
+                    evidence: None,
                 },
                 ClaimBasisInput {
                     kind: "position".to_string(),
@@ -609,6 +628,7 @@ mod tests {
                     confidence: Some(Confidence::C),
                     verification: Some(Verification::NeedsPrimarySource),
                     basis: Some(Basis::Documented),
+                    evidence: None,
                 },
                 ClaimBasisInput {
                     kind: "role".to_string(),
@@ -616,6 +636,7 @@ mod tests {
                     confidence: None,
                     verification: Some(Verification::Unflagged),
                     basis: None,
+                    evidence: None,
                 },
             ],
             dated: vec![
@@ -950,6 +971,82 @@ mod tests {
         assert_eq!(iv.trimmed, Some(true));
         assert_eq!(iv.start_clamped, Some(true));
         assert!(out.findings.is_empty());
+    }
+
+    #[test]
+    fn resolve_batch_independent_origins_collapse_wire_copies() {
+        use crate::origins::LineageStep;
+
+        fn step(publisher: &str, url: Option<&str>) -> LineageStep {
+            LineageStep {
+                publisher: publisher.to_string(),
+                url: url.map(str::to_string),
+            }
+        }
+
+        let claim = |kind: &str, id: &str, evidence: Option<Vec<EvidenceLike>>| ClaimBasisInput {
+            kind: kind.to_string(),
+            id: id.to_string(),
+            confidence: None,
+            verification: None,
+            basis: None,
+            evidence,
+        };
+
+        let wire_chain = vec![
+            EvidenceLike {
+                lineage: Some(vec![
+                    step("Wire News Service", Some("https://wire.example/story")),
+                    step("Daily One", Some("https://daily-one.example/reprint")),
+                ]),
+            },
+            EvidenceLike {
+                lineage: Some(vec![step(
+                    "wire news service",
+                    Some("https://wire.example/other"),
+                )]),
+            },
+            EvidenceLike {
+                lineage: Some(vec![step(
+                    "Wire News Service",
+                    Some("https://WWW.Wire.Example/third"),
+                )]),
+            },
+        ];
+        let distinct = vec![
+            EvidenceLike {
+                lineage: Some(vec![step("Alpha News", Some("https://alpha.example/1"))]),
+            },
+            EvidenceLike {
+                lineage: Some(vec![step("Beta News", Some("https://beta.example/1"))]),
+            },
+        ];
+
+        let out = resolve_batch(&ResolveBatchInput {
+            time: ruritania_params(),
+            sources: Vec::new(),
+            claims: vec![
+                claim("position", "pos-wire", Some(wire_chain)),
+                claim("position", "pos-none", None),
+                claim(
+                    "position",
+                    "pos-empty",
+                    Some(Vec::new()),
+                ),
+                claim("event", "ev-distinct", Some(distinct)),
+            ],
+            dated: Vec::new(),
+            register: None,
+        })
+        .unwrap();
+
+        assert_eq!(
+            out.independent_origins,
+            vec![
+                ("position:pos-wire".to_string(), 1),
+                ("event:ev-distinct".to_string(), 2),
+            ]
+        );
     }
 
     proptest! {

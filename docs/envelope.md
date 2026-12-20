@@ -64,6 +64,47 @@ and a reason.
       capture_url: "https://web.archive.org/web/20260112090000/https://example.invalid/gazette/2025/decree-7"
 ```
 
+## Computed origin independence
+
+A claim may carry `evidence` entries whose `evidence[].lineage` names each
+republishing step. `resolve()` computes `independentOrigins` from the first
+lineage step of each entry: entries that share a normalised publisher or an
+origin host merge into one origin, and the count is keyed by `kind:id`. The
+count is absent when no evidence entry carries a determinable origin.
+
+Rule `V26` is a resolved-stage warning that compares those computed counts with
+the record's declaration: it warns when a declared `independence` exceeds the
+computed count, when `source_relation: corroborated-report` collapses to fewer
+than two independent origins, or when two or more evidence entries with lineage
+collapse to a single independent origin.
+
+## Claim-source alignment
+
+Alignment records are opt-in artifacts stored outside canonical `data/*.yaml`.
+An `AlignmentRecord` names the claim it evaluates (`id`, `record`), the source
+and capture it was checked against (`sourceId`, `captureHash`, `datasetHash`),
+the model and rubric (`modelId`, optional `modelFamily`, `rubricHash`),
+`evaluatedAt`, an overall `verdict`, and per-slot results (`slots`).
+`AlignmentVerdict` is one of `supported`, `partly`, `contradicted`,
+`not-stated`, or `unreadable`. Each `SlotAlignmentResult` carries `slot`,
+`verdict`, optional `span`, `probability`, `confidence`, and `flag`.
+
+An `AlignmentSpan` carries the quoted `quote`, `startByte` and `endByte` as
+UTF-8 byte offsets into the capture (optional when passing a checkable span
+directly to `checkAlignmentSpan` / `engine.checkAlignment`, which falls back to
+a byte search across the capture), and optional `page`, `pageEnd`, `startLine`,
+and `endLine` locators. `engine.slots()` produces deterministic plain-English
+slots for a record kind (`engine.slots(kind, record)`), and
+`engine.checkAlignment()` checks quoted spans against the captured bytes
+(`engine.checkAlignment(line, capture)`).
+
+Two kernel rules read alignment records, both with warning severity. `V34`
+checks alignment spans against the captured source bytes (missing quote,
+invalid range, out-of-bounds range, byte mismatch, absent capture, and slots
+flagged `span-not-found`). `V35` flags contradictions on any slot or on the
+overall verdict for human review. Both rules are opt-in: when no alignment
+records are supplied they emit nothing and do not change validation results.
+
 ## Which rules are in the engine
 
 The rules reading the envelope, as this engine's code has them: V12, V18,
@@ -71,4 +112,5 @@ V19 (a strict schema rejects an undeclared key), V20, V23, V25, V26, V27,
 V29, and V33 (a record marked `verified` carries a `source-check` review
 record, enforced in `src/kernel/rules.ts`. The record is stamped by the
 trusted local desk workflow and signed with a role label; V33 checks the
-record, it does not authenticate the reviewer).
+record, it does not authenticate the reviewer). Rules V34 and V35 read opt-in
+alignment records rather than envelope fields and are documented above.
