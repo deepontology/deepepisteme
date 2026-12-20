@@ -131,3 +131,68 @@ Import from `deepepisteme/ops`:
 
 - **Decision adapters**: `createGeminiDecisionAdapter`, `createJevDecisionAdapter`, `createLocalDecisionAdapter`, `createMockDecisionAdapter`, `DecisionAdapterError`, `validateDecisionQuestions`, `parseAndValidateOutcomes`.
 - **Alignment runner**: `runAlignment`, `defaultSlotDecomposer`, `buildAlignmentQuestions`, `aggregateAlignmentVerdict`, `routeAlignmentRecord`, `alignmentRubricHash`, `alignmentResumeKey`, `assertOutsideDataDir`, `validateRunName`, `loadCaptureIndex`, `locateCandidateWindow`, `MISSING_CAPTURE_HASH`, `ALIGNMENT_VERDICT_CHOICES`.
+
+## 9. Perturbation benchmark
+
+The perturbation benchmark is a zero-annotator-cost adversarial mutation suite for stress-testing alignment models before trusting them on real corpora. It derives base pairs from a deployment's records and verified Capture Store passages, mutates one slot at a time into a known-wrong claim, and measures whether each decision adapter catches the contradiction without inventing spans. Because the expected verdicts come from the mutation itself, no human annotators are needed, and every run is reproducible from fixed inputs.
+
+### Mutation families and single-slot invariant
+
+A generated suite is balanced across four mutation families:
+
+- `entity-swap`: replaces an entity, holder, institution, or other attribute with a different value, so the mutated claim contradicts the source (`expectedVerdict: 'contradicted'`).
+- `date-shift`: shifts an ISO date across a month or year boundary to a calendar-valid alternative (including leap-year handling for February 29), producing a contradiction (`expectedVerdict: 'contradicted'`).
+- `role-or-number-flip`: alters a role or numeric value (a numeric sign or magnitude flip), producing a contradiction (`expectedVerdict: 'contradicted'`).
+- `negation-or-hedge-drop`: either negates an event (`event-negation`, `expectedVerdict: 'contradicted'`) or drops a hedge qualifier (`hedge-drop`, `expectedVerdict: 'partly'`).
+
+Every non-control case mutates strictly one slot. The case records both `baseSlots` and the resulting `slots`; the slot count is unchanged, exactly one slot differs, and `mutatedSlot`, `mutatedSlotIndex`, `originalValue`, `mutatedValue`, `originalSentence`, and `mutatedSentence` identify the single edit. Optional clean positive controls (`includeControls`, `controlCount`) add unmutated base cases that must be judged `supported`, guarding against adapters that answer `contradicted` indiscriminately.
+
+### Release bars
+
+An adapter run is evaluated against two release bars:
+
+- `contradictionRecall >= 0.90` on contradiction cases (the `CONTRADICTION_RECALL_BAR` constant).
+- `spanNotFoundRate < 0.01` on located slots (the `SPAN_NOT_FOUND_BAR` constant). Any adapter with a span-not-found rate at or above 1% is hard-disqualified (`disqualified: true`, `passedBars: false`) even if its verdict accuracy is otherwise perfect, because ungrounded quotations break the span-verification guarantee.
+
+Only an adapter that passes both bars without disqualification reports `passedBars: true`.
+
+### Reproducibility and provenance
+
+Suite generation is deterministic: fixed seeds (default `20261220`) and a fixed mutation count (default `3000`) produce the same cases, and the suite carries a frozen SHA-256 `suiteHash` computed over its schema version, seed, dataset hash, counts, and cases. JSONL serialization round-trips the suite and re-validates the hash, so tampering with any case field fails parsing.
+
+Every benchmark report records full provenance so rankings can be audited and compared:
+
+- `suiteHash`, `seed`, and `datasetHash` bind the report to the exact suite and input dataset.
+- `rubricHash`, `modelId`, and `modelFamily` bind each adapter result to the judging rubric and model identity.
+- Per-adapter metrics include a 5x5 confusion matrix over `supported`, `partly`, `contradicted`, `not-stated`, and `unreadable` (expected versus predicted), `contradictionRecall`, `spanNotFoundRate`, `passedBars`, `disqualified`, per-family breakdowns, and latency percentiles (`p50LatencyMs`, `p95LatencyMs`).
+- When optional adapter pricing is supplied (`pricing`), reports include finite estimated cost fields (`estimatedCostUsd` and `estimatedCostPer1kSlotsUsd`); otherwise `estimatedCostUsd` is `0` and `estimatedCostPer1kSlotsUsd` is `null` (or `0` in `--dry-run`).
+
+### CLI reference (`deepepisteme perturb`)
+
+```bash
+npx deepepisteme perturb generate <dir> --captures <capturesDir> \
+  [--count 3000] [--seed 20261220] [--controls N] --out <suite.jsonl>
+
+npx deepepisteme perturb run --suite <suite.jsonl> \
+  --adapter <mock|gemini|jev|local> [--concurrency N] \
+  [--pricing <file.json>] [--dry-run] \
+  [--out <report.json>] [--markdown <report.md>]
+```
+
+- `perturb generate` extracts base pairs from `<dir>` and `<capturesDir>`, generates the balanced suite, and writes one JSONL line per case to `--out`. The output path must stay outside `<dir>/data/`; a path inside canonical data exits 2. `--controls N` adds `N` clean positive controls.
+- `perturb run` loads a suite written by `perturb generate`, evaluates one or more adapters (`mock`, `gemini`, `jev`, `local`), and writes optional JSON (`--out`) and Markdown (`--markdown`) reports.
+- `--dry-run` counts slots, estimates questions and input tokens, reports `$0` estimated cost, and makes zero network calls and zero adapter calls.
+- `--pricing <file.json>` supplies optional per-token prices so the report can estimate cost per run and per 1,000 slots.
+- Exit codes: `0` on success (or `--dry-run`), `1` when any evaluated adapter fails release bars or is disqualified, or on a runtime failure such as a corrupted or tampered suite file, and `2` on usage errors (missing `--suite`, unknown adapter, invalid count or seed, or an output path inside `data/`).
+
+### Programmatic API
+
+Import from `deepepisteme/ops`:
+
+- **Constants**: `DEFAULT_PERTURBATION_SEED`, `DEFAULT_PERTURBATION_COUNT`, `CONTRADICTION_RECALL_BAR`, `SPAN_NOT_FOUND_BAR`, `PERTURBATION_SCHEMA_VERSION`, `PERTURBATION_FAMILIES`.
+- **Suite generation and serialization**: `extractBasePairsFromDeployment`, `generatePerturbationSuite`, `computeSuiteHash`, `serializePerturbationSuiteJsonl`, `parsePerturbationSuiteJsonl`, `writePerturbationSuite`, `readPerturbationSuite`.
+- **Benchmark runner and reports**: `runPerturbationBenchmark`, `formatPerturbationReportMarkdown`, `formatPerturbationReportJson`.
+
+### Offline validation versus empirical rankings
+
+The repository's offline tests validate the benchmark harness end to end with mock adapters: deterministic 3,000-case suite generation, single-slot invariants, JSONL round-tripping and tamper detection, strong, weak, and span-hallucinating adapter behavior, dry-run zero-call guarantees, report formatting, and CLI exit codes and reproducibility. They make zero network calls and prove the harness and bars work, not which real model ranks highest. Empirical model rankings require live API or local-server runs against a generated suite, and any published ranking should be recorded with its full provenance (`suiteHash`, `seed`, `datasetHash`, `rubricHash`, `modelId`, `modelFamily`) and pricing settings so it can be reproduced.
