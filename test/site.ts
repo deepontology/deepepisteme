@@ -22,6 +22,7 @@ import { loadDeployment } from '../src/ops/loader.ts';
 import { hash as canonicalHash } from '../src/kernel/canonical.ts';
 import { atlasDefaults } from '../src/atlas/vocabulary.ts';
 import { buildSite, SITE_META_DROP_PATHS, verifySiteDatasetHash } from '../src/site/build.ts';
+import { computeEntityIndices, type ContributingRecordCounts } from '../src/site/indices.ts';
 import { startSiteServer } from '../src/site/serve.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,6 +60,25 @@ function cleanupTempDirs(): void {
 
 function runCli(args: readonly string[]) {
   return spawnSync(process.execPath, [BIN, ...args], { cwd: ROOT, encoding: 'utf8' });
+}
+
+function countVerifiedRecords(dataset: Record<string, unknown>): number {
+  let count = 0;
+  for (const list of Object.values(dataset)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (
+        item !== null &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        (item as { id: string }).id.length > 0 &&
+        (item as { verification?: unknown }).verification === 'verified'
+      ) {
+        count++;
+      }
+    }
+  }
+  return count;
 }
 
 function makeVerifiedCopy(work: string): string {
@@ -156,7 +176,236 @@ const SITE_CASES: readonly { name: string; template?: InitTemplate; extraKind?: 
   { name: 'finance-scaffold', template: 'finance', extraKind: 'filing' }
 ];
 
+class StubElement {
+  tagName: string;
+  className = '';
+  textContent = '';
+  value = '';
+  hidden = false;
+  tabIndex = -1;
+  type = '';
+  style: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  children: StubElement[] = [];
+  attributes: Record<string, string> = {};
+  listeners = new Map<string, ((ev: Record<string, unknown>) => void)[]>();
+  classList: { toggle(name: string, force?: boolean): void; add(name: string): void; remove(name: string): void };
+  private html = '';
+
+  constructor(tag = 'div') {
+    this.tagName = tag.toUpperCase();
+    this.classList = {
+      toggle: (name: string, force?: boolean): void => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        const want = force === undefined ? !classes.has(name) : force;
+        if (want) classes.add(name);
+        else classes.delete(name);
+        this.className = Array.from(classes).join(' ');
+      },
+      add: (name: string): void => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        classes.add(name);
+        this.className = Array.from(classes).join(' ');
+      },
+      remove: (name: string): void => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        classes.delete(name);
+        this.className = Array.from(classes).join(' ');
+      }
+    };
+  }
+
+  get innerHTML(): string {
+    return this.html;
+  }
+
+  set innerHTML(value: string) {
+    this.html = String(value);
+    this.children = [];
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = String(value);
+  }
+
+  getAttribute(name: string): string | null {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+  }
+
+  addEventListener(type: string, fn: (ev: Record<string, unknown>) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  appendChild(child: StubElement): StubElement {
+    this.children.push(child);
+    return child;
+  }
+
+  querySelectorAll(selector: string): StubElement[] {
+    const out: StubElement[] = [];
+    const wanted = selector.startsWith('.') ? selector.slice(1) : null;
+    const visit = (node: StubElement): void => {
+      for (const child of node.children) {
+        if (wanted !== null && child.className.split(/\s+/).includes(wanted)) out.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return out;
+  }
+
+  focus(): void {}
+  select(): void {}
+  scrollIntoView(): void {}
+}
+
+interface RankingsClientHarness {
+  rows: StubElement[];
+  inspector: StubElement;
+  palette: StubElement;
+  trigger: StubElement;
+  paletteList: StubElement;
+  fetched: string[];
+  dispatch(el: StubElement, type: string, event?: Record<string, unknown>): void;
+  dispatchDocument(type: string, event?: Record<string, unknown>): void;
+}
+
+async function bootRankingsClient(
+  appJs: string,
+  dataset: Record<string, unknown>
+): Promise<RankingsClientHarness> {
+  const ids = new Map<string, StubElement>();
+  const addId = (id: string, tag = 'div', hidden = false): StubElement => {
+    const el = new StubElement(tag);
+    el.hidden = hidden;
+    ids.set(id, el);
+    return el;
+  };
+  const inspector = addId('inspector', 'aside', true);
+  addId('inspector-backdrop', 'div', true);
+  const palette = addId('search-palette', 'div', true);
+  const trigger = addId('palette-trigger', 'button');
+  addId('palette-input', 'input');
+  const paletteList = addId('palette-list', 'div');
+  addId('palette-status', 'div');
+  addId('palette-close', 'button');
+  const rankingsStage = addId('rankings-stage', 'div');
+  addId('rankings-status', 'span');
+  addId('rankings-basis-floor', 'select');
+  addId('rankings-weights-toggle', 'button');
+  addId('rankings-weights-reset', 'button');
+  addId('rankings-weights', 'div', true);
+
+  const body = new StubElement('body');
+  body.setAttribute('data-page', 'rankings');
+  body.setAttribute('data-root', '');
+
+  const documentListeners = new Map<string, ((ev: Record<string, unknown>) => void)[]>();
+  const documentStub = {
+    readyState: 'complete',
+    body,
+    documentElement: new StubElement('html'),
+    getElementById(id: string): StubElement | null {
+      return ids.get(id) ?? null;
+    },
+    querySelectorAll(_selector: string): StubElement[] {
+      return [];
+    },
+    querySelector(_selector: string): StubElement | null {
+      return null;
+    },
+    createElement(tag: string): StubElement {
+      return new StubElement(tag);
+    },
+    createDocumentFragment(): StubElement {
+      return new StubElement('#fragment');
+    },
+    addEventListener(type: string, fn: (ev: Record<string, unknown>) => void): void {
+      const list = documentListeners.get(type) ?? [];
+      list.push(fn);
+      documentListeners.set(type, list);
+    }
+  };
+
+  const fetched: string[] = [];
+  const windowStub = {
+    location: { search: '', pathname: '/rankings/', href: '' },
+    history: { replaceState(): void {} },
+    addEventListener(): void {},
+    matchMedia(): { matches: boolean } {
+      return { matches: false };
+    }
+  };
+
+  const sandbox: Record<string, unknown> = {
+    document: documentStub,
+    window: windowStub,
+    fetch: (url: string) => {
+      fetched.push(url);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(structuredClone(dataset))
+      });
+    },
+    URLSearchParams,
+    console
+  };
+
+  new Script(appJs).runInNewContext(sandbox);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
+  const dispatch = (el: StubElement, type: string, event: Record<string, unknown> = {}): void => {
+    const ev: Record<string, unknown> = {
+      type,
+      target: el,
+      preventDefault(): void {},
+      stopPropagation(): void {},
+      ...event
+    };
+    for (const fn of el.listeners.get(type) ?? []) fn(ev);
+  };
+  const dispatchDocument = (type: string, event: Record<string, unknown> = {}): void => {
+    const ev: Record<string, unknown> = {
+      type,
+      target: body,
+      preventDefault(): void {},
+      stopPropagation(): void {},
+      ...event
+    };
+    for (const fn of documentListeners.get(type) ?? []) fn(ev);
+  };
+
+  return {
+    rows: rankingsStage.querySelectorAll('.rankings-row'),
+    inspector,
+    palette,
+    trigger,
+    paletteList,
+    fetched,
+    dispatch,
+    dispatchDocument
+  };
+}
+
 async function main(): Promise<void> {
+  assert(
+    'countVerifiedRecords ignores entries without a non-empty string id',
+    countVerifiedRecords({
+      meta: { verification: 'verified' },
+      event: [
+        { id: 'counted', verification: 'verified' },
+        { verification: 'verified' },
+        { id: '', verification: 'verified' },
+        { id: 7, verification: 'verified' },
+        { id: 'unverified', verification: 'unflagged' },
+        null
+      ]
+    }) === 1
+  );
+
   // 1. buildSite on Ruritania and temp-scaffolded AI / Finance templates.
   for (const example of SITE_CASES) {
     const work = example.template ? localTempDir(example.name) : tempDir(example.name);
@@ -192,8 +441,14 @@ async function main(): Promise<void> {
         !existsSync(join(out, 'styles.css'))
       );
 
-      const dataset = JSON.parse(readFileSync(join(out, 'dataset.json'), 'utf8')) as {
-        meta: { datasetHash: string };
+      const dataset = JSON.parse(readFileSync(join(out, 'dataset.json'), 'utf8')) as Record<string, unknown> & {
+        meta: {
+          datasetHash: string;
+          jurisdiction?: string;
+          layers?: unknown;
+          bbox?: unknown;
+          indexWeights?: unknown;
+        };
       };
       assert(
         `${example.name}: dataset.json hash matches result`,
@@ -232,21 +487,7 @@ async function main(): Promise<void> {
       );
 
       {
-        const expectedVerified = Object.values(dataset as Record<string, unknown>).reduce<number>(
-          (n, list) =>
-            n +
-            (Array.isArray(list)
-              ? list.filter(
-                  (item) =>
-                    item !== null &&
-                    typeof item === 'object' &&
-                    typeof (item as { id?: unknown }).id === 'string' &&
-                    ((item as { id: string }).id.length > 0) &&
-                    (item as { verification?: unknown }).verification === 'verified'
-                ).length
-              : 0),
-          0
-        );
+        const expectedVerified = countVerifiedRecords(dataset);
         const overviewHtml = readFileSync(join(out, 'index.html'), 'utf8');
         assert(
           `${example.name}: overview shows the human-verified count, zero included`,
@@ -261,6 +502,20 @@ async function main(): Promise<void> {
             rankingsHtml.includes('dataset indicators') &&
             rankingsHtml.includes('leading entity'),
           'rankings formulas or dataset-indicator disclaimer missing'
+        );
+        assert(
+          `${example.name}: rankings authority formula names the housed-position fallback`,
+          rankingsHtml.includes(
+            '<li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed, falling back to housed positions when no role records exist for that entity.</li>'
+          ),
+          'authority formula copy does not match the documented fallback wording'
+        );
+        assert(
+          `${example.name}: rankings survival formula names the touching-record span and rounding`,
+          rankingsHtml.includes(
+            '<li><strong>Survival</strong>: years between the earliest and latest dates on touching positions, events and relationships, rounded to one decimal.</li>'
+          ),
+          'survival formula copy does not match the documented rounding wording'
         );
       }
 
@@ -291,10 +546,62 @@ async function main(): Promise<void> {
           'timeline filter chips present group-layer as a record kind'
         );
         assert(
+          'ruritania: emitted dataset carries configured vocabulary layers',
+          Array.isArray(dataset.meta.layers) && dataset.meta.layers.length > 0,
+          JSON.stringify(dataset.meta.layers)
+        );
+        {
+          const bbox = dataset.meta.bbox;
+          const bboxRecord =
+            bbox !== null && typeof bbox === 'object' && !Array.isArray(bbox)
+              ? (bbox as Record<string, unknown>)
+              : null;
+          assert(
+            'ruritania: emitted dataset carries a finite bounding box',
+            bboxRecord !== null &&
+              ['lonMin', 'lonMax', 'latMin', 'latMax'].every(
+                (key) =>
+                  typeof bboxRecord[key] === 'number' && Number.isFinite(bboxRecord[key] as number)
+              ),
+            JSON.stringify(bbox)
+          );
+        }
+        assert(
           'ruritania: emitted dataset carries the configured index weights end to end',
-          JSON.stringify((dataset.meta as { indexWeights?: unknown }).indexWeights) ===
-            JSON.stringify(atlasDefaults.index),
-          JSON.stringify((dataset.meta as { indexWeights?: unknown }).indexWeights)
+          JSON.stringify(dataset.meta.indexWeights) === JSON.stringify(atlasDefaults.index),
+          JSON.stringify(dataset.meta.indexWeights)
+        );
+        {
+          const storedHash = dataset.meta.datasetHash;
+          const leaveOne: readonly [string, readonly string[]][] = [
+            ['meta.layers', ['meta.bbox', 'meta.indexWeights']],
+            ['meta.bbox', ['meta.layers', 'meta.indexWeights']],
+            ['meta.indexWeights', ['meta.layers', 'meta.bbox']]
+          ];
+          for (const [kept, drop] of leaveOne) {
+            assert(
+              `ruritania: leaving ${kept} in the projection does not reproduce meta.datasetHash`,
+              canonicalHash(dataset, { drop }) !== storedHash,
+              `dropping ${JSON.stringify(drop)} still matched meta.datasetHash`
+            );
+          }
+          assert(
+            'ruritania: dropping all three site meta fields reproduces meta.datasetHash',
+            verifySiteDatasetHash(dataset) === true &&
+              canonicalHash(dataset, { drop: SITE_META_DROP_PATHS }) === storedHash
+          );
+        }
+        assert(
+          'ruritania: verifySiteDatasetHash rejects missing meta',
+          !verifySiteDatasetHash({ event: [] }) &&
+            !verifySiteDatasetHash(null) &&
+            !verifySiteDatasetHash('dataset')
+        );
+        assert(
+          'ruritania: verifySiteDatasetHash rejects malformed meta.datasetHash',
+          !verifySiteDatasetHash({ meta: { datasetHash: 'not-a-hash' } }) &&
+            !verifySiteDatasetHash({ meta: { datasetHash: 42 } }) &&
+            !verifySiteDatasetHash({ meta: { datasetHash: 'a'.repeat(63) } })
         );
       }
 
@@ -652,12 +959,294 @@ async function main(): Promise<void> {
       const out = join(work, 'out');
       const result = await buildSite(sourceDir, { outDir: out });
       assert('verified fixture: buildSite ok', result.ok === true, JSON.stringify(result.findings.slice(0, 3)));
+      const dataset = JSON.parse(readFileSync(join(out, 'dataset.json'), 'utf8')) as Record<string, unknown>;
+      assert(
+        'verified fixture: dataset.json counts exactly one verified record',
+        countVerifiedRecords(dataset) === 1,
+        String(countVerifiedRecords(dataset))
+      );
+      const events = Array.isArray(dataset.event) ? dataset.event : [];
+      const verifiedEvent = events.find(
+        (item) =>
+          item !== null &&
+          typeof item === 'object' &&
+          (item as { id?: unknown }).id === 'ev-verified-fixture'
+      ) as Record<string, unknown> | undefined;
+      const review =
+        verifiedEvent !== undefined &&
+        verifiedEvent.review !== null &&
+        typeof verifiedEvent.review === 'object' &&
+        !Array.isArray(verifiedEvent.review)
+          ? (verifiedEvent.review as Record<string, unknown>)
+          : undefined;
+      assert(
+        'verified fixture: ev-verified-fixture carries verification and the human source-check review',
+        verifiedEvent !== undefined &&
+          verifiedEvent.verification === 'verified' &&
+          review !== undefined &&
+          review.method === 'source-check' &&
+          review.actor === 'human',
+        JSON.stringify(verifiedEvent ?? null).slice(0, 240)
+      );
       const overviewHtml = readFileSync(join(out, 'index.html'), 'utf8');
       assert(
         'verified fixture: overview shows one human-verified record',
         overviewHtml.includes('<strong>1</strong> human-verified') &&
           overviewHtml.includes('<strong>verified</strong>: 1'),
         'overview does not render the verified fixture count'
+      );
+      const recordPage = join(out, 'e', 'ev-verified-fixture', 'index.html');
+      assert('verified fixture: per-record page exists', existsSync(recordPage), recordPage);
+      if (existsSync(recordPage)) {
+        const recordHtml = readFileSync(recordPage, 'utf8');
+        assert(
+          'verified fixture: per-record page has zero script tags',
+          !recordHtml.includes('<script'),
+          'per-record page contains a script tag'
+        );
+        assert(
+          'verified fixture: per-record page names the verification state and review method',
+          recordHtml.includes('verified') && recordHtml.includes('source-check'),
+          'per-record page does not mention verified and source-check'
+        );
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  // 8. Deep Slop fixture: record counts, no group-layer chips, dataset hash parity.
+  {
+    const work = tempDir('deepslop');
+    try {
+      const out = join(work, 'out');
+      const result = await buildSite(join(ROOT, 'examples', 'deepslop'), { outDir: out });
+      assert('deepslop: buildSite ok', result.ok === true, JSON.stringify(result.findings.slice(0, 3)));
+      assert('deepslop: recordCount is 370', result.recordCount === 370, String(result.recordCount));
+      const overview = readFileSync(join(out, 'index.html'), 'utf8');
+      assert(
+        'deepslop: overview counts 370 records',
+        overview.includes('<strong>370</strong> records'),
+        'overview stats row does not show 370 records'
+      );
+      const exploreHtml = readFileSync(join(out, 'explore', 'index.html'), 'utf8');
+      const timelineHtml = readFileSync(join(out, 'timeline', 'index.html'), 'utf8');
+      assert(
+        'deepslop: overview, explore and timeline have no group-layer kind',
+        !overview.includes('>group-layer<') &&
+          !exploreHtml.includes('>group-layer<') &&
+          !timelineHtml.includes('>group-layer<'),
+        'group-layer appears as a record kind'
+      );
+      const dataset = JSON.parse(readFileSync(join(out, 'dataset.json'), 'utf8')) as {
+        meta: { layers?: unknown };
+      };
+      assert(
+        'deepslop: dataset.json verifies its hash and carries non-empty layers',
+        verifySiteDatasetHash(dataset) &&
+          Array.isArray(dataset.meta.layers) &&
+          dataset.meta.layers.length > 0,
+        JSON.stringify(dataset.meta.layers)
+      );
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  // 9. Rankings inspector counts table, notes and escaping in the emitted client.
+  {
+    const work = tempDir('rankings-inspector');
+    try {
+      const out = join(work, 'out');
+      const built = await buildSite(join(ROOT, 'examples', 'ruritania'), { outDir: out });
+      assert(
+        'rankings inspector: fixture site builds',
+        built.ok === true,
+        JSON.stringify(built.findings.slice(0, 3))
+      );
+      const appJs = readFileSync(join(out, 'assets', 'app.js'), 'utf8');
+
+      const xssName = '<img src=x onerror=alert(1)>';
+      const syntheticDataset: Record<string, unknown> = {
+        meta: { jurisdiction: 'Synthetic', layers: ['political', 'economic'] },
+        person: [{ id: 'xss-person', name_en: xssName, layers: ['political'], basis: 'documented' }],
+        institution: [
+          { id: 'role-inst', name_en: 'Role Institution', layers: ['political'], basis: 'documented' },
+          { id: 'fallback-inst', name_en: 'Fallback Institution', layers: ['economic'], basis: 'reported' }
+        ],
+        role: [
+          { id: 'syn-role-1', institution: 'role-inst', basis: 'documented' },
+          { id: 'syn-role-2', institution: 'role-inst', basis: 'reported' }
+        ],
+        position: [
+          { id: 'syn-pos-1', holder: 'xss-person', institution: 'role-inst', role: 'syn-role-1', start: '2010-01-01', end: '2012-01-01', basis: 'documented' },
+          { id: 'syn-pos-2', holder: 'xss-person', institution: 'role-inst', role: 'syn-role-2', start: '2012-01-01', end: '2014-01-01', basis: 'reported' },
+          { id: 'syn-pos-3', holder: 'external-holder', institution: 'fallback-inst', start: '2011-01-01', end: '2015-01-01', basis: 'documented' },
+          { id: 'syn-pos-4', holder: 'external-holder-2', institution: 'fallback-inst', start: '2013-01-01', end: '2016-01-01', basis: 'inferred' }
+        ],
+        relationship: [
+          { id: 'syn-rel-1', from: 'xss-person', to: 'fallback-inst', basis: 'documented' },
+          { id: 'syn-rel-2', from: 'role-inst', to: 'fallback-inst', basis: 'reported' }
+        ],
+        event: [
+          { id: 'syn-ev-1', date: '2015-05-01', actors: ['xss-person'], institutions: ['role-inst', 'fallback-inst'], basis: 'documented' }
+        ],
+        contract: [
+          { id: 'syn-ctr-1', institution: 'role-inst', winner: 'fallback-inst', basis: 'documented' }
+        ],
+        agreement: [
+          { id: 'syn-agr-1', parties: ['xss-person', 'role-inst', 'fallback-inst'], basis: 'inferred' }
+        ]
+      };
+
+      const expectedScores = computeEntityIndices(syntheticDataset);
+      const expectedById = new Map(expectedScores.map((score) => [score.id, score]));
+      const harness = await bootRankingsClient(appJs, syntheticDataset);
+      assert(
+        'rankings inspector: client fetched dataset.json once',
+        harness.fetched.length === 1 && harness.fetched[0] === 'dataset.json',
+        JSON.stringify(harness.fetched)
+      );
+      assert(
+        'rankings inspector: three entity rows render',
+        harness.rows.length === 3,
+        String(harness.rows.length)
+      );
+      assert(
+        'rankings inspector: table rows escape hostile entity titles',
+        harness.rows.some((row) => row.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;')) &&
+          harness.rows.every((row) => !row.innerHTML.includes('<img src=x')),
+        harness.rows.map((row) => row.innerHTML).join('\n').slice(0, 400)
+      );
+
+      const rowFor = (id: string): StubElement | undefined =>
+        harness.rows.find((row) => row.innerHTML.includes(`&middot; ${id}</span>`));
+      const parseCount = (html: string, label: string): number | undefined => {
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const match = html.match(
+          new RegExp(`<t[hd][^>]*>\\s*${escaped}\\s*</t[hd]>\\s*<t[hd][^>]*>\\s*(\\d+)\\s*</t[hd]>`)
+        );
+        return match ? Number(match[1]) : undefined;
+      };
+      const countsSection = (html: string): string => {
+        const start = html.indexOf('data-inspector-section="rankings-counts"');
+        if (start === -1) return '';
+        const tableStart = html.indexOf('<table', start);
+        const tableEnd = tableStart === -1 ? -1 : html.indexOf('</table>', tableStart);
+        return tableEnd === -1 ? '' : html.slice(start, tableEnd);
+      };
+      const countFields: readonly [string, keyof ContributingRecordCounts][] = [
+        ['Positions held', 'positionsHeld'],
+        ['Positions housed', 'positionsHoused'],
+        ['Roles housed', 'rolesHoused'],
+        ['Relationships', 'relationships'],
+        ['Events', 'events'],
+        ['Contracts', 'contracts'],
+        ['Agreements', 'agreements'],
+        ['Total contributing records', 'total']
+      ];
+
+      for (const id of ['xss-person', 'role-inst', 'fallback-inst']) {
+        const row = rowFor(id);
+        assert(`rankings inspector: row exists for ${id}`, row !== undefined);
+        const expected = expectedById.get(id);
+        assert(`rankings inspector: computeEntityIndices scores ${id}`, expected !== undefined);
+        if (row === undefined || expected === undefined) continue;
+        harness.dispatch(row, 'click');
+        const html = harness.inspector.innerHTML;
+        const section = countsSection(html);
+        assert(
+          `rankings inspector: ${id} renders the rankings-counts section`,
+          harness.inspector.hidden === false &&
+            html.includes('<div class="inspector-section" data-inspector-section="rankings-counts">') &&
+            html.includes('<table class="attributes-table rankings-counts-table">'),
+          html.slice(0, 400)
+        );
+        assert(
+          `rankings inspector: ${id} heading names the contributing total`,
+          html.includes(`<h3>Contributing records (${expected.counts.total})</h3>`),
+          `missing heading for total ${expected.counts.total}`
+        );
+        const renderedCounts = countFields.map(([label]) => parseCount(section, label));
+        const expectedCounts = countFields.map(([, field]) => expected.counts[field]);
+        assert(
+          `rankings inspector: ${id} contributing counts match computeEntityIndices exactly`,
+          section.includes('Total contributing records') &&
+            renderedCounts.every((value, index) => value === expectedCounts[index]),
+          JSON.stringify({ rendered: renderedCounts, expected: expectedCounts })
+        );
+        if (id === 'xss-person') {
+          assert(
+            'rankings inspector: inspector escapes hostile entity titles',
+            html.includes('&lt;img') && !html.includes('<img src=x'),
+            html.slice(0, 400)
+          );
+        }
+        if (id === 'role-inst') {
+          assert(
+            'rankings inspector: role-backed institution note mentions roles housed',
+            html.includes('roles housed'),
+            'missing roles housed note'
+          );
+        }
+        if (id === 'fallback-inst') {
+          assert(
+            'rankings inspector: fallback institution note mentions falls back to housed positions',
+            html.includes('falls back to housed positions'),
+            'missing housed-position fallback note'
+          );
+        }
+      }
+
+      const enterRow = rowFor('role-inst');
+      if (enterRow !== undefined) {
+        harness.inspector.innerHTML = '';
+        harness.dispatch(enterRow, 'keydown', { key: 'Enter' });
+        const html = harness.inspector.innerHTML;
+        const enterTotal = expectedById.get('role-inst')?.counts.total ?? -1;
+        assert(
+          'rankings inspector: Enter keydown opens the rankings counts section',
+          html.includes('data-inspector-section="rankings-counts"') &&
+            html.includes(`<h3>Contributing records (${enterTotal})</h3>`) &&
+            !html.includes('<img src=x'),
+          html.slice(0, 300)
+        );
+      }
+
+      harness.dispatch(harness.trigger, 'click');
+      assert(
+        'rankings inspector: search palette opens without crashing',
+        harness.palette.hidden === false
+      );
+      const paletteItems = harness.paletteList.querySelectorAll('.palette-item');
+      assert(
+        'rankings inspector: palette renders selectable hits',
+        paletteItems.length > 0,
+        String(paletteItems.length)
+      );
+      if (paletteItems.length > 0) {
+        harness.dispatch(paletteItems[0], 'click');
+        assert(
+          'rankings inspector: non-rankings open does not leak stale rankings counts',
+          harness.palette.hidden === true &&
+            !harness.inspector.innerHTML.includes('data-inspector-section="rankings-counts"'),
+          harness.inspector.innerHTML.slice(0, 300)
+        );
+      }
+      harness.dispatchDocument('keydown', { key: 'Escape' });
+      assert(
+        'rankings inspector: Escape closes the inspector and clears its content',
+        harness.inspector.hidden === true && harness.inspector.innerHTML === ''
+      );
+      harness.dispatch(harness.trigger, 'click');
+      assert(
+        'rankings inspector: search palette reopens after Escape',
+        harness.palette.hidden === false
+      );
+      harness.dispatchDocument('keydown', { key: 'Escape' });
+      assert(
+        'rankings inspector: Escape closes the open search palette',
+        harness.palette.hidden === true
       );
     } finally {
       rmSync(work, { recursive: true, force: true });
