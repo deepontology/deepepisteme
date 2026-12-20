@@ -29,6 +29,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Engine, Finding } from './engine.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
+import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
 import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
 import { precheckSources, type PrecheckSource } from './ops/precheck.ts';
@@ -375,14 +376,24 @@ async function runCheck(dir: string): Promise<number> {
   const { findings, resolved } = engine.check(raw, register);
   const records = resolved?.records ?? engine.parse(raw, register).records;
 
-  if (!reportFindings('check', findings)) return 1;
+  let allFindings: Finding[] = findings;
+  let figureSuffix = '';
+  if (resolved && hasFiguresManifest(dir)) {
+    const figureResult = checkFigures({ dir, resolved });
+    allFindings = [...findings, ...figureResult.findings];
+    if (figureResult.present) {
+      figureSuffix = `; ${figureResult.figures.length} figure(s) verified`;
+    }
+  }
+
+  if (!reportFindings('check', allFindings)) return 1;
 
   const { counts: recordCounts, total } = recordCountsByKind(records);
   const kept = formatRecordCounts(recordCounts);
-  const warningCount = findings.filter((f) => f.severity !== 'error').length;
+  const warningCount = allFindings.filter((f) => f.severity !== 'error').length;
   const verdict = warningCount > 0 ? `checks passed with ${warningCount} warning(s)` : 'checks clean';
   console.log(
-    `  ✓ ${dir} ${verdict} — ${total} ${total === 1 ? 'record' : 'records'}${kept ? ` (${kept})` : ''}`
+    `  ✓ ${dir} ${verdict} \u2014 ${total} ${total === 1 ? 'record' : 'records'}${kept ? ` (${kept})` : ''}${figureSuffix}`
   );
   return 0;
 }
@@ -436,7 +447,12 @@ async function runBuild(dir: string, outDir: string): Promise<number> {
 
   const { engine, register, raw } = loaded;
   const { ok, findings, resolved } = engine.check(raw, register);
-  if (!reportFindings('build', findings) || !ok || !resolved) return 1;
+  let allFindings: Finding[] = findings;
+  if (resolved && hasFiguresManifest(dir)) {
+    const figureResult = checkFigures({ dir, resolved });
+    allFindings = [...findings, ...figureResult.findings];
+  }
+  if (!reportFindings('build', allFindings) || !ok || !resolved) return 1;
 
   const { dataset, trims } = assembleDataset(engine, resolved);
   const meta = dataset.meta as { datasetHash: string };
@@ -476,6 +492,22 @@ async function runSite(dir: string, outDir: string): Promise<number> {
     return 2;
   }
 
+  if (hasFiguresManifest(dir)) {
+    const loaded = await tryLoadDeployment(dir, 'site');
+    if (!loaded) return 2;
+    const { engine, register, raw } = loaded;
+    const checked = engine.check(raw, register);
+    let findings: Finding[] = [...checked.findings];
+    if (checked.resolved) {
+      const figureResult = checkFigures({ dir, resolved: checked.resolved });
+      findings = [...checked.findings, ...figureResult.findings];
+    }
+    if (!checked.ok || !checked.resolved || findings.some((f) => f.severity === 'error')) {
+      reportFindings('site', findings);
+      return 1;
+    }
+  }
+
   let result;
   try {
     result = await buildSite(dir, { outDir });
@@ -501,6 +533,21 @@ async function runServe(
 
   const isTempOut = opts.outDir === undefined;
   const serveOutDir = opts.outDir ?? mkdtempSync(join(tmpdir(), 'deepepisteme-serve-'));
+
+  if (hasFiguresManifest(loaded.dir)) {
+    const { engine, register, raw } = loaded;
+    const checked = engine.check(raw, register);
+    let findings: Finding[] = [...checked.findings];
+    if (checked.resolved) {
+      const figureResult = checkFigures({ dir: loaded.dir, resolved: checked.resolved });
+      findings = [...checked.findings, ...figureResult.findings];
+    }
+    if (!checked.ok || !checked.resolved || findings.some((f) => f.severity === 'error')) {
+      reportFindings('serve', findings);
+      if (isTempOut) rmSync(serveOutDir, { recursive: true, force: true });
+      return 1;
+    }
+  }
 
   let built;
   try {
@@ -686,7 +733,12 @@ async function runReleaseTree(
     }
   } else {
     const { ok, findings, resolved } = engine.check(raw, register);
-    if (!reportFindings('release-tree', findings) || !ok || !resolved) return 1;
+    let allFindings: Finding[] = findings;
+    if (resolved && hasFiguresManifest(loaded.dir)) {
+      const figureResult = checkFigures({ dir: loaded.dir, resolved });
+      allFindings = [...findings, ...figureResult.findings];
+    }
+    if (!reportFindings('release-tree', allFindings) || !ok || !resolved) return 1;
     dataset = assembleDataset(engine, resolved).dataset;
     datasetBytes = Buffer.from(JSON.stringify(dataset, null, 2) + '\n', 'utf8');
   }
