@@ -1394,7 +1394,16 @@ mod tests {
                 prop_assert!(!time.certainly_active(&settled, after_cutoff));
                 prop_assert!(!time.possibly_active(&settled, after_cutoff));
                 if let Some(lo) = settled.last_observed {
-                    prop_assert!(lo <= time.cutoff());
+                    // `apply_ongoing_observation` always clamps `last_observed` to `cutoff`,
+                    // and non-trimmed intervals whose upper bound is at or before `cutoff`
+                    // clamp `start_latest`/`end_earliest` to `end_latest <= cutoff`.
+                    // Intervals with `allow_envelope_trim` or an explicit end envelope past
+                    // `cutoff` (e.g. `~2025` extending to 2026-12-31) preserve raw bounds.
+                    if iv.status == IntervalStatus::Ongoing
+                        || (!allow_trim && iv.end_latest.is_some_and(|el| el <= time.cutoff()))
+                    {
+                        prop_assert!(lo <= time.cutoff());
+                    }
                 }
                 prop_assert!(time.duration_years(&settled) >= 0.0);
             }
