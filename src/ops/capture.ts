@@ -34,6 +34,30 @@ import {
   parseWayback,
   type WaybackSnapshot
 } from './precheck.ts';
+import {
+  classifyExecError,
+  detectTextDirection,
+  mimeTypeForImageExtension,
+  parseTesseractTsvDetailed,
+  validateOcrLang,
+  type CaptureBBox,
+  type ParsedTesseractTsv,
+  type TextDirection,
+  type VisionFallbackAdapter,
+  type VisionFallbackBlock,
+  type VisionFallbackProvenance,
+  type VisionFallbackResponse
+} from './capture-ocr.ts';
+import {
+  extractTablesFromHtml,
+  extractTablesFromText,
+  extractTablesFromTsv,
+  type CaptureTable,
+  type CaptureTablesArtifact
+} from './capture-tables.ts';
+
+export * from './capture-ocr.ts';
+export * from './capture-tables.ts';
 
 // ---------------------------------------------------------------------------
 // Constants and public types
@@ -110,6 +134,8 @@ export interface CaptureOptions {
   cacheTtlMs?: number;
   waybackApi?: string | null;
   ocr?: CaptureOcrOptions;
+  visionFallback?: VisionFallbackAdapter;
+  extractTables?: boolean;
   pdftotextBin?: string;
   fetchImpl?: typeof fetch;
   execFileImpl?: ExecFileImpl;
@@ -139,6 +165,12 @@ export interface CaptureMeta {
   extractor: string;
   extractorVersion: string;
   quality: CaptureQuality;
+  ocrLang?: string;
+  readingDirection?: TextDirection;
+  columnCount?: 1 | 2;
+  columnDetectionConfidence?: number;
+  visionFallback?: VisionFallbackProvenance;
+  tableCount?: number;
 }
 
 export interface CapturePageOffset {
@@ -154,6 +186,7 @@ export interface CaptureLineOffset {
   page: number | null;
   startByte: number;
   endByte: number;
+  bbox?: CaptureBBox;
 }
 
 export interface CaptureBlockOffset {
@@ -174,6 +207,7 @@ export interface CaptureOffsets {
   pages: CapturePageOffset[];
   lines: CaptureLineOffset[];
   blocks: CaptureBlockOffset[];
+  bboxes?: CaptureBBox[];
 }
 
 export interface CaptureResult {
@@ -235,6 +269,14 @@ export interface ExtractedDocument {
   extractor: string;
   extractorVersion: string;
   flag?: CaptureFlag;
+  error?: string;
+  bboxes?: CaptureBBox[];
+  ocrLang?: string;
+  readingDirection?: TextDirection;
+  columnCount?: 1 | 2;
+  columnDetectionConfidence?: number;
+  visionFallback?: VisionFallbackProvenance;
+  rawTsvPages?: Array<{ page: number; tsv: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -532,7 +574,12 @@ function assemblePagedDocument(pageTexts: readonly string[], separator: string):
   return { text, pages, lines, blocks };
 }
 
-function emptyDocument(extractor: string, extractorVersion: string, flag?: CaptureFlag): ExtractedDocument {
+function emptyDocument(
+  extractor: string,
+  extractorVersion: string,
+  flag?: CaptureFlag,
+  error?: string
+): ExtractedDocument {
   const doc: ExtractedDocument = {
     text: '',
     pages: [],
@@ -545,6 +592,7 @@ function emptyDocument(extractor: string, extractorVersion: string, flag?: Captu
     extractorVersion
   };
   if (flag !== undefined) doc.flag = flag;
+  if (error !== undefined) doc.error = error;
   return doc;
 }
 
@@ -916,73 +964,27 @@ export function extractHtml(html: string): ExtractedDocument {
 // Tesseract TSV parsing
 // ---------------------------------------------------------------------------
 
-interface ParsedTsv {
-  text: string;
-  meanConfidence: number | null;
-  wordCount: number;
-  confidenceSum: number;
-}
-
-function parseTesseractTsvInternal(tsv: string, page?: number): ParsedTsv {
-  const source = tsv.charCodeAt(0) === 0xfeff ? tsv.slice(1) : tsv;
-  const rows = source.replace(/\r\n?/g, '\n').split('\n');
-  const lineWords = new Map<string, string[]>();
-  let wordCount = 0;
-  let confidenceSum = 0;
-  let firstNonEmpty = true;
-
-  for (const rawLine of rows) {
-    if (rawLine.length === 0) continue;
-    const columns = rawLine.split('\t');
-    if (firstNonEmpty) {
-      firstNonEmpty = false;
-      if ((columns[0] ?? '').trim().toLowerCase() === 'level') continue;
-    }
-    if (columns.length < 12) continue;
-    if ((columns[0] ?? '').trim() !== '5') continue;
-
-    const pageRaw = (columns[1] ?? '').trim();
-    const pageNumber = Number.parseInt(pageRaw, 10);
-    if (page !== undefined && Number.isFinite(pageNumber) && pageNumber !== page) continue;
-
-    const confidence = Number.parseFloat((columns[10] ?? '').trim());
-    if (!Number.isFinite(confidence) || confidence < 0) continue;
-
-    const word = columns.slice(11).join('\t').trim();
-    if (word.length === 0) continue;
-
-    const block = (columns[2] ?? '').trim();
-    const paragraph = (columns[3] ?? '').trim();
-    const line = (columns[4] ?? '').trim();
-    const key = `${pageRaw}|${block}|${paragraph}|${line}`;
-    let words = lineWords.get(key);
-    if (!words) {
-      words = [];
-      lineWords.set(key, words);
-    }
-    words.push(word);
-    wordCount += 1;
-    confidenceSum += confidence;
-  }
-
-  const textLines: string[] = [];
-  for (const words of lineWords.values()) {
-    textLines.push(words.join(' '));
-  }
-  const text = textLines.join('\n');
-  const meanConfidence = wordCount === 0 ? null : round2(confidenceSum / wordCount);
-  return { text, meanConfidence, wordCount, confidenceSum };
-}
-
 export function parseTesseractTsv(
   tsv: string,
   page?: number
-): { text: string; meanConfidence: number | null; wordCount: number } {
-  const parsed = parseTesseractTsvInternal(tsv, page);
+): {
+  text: string;
+  meanConfidence: number | null;
+  wordCount: number;
+  bboxes: CaptureBBox[];
+  direction: TextDirection;
+  columnCount: 1 | 2;
+  columnDetectionConfidence: number;
+} {
+  const parsed = parseTesseractTsvDetailed(tsv, page);
   return {
     text: parsed.text,
     meanConfidence: parsed.meanConfidence,
-    wordCount: parsed.wordCount
+    wordCount: parsed.wordCount,
+    bboxes: parsed.bboxes,
+    direction: parsed.direction,
+    columnCount: parsed.columnCount,
+    columnDetectionConfidence: parsed.columnDetectionConfidence
   };
 }
 
@@ -1467,11 +1469,36 @@ function normalizePdfPageText(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
 }
 
+interface PageOcrResult {
+  page: number;
+  text: string;
+  meanConfidence: number | null;
+  confidenceSum: number;
+  wordCount: number;
+  bboxes: CaptureBBox[];
+  direction: TextDirection;
+  columnCount: 1 | 2;
+  columnDetectionConfidence: number;
+  ocrTextIncluded: boolean;
+}
+
+interface PagedDocumentOcrMetadata {
+  pages?: ReadonlyArray<PageOcrResult>;
+  ocrLang?: string;
+  readingDirection?: TextDirection;
+  columnCount?: 1 | 2;
+  columnDetectionConfidence?: number;
+  visionFallback?: VisionFallbackProvenance;
+  rawTsvPages?: Array<{ page: number; tsv: string }>;
+  error?: string;
+}
+
 function buildPagedDocument(
   pageTexts: readonly string[],
   extractor: string,
   extractorVersion: string,
-  ocrMeanConfidence: number | null
+  ocrMeanConfidence: number | null,
+  ocrMetadata?: PagedDocumentOcrMetadata
 ): ExtractedDocument {
   const assembled = assemblePagedDocument(pageTexts, '\n\n');
   const doc: ExtractedDocument = {
@@ -1485,6 +1512,52 @@ function buildPagedDocument(
     extractor,
     extractorVersion
   };
+
+  if (ocrMetadata !== undefined) {
+    const pageOcr = ocrMetadata.pages ?? [];
+    const orderedBboxes: CaptureBBox[] = [];
+    const bboxByLine = new Map<number, CaptureBBox>();
+    for (let index = 0; index < assembled.pages.length; index++) {
+      const pageOffset = assembled.pages[index]!;
+      const pageResult = pageOcr[index];
+      if (!pageResult) continue;
+      for (const rawBbox of pageResult.bboxes) {
+        const shifted: CaptureBBox = {
+          page: rawBbox.page,
+          line: rawBbox.line + pageOffset.startLine - 1,
+          x: rawBbox.x,
+          y: rawBbox.y,
+          width: rawBbox.width,
+          height: rawBbox.height,
+          confidence: rawBbox.confidence
+        };
+        if (rawBbox.direction !== undefined) shifted.direction = rawBbox.direction;
+        if (rawBbox.column !== undefined) shifted.column = rawBbox.column;
+        orderedBboxes.push(shifted);
+        bboxByLine.set(shifted.line, shifted);
+      }
+    }
+    orderedBboxes.sort((a, b) => a.line - b.line);
+    doc.bboxes = orderedBboxes;
+    for (const lineOffset of assembled.lines) {
+      const bbox = bboxByLine.get(lineOffset.line);
+      if (bbox !== undefined) lineOffset.bbox = bbox;
+    }
+    if (ocrMetadata.ocrLang !== undefined) doc.ocrLang = ocrMetadata.ocrLang;
+    if (ocrMetadata.readingDirection !== undefined) {
+      doc.readingDirection = ocrMetadata.readingDirection;
+    }
+    if (ocrMetadata.columnCount !== undefined) doc.columnCount = ocrMetadata.columnCount;
+    if (ocrMetadata.columnDetectionConfidence !== undefined) {
+      doc.columnDetectionConfidence = ocrMetadata.columnDetectionConfidence;
+    }
+    if (ocrMetadata.visionFallback !== undefined) {
+      doc.visionFallback = ocrMetadata.visionFallback;
+    }
+    if (ocrMetadata.rawTsvPages !== undefined) doc.rawTsvPages = ocrMetadata.rawTsvPages;
+    if (ocrMetadata.error !== undefined) doc.error = ocrMetadata.error;
+  }
+
   return doc;
 }
 
@@ -1557,6 +1630,8 @@ interface ResolvedCaptureOptions {
   cacheTtlMs: number;
   waybackApi: string | null;
   ocr: ResolvedOcrOptions;
+  visionFallback: VisionFallbackAdapter | undefined;
+  extractTables: boolean;
   pdftotextBin: string;
   fetchImpl: typeof fetch;
   execFileImpl: ExecFileImpl;
@@ -1596,9 +1671,7 @@ function resolveCaptureOptions(options: CaptureOptions): ResolvedCaptureOptions 
   }
   const ocrLang = options.ocr?.lang ?? DEFAULT_OCR_LANG;
   const ocrPsm = options.ocr?.psm ?? DEFAULT_OCR_PSM;
-  if (!/^[a-zA-Z0-9_+-]+$/.test(ocrLang)) {
-    throw new Error(`invalid OCR lang: ${ocrLang}`);
-  }
+  validateOcrLang(ocrLang);
   if (!Number.isInteger(ocrPsm) || ocrPsm < 0 || ocrPsm > 13) {
     throw new Error(`invalid OCR psm: ${String(ocrPsm)}`);
   }
@@ -1620,6 +1693,8 @@ function resolveCaptureOptions(options: CaptureOptions): ResolvedCaptureOptions 
     cacheTtlMs: Math.max(0, cacheTtl),
     waybackApi: options.waybackApi === undefined ? DEFAULT_WAYBACK_API : options.waybackApi,
     ocr,
+    visionFallback: options.visionFallback,
+    extractTables: options.extractTables === true,
     pdftotextBin: options.pdftotextBin ?? DEFAULT_PDFTOTEXT_BIN,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     execFileImpl: options.execFileImpl ?? defaultExecFile,
@@ -1998,6 +2073,232 @@ function detectExtension(contentType: string | null, bytes: Uint8Array, url: str
   return ALLOWED_EXTENSIONS.has(fromUrl) ? fromUrl : 'bin';
 }
 
+function pageMeetsOcrQualityFloor(text: string, meanConfidence: number | null): boolean {
+  if (text.trim().length === 0) return false;
+  if (computeUnreadableRatio(text) > MAX_UNREADABLE_RATIO) return false;
+  if (meanConfidence !== null && meanConfidence < MIN_OCR_MEAN_CONFIDENCE) return false;
+  return true;
+}
+
+function visionColumnInfo(response: VisionFallbackResponse): {
+  columnCount: 1 | 2;
+  columnDetectionConfidence: number;
+} {
+  const columns = (response.blocks ?? [])
+    .map((block) => block.column)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (columns.length > 0 && Math.max(...columns) >= 2) {
+    return { columnCount: 2, columnDetectionConfidence: 1 };
+  }
+  return { columnCount: 1, columnDetectionConfidence: 0 };
+}
+
+function visionBlocksToBBoxes(
+  blocks: readonly VisionFallbackBlock[] | undefined,
+  page: number,
+  fallbackDirection: TextDirection
+): CaptureBBox[] {
+  if (!blocks) return [];
+  const bboxes: CaptureBBox[] = [];
+  for (const block of blocks) {
+    if (
+      typeof block.x !== 'number' ||
+      !Number.isFinite(block.x) ||
+      typeof block.y !== 'number' ||
+      !Number.isFinite(block.y) ||
+      typeof block.width !== 'number' ||
+      !Number.isFinite(block.width) ||
+      typeof block.height !== 'number' ||
+      !Number.isFinite(block.height)
+    ) {
+      continue;
+    }
+    const direction = block.direction ?? detectTextDirection(block.text ?? '', fallbackDirection);
+    const bbox: CaptureBBox = {
+      page,
+      line: bboxes.length + 1,
+      x: block.x,
+      y: block.y,
+      width: block.width,
+      height: block.height,
+      confidence:
+        typeof block.confidence === 'number' && Number.isFinite(block.confidence)
+          ? block.confidence
+          : 100,
+      direction
+    };
+    if (block.column !== undefined) bbox.column = block.column;
+    bboxes.push(bbox);
+  }
+  return bboxes;
+}
+
+interface OcrPageInput {
+  page: number;
+  text: string;
+  parsed: ParsedTesseractTsv;
+  tsv: string;
+  bboxes: CaptureBBox[];
+  direction: TextDirection;
+  columnCount: 1 | 2;
+  columnDetectionConfidence: number;
+  image: () => Uint8Array;
+  mimeType: string;
+}
+
+interface ResolvedOcrPages {
+  pages: PageOcrResult[];
+  visionFallback?: VisionFallbackProvenance;
+  rawTsvPages: Array<{ page: number; tsv: string }>;
+  error?: string;
+  visionUsed: boolean;
+  ocrMeanConfidence: number | null;
+}
+
+async function resolveOcrPagesWithFallback(
+  inputs: readonly OcrPageInput[],
+  options: ResolvedCaptureOptions
+): Promise<ResolvedOcrPages> {
+  const pages: PageOcrResult[] = [];
+  const rawTsvPages: Array<{ page: number; tsv: string }> = [];
+  const recoveredPages: number[] = [];
+  const pageOriginalOcrConfidence: Record<string, number | null> = {};
+  const errors: string[] = [];
+  let visionModelId: string | undefined;
+  let visionPromptHash: string | undefined;
+  let recoveredOriginalWords = 0;
+  let recoveredOriginalConfidenceSum = 0;
+  let includedWords = 0;
+  let includedConfidenceSum = 0;
+
+  for (const input of inputs) {
+    const parsed = input.parsed;
+    let result: PageOcrResult = {
+      page: input.page,
+      text: input.text,
+      meanConfidence: parsed.meanConfidence,
+      confidenceSum: parsed.confidenceSum,
+      wordCount: parsed.wordCount,
+      bboxes: input.bboxes,
+      direction: input.direction,
+      columnCount: input.columnCount,
+      columnDetectionConfidence: input.columnDetectionConfidence,
+      ocrTextIncluded: true
+    };
+    const failsFloor = !pageMeetsOcrQualityFloor(input.text, parsed.meanConfidence);
+    let recovered = false;
+
+    if (failsFloor && options.visionFallback !== undefined) {
+      try {
+        const response = await options.visionFallback.extractPage({
+          page: input.page,
+          imageBytes: input.image(),
+          mimeType: input.mimeType,
+          lang: options.ocr.lang
+        });
+        const responseText = typeof response.text === 'string' ? response.text : '';
+        const direction = detectTextDirection(responseText, input.direction);
+        const columnInfo = visionColumnInfo(response);
+        const bboxes = visionBlocksToBBoxes(response.blocks, input.page, direction);
+        result = {
+          page: input.page,
+          text: responseText,
+          meanConfidence: null,
+          confidenceSum: 0,
+          wordCount: 0,
+          bboxes,
+          direction,
+          columnCount: columnInfo.columnCount,
+          columnDetectionConfidence: columnInfo.columnDetectionConfidence,
+          ocrTextIncluded: false
+        };
+        recovered = true;
+        recoveredPages.push(input.page);
+        pageOriginalOcrConfidence[String(input.page)] = parsed.meanConfidence;
+        recoveredOriginalWords += parsed.wordCount;
+        recoveredOriginalConfidenceSum += parsed.confidenceSum;
+        if (visionModelId === undefined) visionModelId = response.modelId ?? '';
+        if (visionPromptHash === undefined && response.promptHash !== undefined) {
+          visionPromptHash = response.promptHash;
+        }
+      } catch (error) {
+        errors.push(errorMessage(error));
+      }
+    }
+
+    if (!recovered) rawTsvPages.push({ page: input.page, tsv: input.tsv });
+    if (result.ocrTextIncluded) {
+      includedWords += result.wordCount;
+      includedConfidenceSum += result.confidenceSum;
+    }
+    pages.push(result);
+  }
+
+  let visionFallback: VisionFallbackProvenance | undefined;
+  if (recoveredPages.length > 0) {
+    const originalOcrConfidence =
+      recoveredOriginalWords === 0
+        ? null
+        : round2(recoveredOriginalConfidenceSum / recoveredOriginalWords);
+    visionFallback = {
+      used: true,
+      modelId: visionModelId ?? '',
+      ...(visionPromptHash !== undefined ? { promptHash: visionPromptHash } : {}),
+      pages: recoveredPages,
+      originalOcrConfidence,
+      pageOriginalOcrConfidence
+    };
+  }
+
+  const ocrMeanConfidence =
+    includedWords === 0 ? null : round2(includedConfidenceSum / includedWords);
+  const resolved: ResolvedOcrPages = {
+    pages,
+    rawTsvPages,
+    visionUsed: recoveredPages.length > 0,
+    ocrMeanConfidence
+  };
+  if (visionFallback !== undefined) resolved.visionFallback = visionFallback;
+  if (errors.length > 0) resolved.error = errors.join('; ');
+  return resolved;
+}
+
+function summarizeOcrPageResults(
+  pages: readonly PageOcrResult[],
+  documentText: string
+): {
+  readingDirection: TextDirection;
+  columnCount: 1 | 2;
+  columnDetectionConfidence: number;
+} {
+  let readingDirection: TextDirection;
+  if (pages.length === 0) {
+    readingDirection = detectTextDirection(documentText);
+  } else {
+    const firstDirection = pages[0]!.direction;
+    readingDirection = pages.every((page) => page.direction === firstDirection)
+      ? firstDirection
+      : detectTextDirection(documentText, firstDirection);
+  }
+  const columnCount: 1 | 2 = pages.some((page) => page.columnCount === 2) ? 2 : 1;
+  let columnDetectionConfidence = 0;
+  for (const page of pages) {
+    if (page.columnDetectionConfidence > columnDetectionConfidence) {
+      columnDetectionConfidence = page.columnDetectionConfidence;
+    }
+  }
+  return { readingDirection, columnCount, columnDetectionConfidence };
+}
+
+function pageNumberFromImagePath(imagePath: string, fallback: number): number {
+  const match = /(\d+)\.png$/i.exec(basename(imagePath));
+  if (match) {
+    const value = Number.parseInt(match[1]!, 10);
+    if (Number.isFinite(value) && value > 0) return value;
+  }
+  return fallback;
+}
+
 async function runImageOcr(
   bytes: Uint8Array,
   ext: string,
@@ -2015,11 +2316,54 @@ async function runImageOcr(
         { encoding: 'utf8', timeout: options.timeoutMs, maxBuffer: DEFAULT_MAX_BODY_BYTES }
       );
       stdout = result.stdout;
-    } catch {
-      return emptyDocument('tesseract', 'unavailable', 'ocr-unavailable');
+    } catch (error) {
+      const classified = classifyExecError(error);
+      const failedDoc = emptyDocument(
+        'tesseract',
+        classified.version,
+        classified.flag,
+        classified.error
+      );
+      failedDoc.ocrLang = options.ocr.lang;
+      return failedDoc;
     }
-    const parsed = parseTesseractTsvInternal(stdout);
-    return buildPagedDocument([parsed.text], 'tesseract', 'system', parsed.meanConfidence);
+    const parsed = parseTesseractTsvDetailed(stdout);
+    const resolved = await resolveOcrPagesWithFallback(
+      [
+        {
+          page: 1,
+          text: parsed.text,
+          parsed,
+          tsv: stdout,
+          bboxes: parsed.bboxes.map((bbox) => ({ ...bbox, page: 1 })),
+          direction: parsed.direction,
+          columnCount: parsed.columnCount,
+          columnDetectionConfidence: parsed.columnDetectionConfidence,
+          image: () => bytes,
+          mimeType: mimeTypeForImageExtension(ext)
+        }
+      ],
+      options
+    );
+    const pageTexts = resolved.pages.map((page) => page.text);
+    const summary = summarizeOcrPageResults(resolved.pages, pageTexts.join('\n\n'));
+    const metadata: PagedDocumentOcrMetadata = {
+      pages: resolved.pages,
+      ocrLang: options.ocr.lang,
+      readingDirection: summary.readingDirection,
+      columnCount: summary.columnCount,
+      columnDetectionConfidence: summary.columnDetectionConfidence,
+      rawTsvPages: resolved.rawTsvPages
+    };
+    if (resolved.visionFallback !== undefined) metadata.visionFallback = resolved.visionFallback;
+    if (resolved.error !== undefined) metadata.error = resolved.error;
+    return buildPagedDocument(
+      pageTexts,
+      resolved.visionUsed ? 'tesseract+vision' : 'tesseract',
+      'system',
+      resolved.ocrMeanConfidence,
+      metadata
+    );
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -2106,19 +2450,39 @@ async function ocrPdfPages(
       ['-png', '-r', '200', pdfPath, outPrefix],
       { encoding: 'utf8', timeout: options.timeoutMs, maxBuffer: DEFAULT_MAX_BODY_BYTES }
     );
-  } catch {
-    return emptyDocument('tesseract', 'unavailable', 'ocr-unavailable');
+  } catch (error) {
+    const classified = classifyExecError(error);
+    const failedDoc = emptyDocument(
+      'tesseract',
+      classified.version,
+      classified.flag,
+      classified.error
+    );
+    failedDoc.ocrLang = options.ocr.lang;
+    return failedDoc;
   }
 
   const imagePaths = listRenderedPngPages(tmpDir, outPrefix);
   if (imagePaths.length === 0) {
-    return emptyDocument('tesseract', 'unavailable', 'ocr-unavailable');
+    const failedDoc = emptyDocument(
+      'tesseract',
+      'error',
+      'extractor-error',
+      'pdftoppm produced no page images'
+    );
+    failedDoc.ocrLang = options.ocr.lang;
+    return failedDoc;
   }
 
-  const pageTexts: string[] = [];
-  let totalWords = 0;
-  let totalConfidence = 0;
-  for (const imagePath of imagePaths) {
+  interface PreparedOcrPage {
+    page: number;
+    imagePath: string;
+    stdout: string;
+    parsed: ParsedTesseractTsv;
+  }
+  const prepared: PreparedOcrPage[] = [];
+  for (let index = 0; index < imagePaths.length; index++) {
+    const imagePath = imagePaths[index]!;
     let stdout = '';
     try {
       const result = await options.execFileImpl(
@@ -2127,16 +2491,61 @@ async function ocrPdfPages(
         { encoding: 'utf8', timeout: options.timeoutMs, maxBuffer: DEFAULT_MAX_BODY_BYTES }
       );
       stdout = result.stdout;
-    } catch {
-      return emptyDocument('tesseract', 'unavailable', 'ocr-unavailable');
+    } catch (error) {
+      const classified = classifyExecError(error);
+      const failedDoc = emptyDocument(
+        'tesseract',
+        classified.version,
+        classified.flag,
+        classified.error
+      );
+      failedDoc.ocrLang = options.ocr.lang;
+      return failedDoc;
     }
-    const parsed = parseTesseractTsvInternal(stdout);
-    pageTexts.push(parsed.text);
-    totalWords += parsed.wordCount;
-    totalConfidence += parsed.confidenceSum;
+    const parsed = parseTesseractTsvDetailed(stdout);
+    prepared.push({
+      page: pageNumberFromImagePath(imagePath, index + 1),
+      imagePath,
+      stdout,
+      parsed
+    });
   }
-  const meanConfidence = totalWords === 0 ? null : round2(totalConfidence / totalWords);
-  return buildPagedDocument(pageTexts, 'tesseract', 'system', meanConfidence);
+
+  const resolved = await resolveOcrPagesWithFallback(
+    prepared.map((entry) => ({
+      page: entry.page,
+      text: entry.parsed.text,
+      parsed: entry.parsed,
+      tsv: entry.stdout,
+      bboxes: entry.parsed.bboxes.map((bbox) => ({ ...bbox, page: entry.page })),
+      direction: entry.parsed.direction,
+      columnCount: entry.parsed.columnCount,
+      columnDetectionConfidence: entry.parsed.columnDetectionConfidence,
+      image: () => new Uint8Array(readFileSync(entry.imagePath)),
+      mimeType: mimeTypeForImageExtension('png')
+    })),
+    options
+  );
+
+  const pageTexts = resolved.pages.map((page) => page.text);
+  const summary = summarizeOcrPageResults(resolved.pages, pageTexts.join('\n\n'));
+  const metadata: PagedDocumentOcrMetadata = {
+    pages: resolved.pages,
+    ocrLang: options.ocr.lang,
+    readingDirection: summary.readingDirection,
+    columnCount: summary.columnCount,
+    columnDetectionConfidence: summary.columnDetectionConfidence,
+    rawTsvPages: resolved.rawTsvPages
+  };
+  if (resolved.visionFallback !== undefined) metadata.visionFallback = resolved.visionFallback;
+  if (resolved.error !== undefined) metadata.error = resolved.error;
+  return buildPagedDocument(
+    pageTexts,
+    resolved.visionUsed ? 'tesseract+vision' : 'tesseract',
+    'system',
+    resolved.ocrMeanConfidence,
+    metadata
+  );
 }
 
 async function extractPdfDocument(
@@ -2267,7 +2676,8 @@ function writeCaptureDir(
   rawBytes: Uint8Array,
   text: string,
   offsets: CaptureOffsets,
-  meta: CaptureMeta
+  meta: CaptureMeta,
+  tables?: CaptureTablesArtifact
 ): { dir: string } {
   mkdirSync(storeDir, { recursive: true });
   const targetDir = join(storeDir, sha256);
@@ -2277,6 +2687,9 @@ function writeCaptureDir(
     writeFileSync(join(tmpDir, 'text.txt'), text, 'utf8');
     writeFileSync(join(tmpDir, 'offsets.json'), `${JSON.stringify(offsets, null, 2)}\n`, 'utf8');
     writeFileSync(join(tmpDir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+    if (tables !== undefined) {
+      writeFileSync(join(tmpDir, 'tables.json'), `${JSON.stringify(tables, null, 2)}\n`, 'utf8');
+    }
 
     if (!existsSync(targetDir)) {
       renameSync(tmpDir, targetDir);
@@ -2394,7 +2807,21 @@ interface CaptureContext extends FetchContext {
   cacheEnabled: boolean;
 }
 
-function needsOcrUpgrade(meta: CaptureMeta, options: ResolvedCaptureOptions): boolean {
+function needsOcrUpgrade(existing: ExistingCapture, options: ResolvedCaptureOptions): boolean {
+  const meta = existing.meta;
+  if (
+    options.extractTables === true &&
+    !existsSync(join(existing.dir, 'tables.json'))
+  ) {
+    return true;
+  }
+  if (
+    options.visionFallback !== undefined &&
+    !meta.quality.qualityFloorPassed &&
+    !meta.visionFallback?.used
+  ) {
+    return true;
+  }
   return (
     options.ocr.enabled &&
     !meta.quality.qualityFloorPassed &&
@@ -2420,7 +2847,7 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     if (cached) {
       const fetchedAtMs = Date.parse(cached.meta.fetchedAt);
       const fresh = Number.isFinite(fetchedAtMs) && nowMs - fetchedAtMs < options.cacheTtlMs;
-      if (fresh && !needsOcrUpgrade(cached.meta, options)) {
+      if (fresh && !needsOcrUpgrade(cached, options)) {
         return reusedResult(source, 'cached', cached);
       }
     }
@@ -2482,7 +2909,7 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
 
   if (!options.forceReextract) {
     const existing = isValidCaptureDir(options.storeDir, sha256);
-    if (existing && !needsOcrUpgrade(existing.meta, options)) {
+    if (existing && !needsOcrUpgrade(existing, options)) {
       return reusedResult(source, 'deduplicated', existing);
     }
   }
@@ -2494,7 +2921,29 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     doc = await extractDocument(capturedBytes, ext, options);
   } catch (error) {
     extractionError = errorMessage(error);
-    doc = emptyDocument('none', '0', 'extractor-error');
+    doc = emptyDocument('none', '0', 'extractor-error', extractionError);
+  }
+
+  let tablesArtifact: CaptureTablesArtifact | undefined;
+  if (options.extractTables === true) {
+    const pages = doc.pages;
+    let tables: CaptureTable[];
+    if (ext === 'html') {
+      const rawHtml = Buffer.from(capturedBytes).toString('utf8');
+      tables = extractTablesFromHtml(rawHtml, doc.text, { pages });
+    } else if (doc.rawTsvPages !== undefined) {
+      tables = extractTablesFromTsv(doc.rawTsvPages, doc.text, { pages });
+      if (tables.length === 0) {
+        tables = extractTablesFromText(doc.text, { pages });
+      }
+    } else {
+      tables = extractTablesFromText(doc.text, { pages });
+    }
+    tablesArtifact = {
+      schemaVersion: CAPTURE_SCHEMA_VERSION,
+      sha256,
+      tables
+    };
   }
 
   const quality = evaluateQuality({
@@ -2512,7 +2961,8 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     lineCount: doc.lines.length,
     pages: doc.pages,
     lines: doc.lines,
-    blocks: doc.blocks
+    blocks: doc.blocks,
+    ...(doc.bboxes !== undefined ? { bboxes: doc.bboxes } : {})
   };
 
   const meta: CaptureMeta = {
@@ -2530,6 +2980,14 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     extractorVersion: doc.extractorVersion,
     quality
   };
+  if (doc.ocrLang !== undefined) meta.ocrLang = doc.ocrLang;
+  if (doc.readingDirection !== undefined) meta.readingDirection = doc.readingDirection;
+  if (doc.columnCount !== undefined) meta.columnCount = doc.columnCount;
+  if (doc.columnDetectionConfidence !== undefined) {
+    meta.columnDetectionConfidence = doc.columnDetectionConfidence;
+  }
+  if (doc.visionFallback !== undefined) meta.visionFallback = doc.visionFallback;
+  if (tablesArtifact !== undefined) meta.tableCount = tablesArtifact.tables.length;
 
   const { dir } = writeCaptureDir(
     options.storeDir,
@@ -2538,7 +2996,8 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     capturedBytes,
     doc.text,
     offsets,
-    meta
+    meta,
+    tablesArtifact
   );
 
   const status: CaptureStatus = quality.qualityFloorPassed
@@ -2563,7 +3022,8 @@ async function captureOne(source: CaptureSource, ctx: CaptureContext): Promise<C
     wrote: true
   };
   if (quality.flag !== undefined) result.flag = quality.flag;
-  if (extractionError !== undefined) result.error = extractionError;
+  const finalError = extractionError ?? doc.error;
+  if (finalError !== undefined) result.error = finalError;
 
   if (ctx.cacheEnabled) {
     ctx.cache.set(normalizeUrlForCompare(source.url), { sha256, dir, meta });

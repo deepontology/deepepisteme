@@ -11,7 +11,7 @@
  *   deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]
  *   deepepisteme diff <before.json> <after.json>
  *   deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]
- *   deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]
+ *   deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--ocr-lang <langs>] [--tables] [--vision-fallback] [--limit N] [--ids a,b] [--no-wayback]
  *   deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>]
  *     [--dataset <file.json>] [--base-url <url>] [--force]
  *   deepepisteme release-verify <treeDir|releaseRoot>
@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Engine, Finding } from './engine.ts';
-import { captureSources, type CaptureSource } from './ops/capture.ts';
+import { captureSources, validateOcrLang, type CaptureSource } from './ops/capture.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
 import {
   assertOutsideDataDir,
@@ -77,7 +77,7 @@ const USAGE = [
   '  deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]',
   '  deepepisteme diff <before.json> <after.json>',
   '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]',
-  '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]',
+  '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--ocr-lang <langs>] [--tables] [--vision-fallback] [--limit N] [--ids a,b] [--no-wayback]',
   '  deepepisteme slots <dir> <kind:id> [--format json|text]',
   '  deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini|jev|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
@@ -124,6 +124,9 @@ type ParsedArgs =
       dir: string;
       outDir?: string;
       ocrEn: boolean;
+      ocrLang?: string;
+      tables: boolean;
+      visionFallback: boolean;
       noWayback: boolean;
       limit?: number;
       ids?: readonly string[];
@@ -376,8 +379,8 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
   if (command === 'capture') {
     const flags = parseFlags(
       rest,
-      new Set(['--out', '--limit', '--ids']),
-      new Set(['--ocr-en', '--no-wayback'])
+      new Set(['--out', '--limit', '--ids', '--ocr-lang']),
+      new Set(['--ocr-en', '--no-wayback', '--tables', '--vision-fallback'])
     );
     if (!flags) return null;
     const limitText = flags.values.get('--limit');
@@ -393,11 +396,15 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
             .filter((part) => part.length > 0);
     if (ids !== undefined && ids.length === 0) return null;
     const outDir = flags.values.get('--out');
+    const ocrLang = flags.values.get('--ocr-lang');
     return {
       command: 'capture',
       dir,
       ocrEn: flags.bools.has('--ocr-en'),
+      tables: flags.bools.has('--tables'),
+      visionFallback: flags.bools.has('--vision-fallback'),
       noWayback: flags.bools.has('--no-wayback'),
+      ...(ocrLang !== undefined ? { ocrLang } : {}),
       ...(outDir !== undefined ? { outDir } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(ids !== undefined ? { ids } : {})
@@ -1141,11 +1148,33 @@ async function runCapture(
   opts: {
     outDir?: string;
     ocrEn: boolean;
+    ocrLang?: string;
+    tables: boolean;
+    visionFallback: boolean;
     noWayback: boolean;
     limit?: number;
     ids?: readonly string[];
   }
 ): Promise<number> {
+  if (opts.visionFallback) {
+    console.error(
+      'capture: --vision-fallback requires a programmatic VisionFallbackAdapter via captureSources()'
+    );
+    return 2;
+  }
+  if (opts.ocrEn && opts.ocrLang !== undefined && opts.ocrLang !== 'eng') {
+    console.error('capture: --ocr-en cannot be combined with --ocr-lang other than eng');
+    return 2;
+  }
+  if (opts.ocrLang !== undefined) {
+    try {
+      validateOcrLang(opts.ocrLang);
+    } catch (err) {
+      console.error(`capture: ${errorMessage(err)}`);
+      return 2;
+    }
+  }
+
   const loaded = await tryLoadDeployment(dir, 'capture');
   if (!loaded) return 2;
 
@@ -1172,7 +1201,10 @@ async function runCapture(
   try {
     results = await captureSources(sources, {
       storeDir,
-      ...(opts.ocrEn ? { ocr: { enabled: true, lang: 'eng' } } : {}),
+      ...(opts.ocrEn || opts.ocrLang !== undefined
+        ? { ocr: { enabled: true, lang: opts.ocrLang ?? 'eng' } }
+        : {}),
+      ...(opts.tables ? { extractTables: true } : {}),
       ...(opts.noWayback ? { waybackApi: null } : {})
     });
   } catch (err) {
@@ -1196,6 +1228,10 @@ async function runCapture(
           quality: result.quality,
           reused: result.reused,
           wrote: result.wrote,
+          ...(result.meta?.tableCount !== undefined ? { tableCount: result.meta.tableCount } : {}),
+          ...(result.meta?.visionFallback !== undefined
+            ? { visionFallback: result.meta.visionFallback }
+            : {}),
           ...(result.error !== undefined ? { error: result.error } : {}),
           ...(result.flag !== undefined ? { flag: result.flag } : {})
         })
@@ -1550,7 +1586,10 @@ async function main(): Promise<number> {
     case 'capture':
       return runCapture(parsed.dir, {
         ocrEn: parsed.ocrEn,
+        tables: parsed.tables,
+        visionFallback: parsed.visionFallback,
         noWayback: parsed.noWayback,
+        ...(parsed.ocrLang !== undefined ? { ocrLang: parsed.ocrLang } : {}),
         ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
         ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
