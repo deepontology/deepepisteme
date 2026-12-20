@@ -25,12 +25,30 @@
  * the operation itself fails), 2 on usage errors and unloadable deployments.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  AGORA_WELL_KNOWN_PATH,
+  AgoraDiscoveryManifestSchema,
+  discoverAgoraManifest,
+  signAgentSubmission,
+  submitAgoraProposalToEndpoint,
+  type AgoraDiscoveryManifest
+} from './agora/agent-intake.ts';
+import { ProposalIntent, type ProposalIntentValue } from './agora/register.ts';
 import type { Engine, Finding } from './engine.ts';
 import { captureSources, validateOcrLang, type CaptureSource } from './ops/capture.ts';
 import { canonicalDiff, formatCanonicalDiff } from './ops/diff.ts';
@@ -44,8 +62,21 @@ import {
   createGeminiDecisionAdapter,
   createJevDecisionAdapter,
   createLocalDecisionAdapter,
+  createMockDecisionAdapter,
   type DecisionAdapter
 } from './ops/decision.ts';
+import {
+  DEFAULT_PERTURBATION_COUNT,
+  extractBasePairsFromDeployment,
+  formatPerturbationReportJson,
+  formatPerturbationReportMarkdown,
+  generatePerturbationSuite,
+  readPerturbationSuite,
+  runPerturbationBenchmark,
+  writePerturbationSuite,
+  type AdapterBenchmarkPricing,
+  type BenchmarkAdapterEntry
+} from './ops/perturb.ts';
 import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
 import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
@@ -80,12 +111,17 @@ const USAGE = [
   '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--ocr-lang <langs>] [--tables] [--vision-fallback] [--limit N] [--ids a,b] [--no-wayback]',
   '  deepepisteme slots <dir> <kind:id> [--format json|text]',
   '  deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini|jev|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]',
+  '  deepepisteme perturb generate <dir> --captures <capturesDir> [--count 3000] [--seed 20261220] [--controls N] --out <suite.jsonl>',
+  '  deepepisteme perturb run --suite <suite.jsonl> --adapter <mock|gemini|jev|local> [--concurrency N] [--pricing <file.json>] [--dry-run] [--out <report.json>] [--markdown <report.md>]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
-  '  deepepisteme release-verify <treeDir|releaseRoot>'
+  '  deepepisteme release-verify <treeDir|releaseRoot>',
+  '  deepepisteme agora discover <url-or-file>',
+  '  deepepisteme agora propose <endpoint-or-dir> --key <keyFile> --intent <intent> --record <kind:id> --source <url-or-id> --reason <text> [--agent-client <name>] [--actor <human|agent>] [--evidence <text>] [--locator <text>] [--difficulty <bits>] [--manifest <url-or-file>] [--dry-run]'
 ].join('\n');
 
 const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
 type AlignAdapterName = 'gemini' | 'jev' | 'local';
+type PerturbBenchmarkAdapterName = 'mock' | 'gemini' | 'jev' | 'local';
 
 type ParsedArgs =
   | { command: 'check'; dir: string }
@@ -155,6 +191,46 @@ type ParsedArgs =
       dryRun: boolean;
       limit?: number;
       ids?: readonly string[];
+    }
+  | { command: 'agora'; subcommand: 'discover'; target: string }
+  | {
+      command: 'agora';
+      subcommand: 'propose';
+      endpoint: string;
+      keyFile: string;
+      intent: ProposalIntentValue;
+      recordKind: string;
+      recordId: string;
+      source: string;
+      reason: string;
+      agentClient?: string;
+      actor?: 'human' | 'agent';
+      evidence?: string;
+      locator?: string;
+      difficulty?: number;
+      manifest?: string;
+      dryRun: boolean;
+    }
+  | {
+      command: 'perturb';
+      subcommand: 'generate';
+      dir: string;
+      captures: string;
+      count: number;
+      seed?: number | string;
+      controls?: number;
+      out: string;
+    }
+  | {
+      command: 'perturb';
+      subcommand: 'run';
+      suite: string;
+      adapters: readonly PerturbBenchmarkAdapterName[];
+      concurrency?: number;
+      pricingFile?: string;
+      dryRun: boolean;
+      outFile?: string;
+      markdownFile?: string;
     };
 
 interface ParsedFlags {
@@ -198,6 +274,13 @@ function parsePositiveInt(text: string | undefined): number | null {
   if (!/^\d+$/.test(text)) return null;
   const value = Number(text);
   return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function parseNonNegativeInt(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 function parseArgs(argv: readonly string[]): ParsedArgs | null {
@@ -260,6 +343,167 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
         dir: targetDir,
         alignments,
         ...(calDir !== undefined ? { calDir } : {})
+      };
+    }
+    return null;
+  }
+
+  if (command === 'agora') {
+    const subcommand = dir;
+    const target = rest[0];
+    if (!subcommand || !target || target.startsWith('-')) return null;
+    const flagArgs = rest.slice(1);
+    if (subcommand === 'discover') {
+      if (flagArgs.length > 0) return null;
+      return { command: 'agora', subcommand: 'discover', target };
+    }
+    if (subcommand === 'propose') {
+      const flags = parseFlags(
+        flagArgs,
+        new Set([
+          '--key',
+          '--intent',
+          '--record',
+          '--source',
+          '--reason',
+          '--agent-client',
+          '--actor',
+          '--evidence',
+          '--locator',
+          '--difficulty',
+          '--manifest'
+        ]),
+        new Set(['--dry-run'])
+      );
+      if (!flags) return null;
+      const keyFile = flags.values.get('--key');
+      const intentText = flags.values.get('--intent');
+      const recordText = flags.values.get('--record');
+      const source = flags.values.get('--source');
+      const reason = flags.values.get('--reason');
+      if (!keyFile || !intentText || !recordText || !source || !reason) return null;
+      const parsedIntent = ProposalIntent.safeParse(intentText);
+      if (!parsedIntent.success) return null;
+      const separator = recordText.indexOf(':');
+      if (
+        separator <= 0 ||
+        separator === recordText.length - 1 ||
+        recordText.indexOf(':', separator + 1) !== -1
+      ) {
+        return null;
+      }
+      const actorText = flags.values.get('--actor');
+      if (actorText !== undefined && actorText !== 'human' && actorText !== 'agent') return null;
+      const difficultyText = flags.values.get('--difficulty');
+      let difficulty: number | undefined;
+      if (difficultyText !== undefined) {
+        if (!/^\d+$/.test(difficultyText)) return null;
+        const parsedDifficulty = Number(difficultyText);
+        if (!Number.isInteger(parsedDifficulty) || parsedDifficulty > 256) return null;
+        difficulty = parsedDifficulty;
+      }
+      const agentClient = flags.values.get('--agent-client');
+      const evidence = flags.values.get('--evidence');
+      const locator = flags.values.get('--locator');
+      const manifest = flags.values.get('--manifest');
+      return {
+        command: 'agora',
+        subcommand: 'propose',
+        endpoint: target,
+        keyFile,
+        intent: parsedIntent.data,
+        recordKind: recordText.slice(0, separator),
+        recordId: recordText.slice(separator + 1),
+        source,
+        reason,
+        ...(agentClient !== undefined ? { agentClient } : {}),
+        ...(actorText !== undefined ? { actor: actorText as 'human' | 'agent' } : {}),
+        ...(evidence !== undefined ? { evidence } : {}),
+        ...(locator !== undefined ? { locator } : {}),
+        ...(difficulty !== undefined ? { difficulty } : {}),
+        ...(manifest !== undefined ? { manifest } : {}),
+        dryRun: flags.bools.has('--dry-run')
+      };
+    }
+    return null;
+  }
+
+  if (command === 'perturb') {
+    const subcommand = dir;
+    if (subcommand === 'generate') {
+      const targetDir = rest[0];
+      if (!targetDir || targetDir.startsWith('-')) return null;
+      const flags = parseFlags(
+        rest.slice(1),
+        new Set(['--captures', '--count', '--seed', '--controls', '--out']),
+        new Set()
+      );
+      if (!flags) return null;
+      const captures = flags.values.get('--captures');
+      const out = flags.values.get('--out');
+      if (captures === undefined || out === undefined) return null;
+      const countText = flags.values.get('--count');
+      const count =
+        countText === undefined ? DEFAULT_PERTURBATION_COUNT : parsePositiveInt(countText);
+      if (count === null) return null;
+      const controlsText = flags.values.get('--controls');
+      const controls =
+        controlsText === undefined ? undefined : parseNonNegativeInt(controlsText);
+      if (controls === null) return null;
+      const seedText = flags.values.get('--seed');
+      let seed: number | undefined;
+      if (seedText !== undefined) {
+        const numericSeed = Number(seedText);
+        if (!/^-?\d+$/.test(seedText) || !Number.isSafeInteger(numericSeed)) return null;
+        seed = numericSeed;
+      }
+      return {
+        command: 'perturb',
+        subcommand: 'generate',
+        dir: targetDir,
+        captures,
+        count,
+        ...(seed !== undefined ? { seed } : {}),
+        ...(controls !== undefined ? { controls } : {}),
+        out
+      };
+    }
+    if (subcommand === 'run') {
+      const flags = parseFlags(
+        rest,
+        new Set(['--suite', '--adapter', '--concurrency', '--pricing', '--out', '--markdown']),
+        new Set(['--dry-run'])
+      );
+      if (!flags) return null;
+      const suite = flags.values.get('--suite');
+      const adapterText = flags.values.get('--adapter');
+      if (suite === undefined || adapterText === undefined) return null;
+      const names = adapterText
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (names.length === 0) return null;
+      const known: readonly PerturbBenchmarkAdapterName[] = ['mock', 'gemini', 'jev', 'local'];
+      for (const name of names) {
+        if (!(known as readonly string[]).includes(name)) return null;
+      }
+      const concurrencyText = flags.values.get('--concurrency');
+      const concurrency =
+        concurrencyText === undefined ? undefined : parsePositiveInt(concurrencyText);
+      if (concurrency === null) return null;
+      const pricingFile = flags.values.get('--pricing');
+      const outFile = flags.values.get('--out');
+      const markdownFile = flags.values.get('--markdown');
+      return {
+        command: 'perturb',
+        subcommand: 'run',
+        suite,
+        adapters: names as PerturbBenchmarkAdapterName[],
+        ...(concurrency !== undefined ? { concurrency } : {}),
+        ...(pricingFile !== undefined ? { pricingFile } : {}),
+        dryRun: flags.bools.has('--dry-run'),
+        ...(outFile !== undefined ? { outFile } : {}),
+        ...(markdownFile !== undefined ? { markdownFile } : {})
       };
     }
     return null;
@@ -1526,6 +1770,425 @@ async function runAlign(
   return 0;
 }
 
+function missingFileError(message: string): Error & { missingFile: true } {
+  return Object.assign(new Error(message), { missingFile: true as const });
+}
+
+function isExistingDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function loadAgoraManifestSource(source: string): Promise<AgoraDiscoveryManifest> {
+  if (/^https?:\/\//i.test(source)) {
+    return discoverAgoraManifest(source);
+  }
+  const resolved = resolve(source);
+  if (!existsSync(resolved)) {
+    throw missingFileError(`${source} not found`);
+  }
+  let manifestPath = resolved;
+  if (statSync(resolved).isDirectory()) {
+    manifestPath = join(
+      resolved,
+      ...AGORA_WELL_KNOWN_PATH.split('/').filter((part) => part.length > 0)
+    );
+    if (!existsSync(manifestPath)) {
+      throw missingFileError(`${manifestPath} not found`);
+    }
+  }
+  const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+  return AgoraDiscoveryManifestSchema.parse(raw);
+}
+
+async function runAgoraDiscover(target: string): Promise<number> {
+  try {
+    const manifest = await loadAgoraManifestSource(target);
+    console.log(JSON.stringify(manifest, null, 2));
+    return 0;
+  } catch (err) {
+    console.error(`agora discover: ${errorMessage(err)}`);
+    return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+  }
+}
+
+function loadAgoraPrivateKey(keyFile: string): string {
+  const resolved = resolve(keyFile);
+  if (!existsSync(resolved)) {
+    throw missingFileError(`${keyFile} not found`);
+  }
+  const text = readFileSync(resolved, 'utf8').trim();
+  if (text.startsWith('-----BEGIN')) return text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(`key file ${keyFile} must be a PEM private key or JSON with privateKeyPem`);
+  }
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const privateKeyPem = (parsed as Record<string, unknown>)['privateKeyPem'];
+    if (typeof privateKeyPem === 'string' && privateKeyPem.trim().length > 0) {
+      return privateKeyPem;
+    }
+  }
+  throw new Error(`key file ${keyFile} must contain privateKeyPem`);
+}
+
+async function runAgoraPropose(opts: {
+  endpoint: string;
+  keyFile: string;
+  intent: ProposalIntentValue;
+  recordKind: string;
+  recordId: string;
+  source: string;
+  reason: string;
+  agentClient?: string;
+  actor?: 'human' | 'agent';
+  evidence?: string;
+  locator?: string;
+  difficulty?: number;
+  manifest?: string;
+  dryRun: boolean;
+}): Promise<number> {
+  let manifest: AgoraDiscoveryManifest;
+  if (opts.manifest !== undefined) {
+    try {
+      manifest = await loadAgoraManifestSource(opts.manifest);
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+    }
+  } else if (/^https?:\/\//i.test(opts.endpoint)) {
+    try {
+      manifest = await discoverAgoraManifest(opts.endpoint);
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return 1;
+    }
+  } else {
+    const endpointPath = resolve(opts.endpoint);
+    let manifestPath: string;
+    if (isExistingDirectory(endpointPath)) {
+      manifestPath = join(
+        endpointPath,
+        ...AGORA_WELL_KNOWN_PATH.split('/').filter((part) => part.length > 0)
+      );
+      if (!existsSync(manifestPath)) {
+        console.error(
+          `agora propose: ${manifestPath} not found (pass --manifest or build a site with agora enabled)`
+        );
+        return 2;
+      }
+    } else if (existsSync(endpointPath)) {
+      manifestPath = endpointPath;
+    } else {
+      console.error(
+        `agora propose: ${opts.endpoint} is not an http(s) URL, local directory, or manifest file`
+      );
+      return 2;
+    }
+    try {
+      manifest = AgoraDiscoveryManifestSchema.parse(
+        JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown
+      );
+    } catch (err) {
+      console.error(`agora propose: ${errorMessage(err)}`);
+      return 1;
+    }
+  }
+
+  if (!opts.dryRun && !/^https?:\/\//i.test(opts.endpoint)) {
+    console.error(
+      'agora propose: endpoint must be an http(s) URL; pass an HTTP endpoint URL or --dry-run for a local directory'
+    );
+    return 2;
+  }
+
+  let privateKeyPem: string;
+  try {
+    privateKeyPem = loadAgoraPrivateKey(opts.keyFile);
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return (err as { missingFile?: boolean }).missingFile === true ? 2 : 1;
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const proposalId = `prop-${now}-${randomBytes(4).toString('hex')}`;
+  const nonce = randomBytes(16).toString('hex');
+  const difficultyBits = opts.difficulty ?? manifest.pow.difficultyBits;
+
+  let signed;
+  try {
+    signed = signAgentSubmission({
+      privateKeyPem,
+      difficultyBits,
+      nowMs: now,
+      payload: {
+        deploymentId: manifest.deploymentId,
+        proposal: {
+          id: proposalId,
+          target: { kind: opts.recordKind, id: opts.recordId },
+          intent: opts.intent,
+          changes: [],
+          sources: [opts.source],
+          reason: opts.reason,
+          createdAt: nowIso,
+          ...(opts.locator !== undefined ? { locator: opts.locator } : {}),
+          actor: opts.actor ?? 'agent',
+          ...(opts.agentClient !== undefined ? { agent_client: opts.agentClient } : {}),
+          ...(opts.evidence !== undefined ? { evidencePassage: opts.evidence } : {})
+        },
+        nonce,
+        timestamp: nowIso
+      }
+    });
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  if (opts.dryRun) {
+    console.log(JSON.stringify(signed, null, 2));
+    return 0;
+  }
+
+  try {
+    const receipt = await submitAgoraProposalToEndpoint(opts.endpoint, signed);
+    console.log(JSON.stringify(receipt, null, 2));
+    return receipt['ok'] === true ? 0 : 1;
+  } catch (err) {
+    console.error(`agora propose: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+async function runPerturbGenerate(
+  dir: string,
+  opts: {
+    captures: string;
+    count: number;
+    seed?: number | string;
+    controls?: number;
+    out: string;
+  }
+): Promise<number> {
+  try {
+    assertOutsideDataDir(resolve(dir), resolve(opts.out));
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  const loaded = await tryLoadDeployment(dir, 'perturb');
+  if (!loaded) return 2;
+
+  const capturesDir = resolve(opts.captures);
+  if (!existsSync(capturesDir)) {
+    console.error(`perturb: captures directory ${opts.captures} not found`);
+    return 2;
+  }
+
+  const { engine, register, raw } = loaded;
+  const checked = engine.check(raw, register);
+  if (!checked.ok || !checked.resolved) {
+    reportFindings('perturb', checked.findings);
+    return 1;
+  }
+
+  const startedAt = Date.now();
+  try {
+    const { dataset } = assembleDataset(engine, checked.resolved);
+    const meta = dataset.meta as { datasetHash: string };
+    const basePairs = extractBasePairsFromDeployment({
+      records: dataset as unknown as Readonly<Record<string, readonly unknown[]>>,
+      capturesDir,
+      slotDecomposer: (kind, record) => engine.slots(kind, record)
+    });
+    const suite = generatePerturbationSuite({
+      basePairs,
+      targetCount: opts.count,
+      ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
+      ...(opts.controls !== undefined
+        ? { includeControls: true, controlCount: opts.controls }
+        : {}),
+      datasetHash: meta.datasetHash
+    });
+    writePerturbationSuite(opts.out, suite);
+    const elapsedMs = Date.now() - startedAt;
+    console.log(
+      `  ✓ perturb suite written to ${opts.out}: ${suite.mutationCount} mutation case(s), ${suite.controlCount} control case(s), suite ${suite.suiteHash} in ${elapsedMs}ms`
+    );
+    return 0;
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+interface ParsedPricingConfig {
+  flat?: AdapterBenchmarkPricing;
+  byAdapter: Partial<Record<PerturbBenchmarkAdapterName, AdapterBenchmarkPricing>>;
+}
+
+function parsePricingRecord(value: unknown, label: string): AdapterBenchmarkPricing {
+  if (!isLooseRecord(value)) throw new Error(`${label} must be a JSON object`);
+  const out: AdapterBenchmarkPricing = {};
+  const input = value['inputPer1kTokensUsd'];
+  if (input !== undefined) {
+    if (typeof input !== 'number' || !Number.isFinite(input) || input < 0) {
+      throw new Error(`${label}.inputPer1kTokensUsd must be a finite non-negative number`);
+    }
+    out.inputPer1kTokensUsd = input;
+  }
+  const output = value['outputPer1kTokensUsd'];
+  if (output !== undefined) {
+    if (typeof output !== 'number' || !Number.isFinite(output) || output < 0) {
+      throw new Error(`${label}.outputPer1kTokensUsd must be a finite non-negative number`);
+    }
+    out.outputPer1kTokensUsd = output;
+  }
+  const per1kSlots = value['per1kSlotsUsd'];
+  if (per1kSlots !== undefined) {
+    if (typeof per1kSlots !== 'number' || !Number.isFinite(per1kSlots) || per1kSlots < 0) {
+      throw new Error(`${label}.per1kSlotsUsd must be a finite non-negative number`);
+    }
+    out.per1kSlotsUsd = per1kSlots;
+  }
+  const outputTokens = value['outputTokensPerSlot'];
+  if (outputTokens !== undefined) {
+    if (typeof outputTokens !== 'number' || !Number.isFinite(outputTokens) || outputTokens < 0) {
+      throw new Error(`${label}.outputTokensPerSlot must be a finite non-negative number`);
+    }
+    out.outputTokensPerSlot = outputTokens;
+  }
+  return out;
+}
+
+function parsePricingConfig(value: unknown): ParsedPricingConfig {
+  if (!isLooseRecord(value)) throw new Error('pricing file must hold a JSON object');
+  const pricingKeys = [
+    'inputPer1kTokensUsd',
+    'outputPer1kTokensUsd',
+    'per1kSlotsUsd',
+    'outputTokensPerSlot'
+  ];
+  if (Object.keys(value).some((key) => pricingKeys.includes(key))) {
+    return { flat: parsePricingRecord(value, 'pricing'), byAdapter: {} };
+  }
+  const byAdapter: Partial<Record<PerturbBenchmarkAdapterName, AdapterBenchmarkPricing>> = {};
+  const known: readonly PerturbBenchmarkAdapterName[] = ['mock', 'gemini', 'jev', 'local'];
+  for (const name of known) {
+    const rawPricing = value[name];
+    if (rawPricing === undefined) continue;
+    byAdapter[name] = parsePricingRecord(rawPricing, `pricing.${name}`);
+  }
+  return { byAdapter };
+}
+
+function createPerturbBenchmarkAdapter(name: PerturbBenchmarkAdapterName): DecisionAdapter {
+  if (name === 'mock') return createMockDecisionAdapter();
+  if (name === 'gemini') return createGeminiDecisionAdapter();
+  if (name === 'jev') return createJevDecisionAdapter();
+  return createLocalDecisionAdapter();
+}
+
+async function runPerturbRun(opts: {
+  suite: string;
+  adapters: readonly PerturbBenchmarkAdapterName[];
+  concurrency?: number;
+  pricingFile?: string;
+  dryRun: boolean;
+  outFile?: string;
+  markdownFile?: string;
+}): Promise<number> {
+  const suitePath = resolve(opts.suite);
+  if (!existsSync(suitePath)) {
+    console.error(`perturb: suite file ${opts.suite} not found`);
+    return 2;
+  }
+  let suite;
+  try {
+    suite = readPerturbationSuite(suitePath);
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  let pricingConfig: ParsedPricingConfig | undefined;
+  if (opts.pricingFile !== undefined) {
+    const pricingPath = resolve(opts.pricingFile);
+    if (!existsSync(pricingPath)) {
+      console.error(`perturb: pricing file ${opts.pricingFile} not found`);
+      return 2;
+    }
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(pricingPath, 'utf8'));
+      pricingConfig = parsePricingConfig(parsed);
+    } catch (err) {
+      console.error(`perturb: cannot read pricing ${opts.pricingFile}: ${errorMessage(err)}`);
+      return 2;
+    }
+  }
+
+  const adapterEntries: BenchmarkAdapterEntry[] = [];
+  for (const name of opts.adapters) {
+    const adapter = createPerturbBenchmarkAdapter(name);
+    let pricing: AdapterBenchmarkPricing | undefined;
+    if (pricingConfig !== undefined) {
+      pricing =
+        pricingConfig.flat !== undefined
+          ? pricingConfig.flat
+          : pricingConfig.byAdapter[name];
+    }
+    adapterEntries.push({ adapter, ...(pricing !== undefined ? { pricing } : {}) });
+  }
+
+  let report;
+  try {
+    report = await runPerturbationBenchmark({
+      suite,
+      adapters: adapterEntries,
+      ...(opts.concurrency !== undefined ? { concurrency: opts.concurrency } : {}),
+      ...(opts.dryRun ? { dryRun: true } : {})
+    });
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  try {
+    if (opts.outFile !== undefined) {
+      const outPath = resolve(opts.outFile);
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, formatPerturbationReportJson(report), 'utf8');
+    }
+    if (opts.markdownFile !== undefined) {
+      const markdownPath = resolve(opts.markdownFile);
+      mkdirSync(dirname(markdownPath), { recursive: true });
+      writeFileSync(markdownPath, formatPerturbationReportMarkdown(report), 'utf8');
+    }
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  if (opts.outFile === undefined && opts.markdownFile === undefined) {
+    process.stdout.write(formatPerturbationReportMarkdown(report));
+  } else {
+    console.log(
+      `  ✓ perturb run (${report.dryRun ? 'dry-run' : 'live'}): ${report.adapters.length} adapter(s), ${report.totalCases} case(s), suite ${report.suiteHash}`
+    );
+  }
+
+  if (report.dryRun) return 0;
+  const failed = report.adapters.some((result) => result.disqualified || !result.passedBars);
+  return failed ? 1 : 0;
+}
+
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed) {
@@ -1617,6 +2280,43 @@ async function main(): Promise<number> {
         ...(parsed.policyFile !== undefined ? { policyFile: parsed.policyFile } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
         ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
+    case 'agora':
+      if (parsed.subcommand === 'discover') return runAgoraDiscover(parsed.target);
+      return runAgoraPropose({
+        endpoint: parsed.endpoint,
+        keyFile: parsed.keyFile,
+        intent: parsed.intent,
+        recordKind: parsed.recordKind,
+        recordId: parsed.recordId,
+        source: parsed.source,
+        reason: parsed.reason,
+        dryRun: parsed.dryRun,
+        ...(parsed.agentClient !== undefined ? { agentClient: parsed.agentClient } : {}),
+        ...(parsed.actor !== undefined ? { actor: parsed.actor } : {}),
+        ...(parsed.evidence !== undefined ? { evidence: parsed.evidence } : {}),
+        ...(parsed.locator !== undefined ? { locator: parsed.locator } : {}),
+        ...(parsed.difficulty !== undefined ? { difficulty: parsed.difficulty } : {}),
+        ...(parsed.manifest !== undefined ? { manifest: parsed.manifest } : {})
+      });
+    case 'perturb':
+      if (parsed.subcommand === 'generate') {
+        return runPerturbGenerate(parsed.dir, {
+          captures: parsed.captures,
+          count: parsed.count,
+          ...(parsed.seed !== undefined ? { seed: parsed.seed } : {}),
+          ...(parsed.controls !== undefined ? { controls: parsed.controls } : {}),
+          out: parsed.out
+        });
+      }
+      return runPerturbRun({
+        suite: parsed.suite,
+        adapters: parsed.adapters,
+        ...(parsed.concurrency !== undefined ? { concurrency: parsed.concurrency } : {}),
+        ...(parsed.pricingFile !== undefined ? { pricingFile: parsed.pricingFile } : {}),
+        dryRun: parsed.dryRun,
+        ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
+        ...(parsed.markdownFile !== undefined ? { markdownFile: parsed.markdownFile } : {})
       });
   }
 }

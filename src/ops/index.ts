@@ -14,3 +14,4 @@ export * from './figures.ts';
 export * from './decision.ts';
 export * from './align.ts';
 export * from './calibrate.ts';
+export * from './perturb.ts';

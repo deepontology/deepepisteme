@@ -8,6 +8,7 @@
  * keep state only inside a closure the caller owns.
  */
 
+import { createHash, randomBytes } from 'node:crypto';
 import type { Engine } from '../engine.ts';
 import type { FieldChange, ProposalIntentValue } from './register.ts';
 
@@ -531,4 +532,490 @@ export function applyProposalToYaml(
   }
 
   return { ok: true, text };
+}
+
+// ---------------------------------------------------------------------------
+// Hold windows
+// ---------------------------------------------------------------------------
+
+export type HoldWindowPolicy = Readonly<Partial<Record<TrustLevel, number>>>;
+
+export const DEFAULT_HOLD_WINDOW_MS: Readonly<Record<TrustLevel, number>> = Object.freeze({
+  0: 86_400_000,
+  1: 21_600_000,
+  2: 0,
+  3: 0
+});
+
+export function getHoldWindowMs(level: TrustLevel, policy?: HoldWindowPolicy): number {
+  const value = policy?.[level] ?? DEFAULT_HOLD_WINDOW_MS[level];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`hold window for trust level ${level} must be a non-negative finite number`);
+  }
+  return value;
+}
+
+export function computeHoldUntil(
+  submittedAtMs: number,
+  level: TrustLevel,
+  policy?: HoldWindowPolicy
+): number {
+  if (!Number.isFinite(submittedAtMs)) {
+    throw new Error('submittedAtMs must be a finite timestamp');
+  }
+  return submittedAtMs + getHoldWindowMs(level, policy);
+}
+
+export function isHoldExpired(holdUntilMs: number, nowMs: number = Date.now()): boolean {
+  return nowMs >= holdUntilMs;
+}
+
+export interface HoldGateResult {
+  readonly allowed: boolean;
+  readonly holdUntil: number;
+  readonly remainingMs: number;
+  readonly code?: 'HOLD_WINDOW_ACTIVE';
+  readonly reason?: string;
+}
+
+export function checkHoldWindow(
+  submittedAtMs: number,
+  level: TrustLevel,
+  nowMs: number = Date.now(),
+  policy?: HoldWindowPolicy
+): HoldGateResult {
+  const holdUntil = computeHoldUntil(submittedAtMs, level, policy);
+  const remainingMs = Math.max(0, holdUntil - nowMs);
+  if (remainingMs > 0) {
+    return {
+      allowed: false,
+      holdUntil,
+      remainingMs,
+      code: 'HOLD_WINDOW_ACTIVE',
+      reason: `hold window active for trust level ${level}: ${remainingMs}ms remaining`
+    };
+  }
+  return { allowed: true, holdUntil, remainingMs: 0 };
+}
+
+export function assertCanAdvanceFromHold(
+  proposal: { status: string; createdAt: string },
+  level: TrustLevel,
+  nowMs: number = Date.now(),
+  policy?: HoldWindowPolicy
+): void {
+  if (proposal.status !== 'submitted') return;
+  const submittedAtMs = Date.parse(proposal.createdAt);
+  if (Number.isNaN(submittedAtMs)) {
+    throw new Error('HOLD_WINDOW_ACTIVE: invalid createdAt');
+  }
+  const gate = checkHoldWindow(submittedAtMs, level, nowMs, policy);
+  if (!gate.allowed) {
+    throw new Error(`${gate.code ?? 'HOLD_WINDOW_ACTIVE'}: ${gate.reason ?? 'hold window active'}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Posting budgets
+// ---------------------------------------------------------------------------
+
+export interface PostingBudgetConfig {
+  readonly windowMs: number;
+  readonly perKeyDailyMax: number;
+  readonly globalWindowMax: number;
+}
+
+export interface PostingBudgetCheck {
+  readonly allowed: boolean;
+  readonly keyRemaining: number;
+  readonly globalRemaining: number;
+  readonly remaining: number;
+  readonly resetAt: number;
+  readonly code?: 'RATE_LIMITED_KEY' | 'RATE_LIMITED_GLOBAL';
+  readonly reason?: string;
+}
+
+export interface PostingBudget {
+  check(key: string, nowMs?: number): PostingBudgetCheck;
+  peek(key: string, nowMs?: number): PostingBudgetCheck;
+}
+
+export function createPostingBudget(config: PostingBudgetConfig): PostingBudget {
+  if (typeof config.windowMs !== 'number' || !Number.isFinite(config.windowMs) || config.windowMs <= 0) {
+    throw new Error('posting budget: windowMs must be a positive finite number');
+  }
+  if (!Number.isInteger(config.perKeyDailyMax) || config.perKeyDailyMax < 1) {
+    throw new Error('posting budget: perKeyDailyMax must be a positive integer');
+  }
+  if (!Number.isInteger(config.globalWindowMax) || config.globalWindowMax < 1) {
+    throw new Error('posting budget: globalWindowMax must be a positive integer');
+  }
+  const { windowMs, perKeyDailyMax, globalWindowMax } = config;
+  const perKey = new Map<string, number[]>();
+  let global: number[] = [];
+
+  const evaluate = (key: string, nowMs: number, commit: boolean): PostingBudgetCheck => {
+    const now = nowMs;
+    const cutoff = now - windowMs;
+    const currentKey = (perKey.get(key) ?? []).filter((ts) => ts > cutoff);
+    const currentGlobal = global.filter((ts) => ts > cutoff);
+    if (currentKey.length === 0) perKey.delete(key);
+    else perKey.set(key, currentKey);
+    global = currentGlobal;
+
+    const keyRemainingNow = Math.max(0, perKeyDailyMax - currentKey.length);
+    const globalRemainingNow = Math.max(0, globalWindowMax - currentGlobal.length);
+
+    if (currentKey.length >= perKeyDailyMax) {
+      return {
+        allowed: false,
+        keyRemaining: 0,
+        globalRemaining: globalRemainingNow,
+        remaining: 0,
+        resetAt: currentKey[0]! + windowMs,
+        code: 'RATE_LIMITED_KEY',
+        reason: `posting budget exhausted for key: ${currentKey.length}/${perKeyDailyMax} in window`
+      };
+    }
+    if (currentGlobal.length >= globalWindowMax) {
+      return {
+        allowed: false,
+        keyRemaining: keyRemainingNow,
+        globalRemaining: 0,
+        remaining: 0,
+        resetAt: currentGlobal[0]! + windowMs,
+        code: 'RATE_LIMITED_GLOBAL',
+        reason: `global posting budget exhausted: ${currentGlobal.length}/${globalWindowMax} in window`
+      };
+    }
+
+    const oldestKey = currentKey[0] ?? now;
+    const oldestGlobal = currentGlobal[0] ?? now;
+    const resetAt = Math.min(oldestKey, oldestGlobal) + windowMs;
+
+    if (!commit) {
+      return {
+        allowed: true,
+        keyRemaining: keyRemainingNow,
+        globalRemaining: globalRemainingNow,
+        remaining: Math.min(keyRemainingNow, globalRemainingNow),
+        resetAt
+      };
+    }
+
+    currentKey.push(now);
+    currentGlobal.push(now);
+    perKey.set(key, currentKey);
+    global = currentGlobal;
+    const keyRemaining = perKeyDailyMax - currentKey.length;
+    const globalRemaining = globalWindowMax - currentGlobal.length;
+    return {
+      allowed: true,
+      keyRemaining,
+      globalRemaining,
+      remaining: Math.min(keyRemaining, globalRemaining),
+      resetAt
+    };
+  };
+
+  return Object.freeze({
+    check(key: string, nowMs: number = Date.now()): PostingBudgetCheck {
+      return evaluate(key, nowMs, true);
+    },
+    peek(key: string, nowMs: number = Date.now()): PostingBudgetCheck {
+      return evaluate(key, nowMs, false);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Proof of work (deterministic SHA-256 hashcash)
+// ---------------------------------------------------------------------------
+
+export const POW_ALGORITHM = 'sha256-hc/1' as const;
+export const DEFAULT_POW_DIFFICULTY_BITS = 18;
+export const DEFAULT_POW_TTL_MS = 10 * 60 * 1000;
+
+export interface PowChallenge {
+  readonly version: 'sha256-hc/1';
+  readonly deploymentId: string;
+  readonly publicKeyHex: string;
+  readonly canonicalPayloadHash: string;
+  readonly difficultyBits: number;
+  readonly expiresAt: string;
+  readonly salt: string;
+}
+
+export interface PowSolution {
+  readonly challenge: PowChallenge;
+  readonly nonce: string;
+  readonly digestHex: string;
+}
+
+export interface CreatePowChallengeInput {
+  readonly deploymentId: string;
+  readonly publicKeyHex: string;
+  readonly canonicalPayloadHash: string;
+  readonly difficultyBits?: number;
+  readonly ttlMs?: number;
+  readonly expiresAt?: string;
+  readonly nowMs?: number;
+  readonly salt?: string;
+}
+
+export type PowVerifyResult =
+  | { readonly ok: true; readonly digestHex: string; readonly zeroBits: number }
+  | {
+      readonly ok: false;
+      readonly code:
+        | 'POW_INVALID_CHALLENGE'
+        | 'POW_INVALID_NONCE'
+        | 'POW_DEPLOYMENT_MISMATCH'
+        | 'POW_KEY_MISMATCH'
+        | 'POW_PAYLOAD_MISMATCH'
+        | 'POW_EXPIRED'
+        | 'POW_DIGEST_MISMATCH'
+        | 'POW_INSUFFICIENT_DIFFICULTY';
+      readonly reason: string;
+    };
+
+const POW_HEX_64 = /^[0-9a-fA-F]{64}$/;
+const POW_NONCE_PATTERN = /^[A-Za-z0-9._:/+-]{1,128}$/;
+
+export function countLeadingZeroBits(digest: Uint8Array): number {
+  let bits = 0;
+  for (let i = 0; i < digest.length; i++) {
+    const byte = digest[i] ?? 0;
+    if (byte === 0) {
+      bits += 8;
+      continue;
+    }
+    let mask = 0x80;
+    while (mask !== 0 && (byte & mask) === 0) {
+      bits++;
+      mask >>= 1;
+    }
+    break;
+  }
+  return bits;
+}
+
+export function powPreimage(challenge: PowChallenge, nonce: string): string {
+  return JSON.stringify([
+    challenge.version,
+    challenge.deploymentId,
+    challenge.publicKeyHex.toLowerCase(),
+    challenge.canonicalPayloadHash.toLowerCase(),
+    challenge.expiresAt,
+    challenge.difficultyBits,
+    challenge.salt,
+    nonce
+  ]);
+}
+
+export function createPowChallenge(input: CreatePowChallengeInput): PowChallenge {
+  if (typeof input.deploymentId !== 'string' || input.deploymentId.trim().length === 0) {
+    throw new Error('pow challenge: deploymentId must be a non-empty string');
+  }
+  if (typeof input.publicKeyHex !== 'string' || !POW_HEX_64.test(input.publicKeyHex)) {
+    throw new Error('pow challenge: publicKeyHex must be 64 hex characters');
+  }
+  if (
+    typeof input.canonicalPayloadHash !== 'string' ||
+    !POW_HEX_64.test(input.canonicalPayloadHash)
+  ) {
+    throw new Error('pow challenge: canonicalPayloadHash must be 64 hex characters');
+  }
+  const difficultyBits = input.difficultyBits ?? DEFAULT_POW_DIFFICULTY_BITS;
+  if (!Number.isInteger(difficultyBits) || difficultyBits < 0 || difficultyBits > 256) {
+    throw new Error('pow challenge: difficultyBits must be an integer in [0, 256]');
+  }
+  const nowMs = input.nowMs ?? Date.now();
+  if (!Number.isFinite(nowMs)) {
+    throw new Error('pow challenge: nowMs must be a finite timestamp');
+  }
+  if (
+    input.ttlMs !== undefined &&
+    (typeof input.ttlMs !== 'number' || !Number.isFinite(input.ttlMs) || input.ttlMs <= 0)
+  ) {
+    throw new Error('pow challenge: ttlMs must be a positive finite number');
+  }
+  let expiresAt: string;
+  if (input.expiresAt !== undefined) {
+    if (
+      typeof input.expiresAt !== 'string' ||
+      input.expiresAt.length === 0 ||
+      input.expiresAt.length > 64 ||
+      Number.isNaN(Date.parse(input.expiresAt))
+    ) {
+      throw new Error('pow challenge: expiresAt must be a valid date string');
+    }
+    expiresAt = input.expiresAt;
+  } else {
+    const ttlMs = input.ttlMs ?? DEFAULT_POW_TTL_MS;
+    expiresAt = new Date(nowMs + ttlMs).toISOString();
+  }
+  let salt: string;
+  if (input.salt !== undefined) {
+    if (typeof input.salt !== 'string' || input.salt.length > 128) {
+      throw new Error('pow challenge: salt must be a string of at most 128 characters');
+    }
+    salt = input.salt;
+  } else {
+    salt = randomBytes(16).toString('hex');
+  }
+  return {
+    version: POW_ALGORITHM,
+    deploymentId: input.deploymentId,
+    publicKeyHex: input.publicKeyHex.toLowerCase(),
+    canonicalPayloadHash: input.canonicalPayloadHash.toLowerCase(),
+    difficultyBits,
+    expiresAt,
+    salt
+  };
+}
+
+export function solvePowChallenge(
+  challenge: PowChallenge,
+  opts?: { maxIterations?: number; startNonce?: number }
+): PowSolution {
+  const maxIterations = opts?.maxIterations ?? 100_000_000;
+  const startNonce = opts?.startNonce ?? 0;
+  if (!Number.isInteger(maxIterations) || maxIterations < 1) {
+    throw new Error('pow solver: maxIterations must be a positive integer');
+  }
+  if (!Number.isInteger(startNonce) || startNonce < 0) {
+    throw new Error('pow solver: startNonce must be a non-negative integer');
+  }
+  const base =
+    JSON.stringify([
+      challenge.version,
+      challenge.deploymentId,
+      challenge.publicKeyHex.toLowerCase(),
+      challenge.canonicalPayloadHash.toLowerCase(),
+      challenge.expiresAt,
+      challenge.difficultyBits,
+      challenge.salt
+    ]).slice(0, -1) + ',';
+  for (let i = 0; i < maxIterations; i++) {
+    const nonce = String(startNonce + i);
+    const digest = createHash('sha256')
+      .update(`${base}${JSON.stringify(nonce)}]`, 'utf8')
+      .digest();
+    if (countLeadingZeroBits(digest) >= challenge.difficultyBits) {
+      return { challenge, nonce, digestHex: digest.toString('hex') };
+    }
+  }
+  throw new Error(`pow solver: no nonce found within ${maxIterations} iteration(s)`);
+}
+
+export function verifyPowSolution(
+  solution: PowSolution,
+  expected: {
+    deploymentId: string;
+    publicKeyHex: string;
+    canonicalPayloadHash: string;
+    minDifficultyBits: number;
+  },
+  nowMs: number = Date.now()
+): PowVerifyResult {
+  if (typeof solution !== 'object' || solution === null) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow solution must be an object' };
+  }
+  const rawChallenge = (solution as { challenge?: unknown }).challenge;
+  if (typeof rawChallenge !== 'object' || rawChallenge === null || Array.isArray(rawChallenge)) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge must be an object' };
+  }
+  const c = rawChallenge as Record<string, unknown>;
+  if (c.version !== POW_ALGORITHM) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'unsupported pow challenge version' };
+  }
+  if (typeof c.deploymentId !== 'string' || c.deploymentId.length === 0) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge deploymentId is invalid' };
+  }
+  if (typeof c.publicKeyHex !== 'string' || !POW_HEX_64.test(c.publicKeyHex)) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge publicKeyHex is invalid' };
+  }
+  if (typeof c.canonicalPayloadHash !== 'string' || !POW_HEX_64.test(c.canonicalPayloadHash)) {
+    return {
+      ok: false,
+      code: 'POW_INVALID_CHALLENGE',
+      reason: 'pow challenge canonicalPayloadHash is invalid'
+    };
+  }
+  if (
+    typeof c.difficultyBits !== 'number' ||
+    !Number.isInteger(c.difficultyBits) ||
+    c.difficultyBits < 0 ||
+    c.difficultyBits > 256
+  ) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge difficultyBits is invalid' };
+  }
+  if (typeof c.expiresAt !== 'string' || c.expiresAt.length === 0 || c.expiresAt.length > 64) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge expiresAt is invalid' };
+  }
+  const expiresMs = Date.parse(c.expiresAt);
+  if (Number.isNaN(expiresMs)) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge expiresAt is not a valid date' };
+  }
+  if (typeof c.salt !== 'string' || c.salt.length > 128) {
+    return { ok: false, code: 'POW_INVALID_CHALLENGE', reason: 'pow challenge salt is invalid' };
+  }
+  const challenge = rawChallenge as unknown as PowChallenge;
+
+  const nonce = (solution as { nonce?: unknown }).nonce;
+  if (typeof nonce !== 'string' || !POW_NONCE_PATTERN.test(nonce)) {
+    return { ok: false, code: 'POW_INVALID_NONCE', reason: 'pow nonce must be 1-128 safe ASCII characters' };
+  }
+  if (challenge.deploymentId !== expected.deploymentId) {
+    return { ok: false, code: 'POW_DEPLOYMENT_MISMATCH', reason: 'pow challenge deploymentId does not match' };
+  }
+  if (challenge.publicKeyHex.toLowerCase() !== expected.publicKeyHex.toLowerCase()) {
+    return { ok: false, code: 'POW_KEY_MISMATCH', reason: 'pow challenge publicKeyHex does not match' };
+  }
+  if (challenge.canonicalPayloadHash.toLowerCase() !== expected.canonicalPayloadHash.toLowerCase()) {
+    return { ok: false, code: 'POW_PAYLOAD_MISMATCH', reason: 'pow challenge canonicalPayloadHash does not match' };
+  }
+  if (expiresMs < nowMs) {
+    return { ok: false, code: 'POW_EXPIRED', reason: 'pow challenge has expired' };
+  }
+  if (
+    !Number.isInteger(expected.minDifficultyBits) ||
+    expected.minDifficultyBits < 0 ||
+    expected.minDifficultyBits > 256
+  ) {
+    return {
+      ok: false,
+      code: 'POW_INVALID_CHALLENGE',
+      reason: 'expected minDifficultyBits must be an integer in [0, 256]'
+    };
+  }
+  if (challenge.difficultyBits < expected.minDifficultyBits) {
+    return {
+      ok: false,
+      code: 'POW_INSUFFICIENT_DIFFICULTY',
+      reason: `pow challenge difficulty ${challenge.difficultyBits} is below required ${expected.minDifficultyBits}`
+    };
+  }
+
+  const digest = createHash('sha256').update(powPreimage(challenge, nonce), 'utf8').digest();
+  const computedHex = digest.toString('hex');
+  const digestHex = (solution as { digestHex?: unknown }).digestHex;
+  if (typeof digestHex !== 'string' || digestHex.toLowerCase() !== computedHex) {
+    return {
+      ok: false,
+      code: 'POW_DIGEST_MISMATCH',
+      reason: 'pow digest does not match the recomputed SHA-256 digest'
+    };
+  }
+  const zeroBits = countLeadingZeroBits(digest);
+  const requiredBits = Math.max(expected.minDifficultyBits, challenge.difficultyBits);
+  if (zeroBits < requiredBits) {
+    return {
+      ok: false,
+      code: 'POW_INSUFFICIENT_DIFFICULTY',
+      reason: `pow digest has ${zeroBits} leading zero bits, ${requiredBits} required`
+    };
+  }
+  return { ok: true, digestHex: computedHex, zeroBits };
 }

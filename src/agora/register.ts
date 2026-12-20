@@ -56,6 +56,20 @@ export type ProposalStatus = ProposalStatusValue;
 export const CorrectionOrigin = z.enum(['community', 'research-pass', 'maintainer']);
 export type CorrectionOriginValue = z.infer<typeof CorrectionOrigin>;
 
+export const ProposalActor = z.enum(['human', 'agent']);
+export type ProposalActorValue = z.infer<typeof ProposalActor>;
+
+export const AGENT_CLIENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,79}$/;
+export const AgentClientSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(AGENT_CLIENT_PATTERN, 'agent_client must be 1-80 safe identifier characters');
+
+export function resolveProposalActor(proposal: { actor?: ProposalActorValue }): ProposalActorValue {
+  return proposal.actor ?? 'human';
+}
+
 /**
  * Privacy-preserving origin class for a register line. Examples include
  * 'anonymous-community', 'maintainer', 'reviewer', 'subject' and 'external'.
@@ -129,7 +143,9 @@ export const ProposalSchema = z.strictObject({
   createdAt: isoDateOrDateTime,
   locator: z.string().min(1).optional(),
   reviewerId: z.string().min(1).optional(),
-  decisionNote: z.string().min(1).optional()
+  decisionNote: z.string().min(1).optional(),
+  actor: ProposalActor.optional(),
+  agent_client: AgentClientSchema.optional()
 });
 export type Proposal = z.infer<typeof ProposalSchema>;
 
@@ -149,6 +165,8 @@ export const CorrectionRegisterLineSchema = z.strictObject({
   decided_by: z.string().min(1),
   origin_class: z.string().min(1).optional(),
   commit: z.string().min(1).optional(),
+  actor: ProposalActor.optional(),
+  agent_client: AgentClientSchema.optional(),
   prev_hash: z.union([z.literal('genesis'), hashHex]),
   hash: hashHex
 });
@@ -344,6 +362,8 @@ export function createRegisterLine(
     decided_by: input.decided_by,
     ...(input.origin_class !== undefined ? { origin_class: input.origin_class } : {}),
     ...(input.commit !== undefined ? { commit: input.commit } : {}),
+    ...(input.actor !== undefined ? { actor: input.actor } : {}),
+    ...(input.agent_client !== undefined ? { agent_client: input.agent_client } : {}),
     prev_hash: prevHash as CorrectionRegisterLine['prev_hash']
   };
   const line: CorrectionRegisterLine = {
