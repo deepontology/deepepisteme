@@ -12,6 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { AgoraSiteConfigSchema } from '../agora/agent-intake.ts';
 
 export const SiteNavItemSchema = z.strictObject({
   label: z.string().min(1),
@@ -36,10 +37,12 @@ export const SiteConfigSchema = z.strictObject({
     .default('#60a5fa'),
   defaultTheme: z.enum(['light', 'dark', 'system']).default('system'),
   nav: z.array(SiteNavItemSchema).optional(),
-  footerNote: z.string().optional()
+  footerNote: z.string().optional(),
+  agora: AgoraSiteConfigSchema.optional()
 });
 
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+export type SiteConfigInput = z.input<typeof SiteConfigSchema>;
 
 /**
  * Read `<dir>/site.json` when present (strictly validated), otherwise

@@ -75,6 +75,10 @@ verification (`V33`).
   gating public alignment counts on `precision(supported) >= 0.97` (95% CI lower
   bound `> 0.95`)
   ([#60](https://github.com/deepontology/deepepisteme/issues/60)).
+- Opt-in Agent-Accessible Agora Protocol: discovery manifest, Ed25519-signed
+  agent proposals, hashcash proof of work, hold windows, posting budgets, and
+  evidence-first intake
+  ([#71](https://github.com/deepontology/deepepisteme/issues/71)).
 
 ### `Horizon / RFC` (Parked Until Empirical Bars Pass)
 - Incremental Rust delta engine (`validate_delta < 1 ms`) and PyO3 Python

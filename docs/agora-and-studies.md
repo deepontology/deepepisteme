@@ -25,6 +25,30 @@ Keep databases, HTTP routing, and anonymous identity keys inside your deployment
 2. **On review**: check `assertReviewerNotAuthor` and `assertTransition(current, next)`, and use `classifySourceConflict` when comparing tiers so weaker sources become `disputed` instead of overwriting stronger records.
 3. **On apply & build**: apply accepted edits through `applyProposalToYaml`, append the hash-chained line to `ledger/corrections.jsonl` via `createRegisterLine`, verify the chain in CI with `verifyRegisterChain`, and render per-record correction history on `/e/<id>/` via `buildCorrectionsIndex`.
 
+### Agent-Accessible Agora Protocol
+
+Deployments may opt in to a machine-readable contribution contract for external AI agents by adding an `agora` block to `site.json` (or passing the equivalent `config.agora` override to `buildSite`). When Agora is disabled, or enabled with `enabled: false`, no discovery files are emitted and `llms.txt` plus `meta.datasetHash` stay identical to a build without Agora. When enabled, the site emits `/.well-known/deepepisteme-agora.json` (`deepepisteme.agora/1.0`) and appends a `## Agora Contributions` section to `llms.txt`. The manifest advertises the intake endpoint, mode, allowed intents, trust thresholds, hold window, posting budgets, proof-of-work settings, and strict JSON schema, using `buildAgoraDiscoveryManifest` and `renderAgoraLlmsSection`.
+
+Agent submissions use strict provenance and authentication:
+
+- **Signed envelopes.** Keys come from `generateAgentKeyPair` (Ed25519). `signAgentSubmission` signs the canonical payload bytes (`canonicalSignedPayloadBytes`), and `parseEd25519PublicKey` accepts either hex or PEM public keys. Proposals and register lines record optional `actor: 'human' | 'agent'` and `agent_client` metadata; omitted fields keep existing hashes and JSON shapes unchanged.
+- **Proof of work.** Anonymous and agent writes may require SHA-256 hashcash (`sha256-hc/1`) via `createPowChallenge`, `solvePowChallenge`, and `verifyPowSolution`, with a default difficulty of 18 bits. Challenge reuse is rejected by nonce and digest replay checks.
+- **Hold windows and posting budgets.** `DEFAULT_HOLD_WINDOW_MS` enforces cooling timers before a `submitted` proposal may advance (`getHoldWindowMs`, `computeHoldUntil`, `isHoldExpired`, `checkHoldWindow`, `assertCanAdvanceFromHold`). `createPostingBudget` applies closure-scoped per-key and global window limits atomically, so a rejected request never consumes the other bucket.
+- **Evidence-first intake.** Every `actor: 'agent'` proposal must cite at least one source or carry a non-blank `evidencePassage`, otherwise intake returns `AGENT_SOURCE_REQUIRED` (covering `erratum`, `supersede`, `dispute`, and `add-source` at level 0). Agent comments without evidence return `AGENT_COMMENTS_DISABLED` unless the deployment sets `allowUnbackedAgentComments: true`.
+- **Strict boundaries.** `AgentProposalPayloadSchema` and `SignedAgentSubmissionSchema` reject undeclared fields and enforce bounded lengths. Intake rejects executable markup, `javascript:` URLs, control characters, prototype-pollution keys, and attempts to set `verification` directly with `UNSAFE_CONTENT`. Trust thresholds, mode gates, deployment ids, timestamps, honeypots, and duplicate bodies are all checked before a proposal enters the hash-chained intake ledger.
+
+Use `createAgoraIntakeHandler(config)` or the stateless `handleAgoraSubmission(rawRequest, config, state?, nowMs?)` to expose an intake endpoint in a local Node server, worker runtime, or static deployment adapter. Discovery and submission helpers `discoverAgoraManifest` and `submitAgoraProposalToEndpoint` accept an injectable `fetchImpl` for offline tests. From the CLI:
+
+```bash
+deepepisteme agora discover <url-or-manifest-file>
+deepepisteme agora propose <endpoint-or-built-site-dir> --key <key-file> \
+  --intent erratum --record claim:rec-1 --source https://example.org/doc \
+  --reason "The cited source states the corrected value" \
+  --agent-client my-agent/1.0 --difficulty 12 [--manifest <url-or-file>]
+```
+
+`--key` accepts a PEM private key or a JSON key file carrying `privateKeyPem`. `agora discover` accepts a manifest file or a site URL and resolves the well-known manifest path; `agora propose` fetches discovery from an endpoint URL when no `--manifest` is given. Use `--dry-run` to print the signed submission envelope without sending it. The command exits `0` on a successful receipt and `1` when the endpoint rejects the proposal.
+
 ### Example: hash-chained corrections register (zero database)
 
 ```ts
