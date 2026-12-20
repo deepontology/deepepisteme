@@ -14,7 +14,7 @@ import { layerHue, heatStep, buildLayerMatrix } from '../src/site/matrix.ts';
 import type { MatrixTie } from '../src/site/matrix.ts';
 import { MAX_LAT, DEG, clampLat, normaliseLon, applyGlobeDrag, projectOrtho, greatCircleArc, WORLD_CONTINENTS, COUNTRY_CENTROIDS, initialGlobeCenter } from '../src/site/globe.ts';
 import { INDEX_KEYS, DEFAULT_INDEX_WEIGHTS, DEFAULT_BASIS_WEIGHTS, computeEntityIndices, compositeScore, rankEntities } from '../src/site/indices.ts';
-import type { IndexWeights, EntityScore } from '../src/site/indices.ts';
+import type { IndexWeights, EntityScore, ContributingRecordCounts } from '../src/site/indices.ts';
 import { renderStylesheet } from '../src/site/theme.ts';
 import type { SiteConfig } from '../src/site/config.ts';
 
@@ -521,6 +521,40 @@ assert('titles resolve from name fields', scoreOf('alice').title === 'Alice' && 
 assert('layers resolve from lists and singular layer fields', scoreOf('alice').layers.join(',') === 'political,economic' && scoreOf('ministry').layers.join(',') === 'political');
 assert('basis is carried onto the score', scoreOf('bob').basis === 'reported');
 
+// contributing-record counts: exact per-entity tallies from the fixture
+function sameCounts(got: ContributingRecordCounts, want: ContributingRecordCounts): boolean {
+  return (
+    got.positionsHeld === want.positionsHeld &&
+    got.positionsHoused === want.positionsHoused &&
+    got.rolesHoused === want.rolesHoused &&
+    got.relationships === want.relationships &&
+    got.events === want.events &&
+    got.contracts === want.contracts &&
+    got.agreements === want.agreements &&
+    got.total === want.total
+  );
+}
+assert(
+  'every fixture score carries exactly the eight contributing-record count fields',
+  scored.every(
+    (row) =>
+      Object.keys(row.counts).sort().join(',') ===
+      'agreements,contracts,events,positionsHeld,positionsHoused,relationships,rolesHoused,total'
+  )
+);
+const expectedCountsById: Record<string, ContributingRecordCounts> = {
+  alice: { positionsHeld: 2, positionsHoused: 0, rolesHoused: 0, relationships: 2, events: 1, contracts: 0, agreements: 1, total: 6 },
+  bob: { positionsHeld: 1, positionsHoused: 0, rolesHoused: 0, relationships: 2, events: 1, contracts: 0, agreements: 0, total: 4 },
+  carol: { positionsHeld: 1, positionsHoused: 0, rolesHoused: 0, relationships: 2, events: 1, contracts: 0, agreements: 0, total: 4 },
+  ministry: { positionsHeld: 0, positionsHoused: 3, rolesHoused: 2, relationships: 1, events: 1, contracts: 1, agreements: 1, total: 9 },
+  'gazette-org': { positionsHeld: 0, positionsHoused: 1, rolesHoused: 1, relationships: 0, events: 1, contracts: 0, agreements: 0, total: 3 },
+  acme: { positionsHeld: 0, positionsHoused: 0, rolesHoused: 0, relationships: 1, events: 1, contracts: 1, agreements: 0, total: 3 }
+};
+for (const [id, expected] of Object.entries(expectedCountsById)) {
+  const got = scoreOf(id).counts;
+  assert(`${id} contributing-record counts match the fixture`, sameCounts(got, expected), JSON.stringify(got));
+}
+
 // authority: held positions for people, housed roles for institutions
 approx('alice authority discounts the reported position', scoreOf('alice').authority, 1.65, 1e-9);
 approx('bob authority discounts the unsubstantiated position', scoreOf('bob').authority, 0.1, 1e-9);
@@ -528,6 +562,60 @@ approx('carol authority discounts the inferred position', scoreOf('carol').autho
 approx('ministry authority counts its housed roles', scoreOf('ministry').authority, 1.65, 1e-9);
 approx('gazette authority counts its one housed role', scoreOf('gazette-org').authority, 1, 1e-9);
 approx('acme authority is zero with no positions or roles', scoreOf('acme').authority, 0, 1e-12);
+
+// authority fallback: an institution with housed positions but zero roles
+const fallbackFixture: Record<string, unknown> = {
+  institution: [{ id: 'archive', name_en: 'Archive', layer: 'political', basis: 'documented' }],
+  position: [
+    { id: 'archive-pos-1', holder: 'worker-one', institution: 'archive', start: '2000-01-01', end: '2010-01-01', basis: 'documented' },
+    { id: 'archive-pos-2', holder: 'worker-two', institution: 'archive', start: '2005-01-01', end: '2015-01-01', basis: 'reported' }
+  ]
+};
+const fallbackScore = computeEntityIndices(fallbackFixture).find((row) => row.id === 'archive');
+assert(
+  'an institution with no role records falls back to basis-weighted housed positions for authority',
+  fallbackScore !== undefined && Math.abs(fallbackScore.authority - 1.65) < 1e-9,
+  String(fallbackScore?.authority)
+);
+assert(
+  'the fallback institution counts its two housed positions and zero roles',
+  fallbackScore !== undefined &&
+    sameCounts(fallbackScore.counts, {
+      positionsHeld: 0,
+      positionsHoused: 2,
+      rolesHoused: 0,
+      relationships: 0,
+      events: 0,
+      contracts: 0,
+      agreements: 0,
+      total: 2
+    }),
+  JSON.stringify(fallbackScore?.counts)
+);
+
+// self-housing: an institution holding a position at itself is not double counted
+const selfHoldFixture: Record<string, unknown> = {
+  institution: [{ id: 'self-holding', name_en: 'Self Holding', basis: 'documented' }],
+  position: [
+    { id: 'self-position', holder: 'self-holding', institution: 'self-holding', start: '2001-01-01', end: '2002-01-01', basis: 'documented' }
+  ]
+};
+const selfHoldScore = computeEntityIndices(selfHoldFixture).find((row) => row.id === 'self-holding');
+assert(
+  'an institution holding a position at itself records one held position and no housed position',
+  selfHoldScore !== undefined &&
+    sameCounts(selfHoldScore.counts, {
+      positionsHeld: 1,
+      positionsHoused: 0,
+      rolesHoused: 0,
+      relationships: 0,
+      events: 0,
+      contracts: 0,
+      agreements: 0,
+      total: 1
+    }),
+  JSON.stringify(selfHoldScore?.counts)
+);
 
 // proximity: direct relationships only
 approx('alice proximity counts both direct ties discounted', scoreOf('alice').proximity, 1.65, 1e-9);
@@ -591,8 +679,18 @@ const weightsOnly = (key: string): IndexWeights => ({
   reach: 0,
   influence: 0
 });
-const rivalA: EntityScore = { id: 'rival-a', kind: 'person', title: 'A', layers: [], basis: 'documented', authority: 100, proximity: 0, survival: 0, brokerage: 0, reach: 0, influence: 0, composite: 0 };
-const rivalB: EntityScore = { id: 'rival-b', kind: 'person', title: 'B', layers: [], basis: 'documented', authority: 0, proximity: 100, survival: 0, brokerage: 0, reach: 0, influence: 0, composite: 0 };
+const ZERO_COUNTS: ContributingRecordCounts = {
+  positionsHeld: 0,
+  positionsHoused: 0,
+  rolesHoused: 0,
+  relationships: 0,
+  events: 0,
+  contracts: 0,
+  agreements: 0,
+  total: 0
+};
+const rivalA: EntityScore = { id: 'rival-a', kind: 'person', title: 'A', layers: [], basis: 'documented', authority: 100, proximity: 0, survival: 0, brokerage: 0, reach: 0, influence: 0, composite: 0, counts: { ...ZERO_COUNTS } };
+const rivalB: EntityScore = { id: 'rival-b', kind: 'person', title: 'B', layers: [], basis: 'documented', authority: 0, proximity: 100, survival: 0, brokerage: 0, reach: 0, influence: 0, composite: 0, counts: { ...ZERO_COUNTS } };
 const rivalMax = { authority: 100, proximity: 100, survival: 1, brokerage: 1, reach: 1, influence: 1 };
 approx('authority-only weights crown the authority rival', compositeScore(rivalA, weightsOnly('authority'), rivalMax), 100, 1e-9);
 approx('authority-only weights zero the proximity rival', compositeScore(rivalB, weightsOnly('authority'), rivalMax), 0, 1e-12);
@@ -609,6 +707,27 @@ assert('rankEntities by a single index sorts on that index', rankEntities(rivals
 assert('rankEntities leaves the input order and rows untouched', rivals[0].id === 'rival-b' && rivalA.composite === 0);
 assert('rankEntities returns fresh rows', rankEntities(rivals, weightsOnly('authority'))[0] !== rivalA);
 assert('rankEntities of nothing is nothing', rankEntities([]).length === 0);
+const rankedFixture = rankEntities(scored, DEFAULT_INDEX_WEIGHTS);
+const rankedAlice = rankedFixture.find((row) => row.id === 'alice');
+const sourceAlice = scoreOf('alice');
+assert(
+  'rankEntities preserves counts on every ranked row',
+  rankedFixture.length === scored.length && rankedFixture.every((row) => sameCounts(row.counts, scoreOf(row.id).counts)),
+  JSON.stringify(rankedFixture.map((row) => [row.id, row.counts]))
+);
+assert(
+  'rankEntities returns fresh counts objects',
+  rankedAlice !== undefined && rankedAlice.counts !== sourceAlice.counts
+);
+if (rankedAlice !== undefined) {
+  const originalEvents = sourceAlice.counts.events;
+  rankedAlice.counts.events = originalEvents + 7;
+  assert(
+    'mutating a ranked row counts object leaves the input row counts untouched',
+    sourceAlice.counts.events === originalEvents && sourceAlice.counts.total === 6,
+    JSON.stringify(sourceAlice.counts)
+  );
+}
 assert('the default fixture ranking leads with alice', rankEntities(scored)[0].id === 'alice');
 assert('sorting the fixture by reach leads with carol', rankEntities(scored, DEFAULT_INDEX_WEIGHTS, 'reach')[0].id === 'carol');
 
