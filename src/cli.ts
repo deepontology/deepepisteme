@@ -4,7 +4,10 @@
  *   deepepisteme check <dir>
  *   deepepisteme build <dir> [--out <outDir>]
  *   deepepisteme site <dir> [--out <outDir>]
- *   deepepisteme serve <dir> [--port 4173] [--out <outDir>] [--desk]
+ *   deepepisteme serve <dir> [--port 4173] [--out <outDir>] [--desk] [--calibrate] [--cal-dir <dir>]
+ *   deepepisteme calibrate prepare <dir> --alignments <file> [--sample 60] [--out <calDir>] [--seed <seed>]
+ *   deepepisteme calibrate fit <dir> [--cal-dir <calDir>] [--preset strict|balanced|permissive]
+ *   deepepisteme calibrate check <dir> --alignments <file> [--cal-dir <calDir>]
  *   deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]
  *   deepepisteme diff <before.json> <after.json>
  *   deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]
@@ -47,6 +50,16 @@ import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
 import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
 import { precheckSources, type PrecheckSource } from './ops/precheck.ts';
+import {
+  evaluateGoldenRegression,
+  fitCalibrationPolicy,
+  loadCalibrationLabels,
+  loadCalibrationSample,
+  prepareCalibrationSample,
+  readAlignmentFile,
+  type CalibrationPolicy,
+  type PolicyPresetName
+} from './ops/calibrate.ts';
 import { buildSite } from './site/build.ts';
 import { startSiteServer } from './site/serve.ts';
 import { verifyReleaseTree } from './publish/verify.ts';
@@ -57,7 +70,10 @@ import { compareReleaseIds, previousHashesFromTree } from './publish/publish.ts'
 const USAGE = [
   'usage: deepepisteme <check|build> <deployment-dir> [--out <dir>]',
   '  deepepisteme site <dir> [--out <dir>]',
-  '  deepepisteme serve <dir> [--port 4173] [--out <dir>] [--desk]',
+  '  deepepisteme serve <dir> [--port 4173] [--out <dir>] [--desk] [--calibrate] [--cal-dir <dir>]',
+  '  deepepisteme calibrate prepare <dir> --alignments <file> [--sample 60] [--out <calDir>] [--seed <seed>]',
+  '  deepepisteme calibrate fit <dir> [--cal-dir <calDir>] [--preset strict|balanced|permissive]',
+  '  deepepisteme calibrate check <dir> --alignments <file> [--cal-dir <calDir>]',
   '  deepepisteme init <dir> [--template minimal|country|ai|finance] [--name "..."] [--force]',
   '  deepepisteme diff <before.json> <after.json>',
   '  deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]',
@@ -75,7 +91,30 @@ type ParsedArgs =
   | { command: 'check'; dir: string }
   | { command: 'build'; dir: string; outDir: string }
   | { command: 'site'; dir: string; outDir: string }
-  | { command: 'serve'; dir: string; outDir?: string; port: number; desk: boolean }
+  | { command: 'serve'; dir: string; outDir?: string; port: number; desk: boolean; calibrate: boolean; calDir?: string }
+  | {
+      command: 'calibrate';
+      subcommand: 'prepare';
+      dir: string;
+      alignments: string;
+      sample: number;
+      outDir?: string;
+      seed?: string;
+    }
+  | {
+      command: 'calibrate';
+      subcommand: 'fit';
+      dir: string;
+      calDir?: string;
+      preset?: PolicyPresetName;
+    }
+  | {
+      command: 'calibrate';
+      subcommand: 'check';
+      dir: string;
+      alignments: string;
+      calDir?: string;
+    }
   | { command: 'init'; dir: string; template?: InitTemplate; name?: string; force: boolean }
   | { command: 'diff'; before: string; after: string }
   | { command: 'slots'; dir: string; kind: string; id: string; format: 'json' | 'text' }
@@ -161,6 +200,68 @@ function parsePositiveInt(text: string | undefined): number | null {
 function parseArgs(argv: readonly string[]): ParsedArgs | null {
   const [command, dir, ...rest] = argv;
 
+  if (command === 'calibrate') {
+    const subcommand = dir;
+    const targetDir = rest[0];
+    if (!subcommand || !targetDir || targetDir.startsWith('-')) return null;
+    const flagArgs = rest.slice(1);
+    if (subcommand === 'prepare') {
+      const flags = parseFlags(
+        flagArgs,
+        new Set(['--alignments', '--sample', '--out', '--seed']),
+        new Set()
+      );
+      if (!flags) return null;
+      const alignments = flags.values.get('--alignments');
+      if (!alignments) return null;
+      const sampleText = flags.values.get('--sample');
+      const sample = sampleText === undefined ? 60 : parsePositiveInt(sampleText);
+      if (sample === null) return null;
+      const outDir = flags.values.get('--out');
+      const seed = flags.values.get('--seed');
+      return {
+        command: 'calibrate',
+        subcommand: 'prepare',
+        dir: targetDir,
+        alignments,
+        sample,
+        ...(outDir !== undefined ? { outDir } : {}),
+        ...(seed !== undefined ? { seed } : {})
+      };
+    }
+    if (subcommand === 'fit') {
+      const flags = parseFlags(flagArgs, new Set(['--cal-dir', '--preset']), new Set());
+      if (!flags) return null;
+      const presetText = flags.values.get('--preset');
+      if (presetText !== undefined && !['strict', 'balanced', 'permissive'].includes(presetText)) {
+        return null;
+      }
+      const calDir = flags.values.get('--cal-dir');
+      return {
+        command: 'calibrate',
+        subcommand: 'fit',
+        dir: targetDir,
+        ...(calDir !== undefined ? { calDir } : {}),
+        ...(presetText !== undefined ? { preset: presetText as PolicyPresetName } : {})
+      };
+    }
+    if (subcommand === 'check') {
+      const flags = parseFlags(flagArgs, new Set(['--alignments', '--cal-dir']), new Set());
+      if (!flags) return null;
+      const alignments = flags.values.get('--alignments');
+      if (!alignments) return null;
+      const calDir = flags.values.get('--cal-dir');
+      return {
+        command: 'calibrate',
+        subcommand: 'check',
+        dir: targetDir,
+        alignments,
+        ...(calDir !== undefined ? { calDir } : {})
+      };
+    }
+    return null;
+  }
+
   if (command === 'diff') {
     const after = rest[0];
     if (!dir || dir.startsWith('-') || !after || after.startsWith('-')) {
@@ -209,17 +310,24 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
   }
 
   if (command === 'serve') {
-    const flags = parseFlags(rest, new Set(['--port', '--out']), new Set(['--desk']));
+    const flags = parseFlags(
+      rest,
+      new Set(['--port', '--out', '--cal-dir']),
+      new Set(['--desk', '--calibrate'])
+    );
     if (!flags) return null;
     const port = parsePort(flags.values.get('--port'));
     if (port === null) return null;
     const outDir = flags.values.get('--out');
+    const calDir = flags.values.get('--cal-dir');
     return {
       command: 'serve',
       dir,
       port,
       desk: flags.bools.has('--desk'),
-      ...(outDir !== undefined ? { outDir } : {})
+      calibrate: flags.bools.has('--calibrate'),
+      ...(outDir !== undefined ? { outDir } : {}),
+      ...(calDir !== undefined ? { calDir } : {})
     };
   }
 
@@ -469,6 +577,143 @@ function formatRecordCounts(counts: Readonly<Record<string, number>>): string {
     .join(', ');
 }
 
+function runCalibratePrepare(
+  dir: string,
+  opts: { alignments: string; sample: number; outDir?: string; seed?: string }
+): number {
+  const root = resolve(dir);
+  if (!existsSync(root)) {
+    console.error(`calibrate: ${dir} not found`);
+    return 2;
+  }
+  if (!existsSync(opts.alignments)) {
+    console.error(`calibrate: alignments file ${opts.alignments} not found`);
+    return 2;
+  }
+  let alignments;
+  try {
+    alignments = readAlignmentFile(opts.alignments);
+  } catch (err) {
+    console.error(`calibrate: ${errorMessage(err)}`);
+    return 1;
+  }
+  const calDir = opts.outDir !== undefined ? resolve(opts.outDir) : join(root, 'calibration');
+  const outPath = join(calDir, 'sample-60.json');
+  try {
+    const manifest = prepareCalibrationSample(alignments, {
+      targetSize: opts.sample,
+      ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
+      outPath
+    });
+    const counts = manifest.bucketCounts;
+    console.log(
+      `  ✓ calibration sample written to ${outPath}: ${manifest.actualSize} card(s) (high-accept=${counts['high-accept']}, high-reject=${counts['high-reject']}, ambiguous=${counts.ambiguous}, disagreement=${counts.disagreement})`
+    );
+    return 0;
+  } catch (err) {
+    console.error(`calibrate: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+function runCalibrateFit(dir: string, opts: { calDir?: string; preset?: PolicyPresetName }): number {
+  const root = resolve(dir);
+  if (!existsSync(root)) {
+    console.error(`calibrate: ${dir} not found`);
+    return 2;
+  }
+  const calDir = opts.calDir !== undefined ? resolve(opts.calDir) : join(root, 'calibration');
+  const samplePath = join(calDir, 'sample-60.json');
+  if (!existsSync(samplePath)) {
+    console.error(`calibrate: ${samplePath} not found`);
+    return 2;
+  }
+  try {
+    const manifest = loadCalibrationSample(samplePath);
+    const labels = loadCalibrationLabels(join(calDir, 'labels.jsonl'));
+    const { policy, goldenHash } = fitCalibrationPolicy(manifest, labels, {
+      calDir,
+      ...(opts.preset !== undefined ? { preset: opts.preset } : {})
+    });
+    const formatPct = (value: number): string => `${(value * 100).toFixed(1)}%`;
+    const formatNum = (value: number | null): string => (value === null ? 'n/a' : value.toFixed(4));
+    const ci = policy.metrics.supportedPrecisionCI;
+    const ciText = ci ? ` [${formatPct(ci.low)}, ${formatPct(ci.high)}]` : '';
+    console.log(
+      `  ✓ calibration policy fitted (${policy.preset}) in ${calDir}: golden hash ${goldenHash}`
+    );
+    console.log(
+      `    kappa=${formatNum(policy.metrics.kappa)}, supported precision=${policy.metrics.supportedPrecision === null ? 'n/a' : formatPct(policy.metrics.supportedPrecision)}${ciText}, evaluated=${policy.metrics.evaluatedCount}, contested=${policy.metrics.contestedCount}, skipped=${policy.metrics.skippedCount}`
+    );
+    for (const name of ['strict', 'balanced', 'permissive'] as const) {
+      const p = policy.presets[name];
+      const mark = name === policy.preset ? '*' : ' ';
+      console.log(
+        `    ${mark} ${name.padEnd(10)} autoAccept>=${p.autoAccept.toFixed(2)} autoReject<=${p.autoReject.toFixed(2)} falseAccept=${formatPct(p.falseAcceptRate)} deskRoute=${formatPct(p.deskRouteRate)}`
+      );
+    }
+    return 0;
+  } catch (err) {
+    console.error(`calibrate: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+function runCalibrateCheck(dir: string, opts: { alignments: string; calDir?: string }): number {
+  const root = resolve(dir);
+  if (!existsSync(root)) {
+    console.error(`calibrate: ${dir} not found`);
+    return 2;
+  }
+  const calDir = opts.calDir !== undefined ? resolve(opts.calDir) : join(root, 'calibration');
+  const policyPath = join(calDir, 'policy.json');
+  const goldenPath = join(calDir, 'golden-60.jsonl');
+  if (!existsSync(policyPath)) {
+    console.error(`calibrate: ${policyPath} not found`);
+    return 2;
+  }
+  if (!existsSync(goldenPath)) {
+    console.error(`calibrate: ${goldenPath} not found`);
+    return 2;
+  }
+  if (!existsSync(opts.alignments)) {
+    console.error(`calibrate: alignments file ${opts.alignments} not found`);
+    return 2;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(policyPath, 'utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`policy ${policyPath} must be a JSON object`);
+    }
+    const policy = parsed as CalibrationPolicy;
+    const alignments = readAlignmentFile(opts.alignments);
+    const result = evaluateGoldenRegression({ goldenPath, policy, alignments });
+    const deltaText = result.deltas
+      ? ` (dPrec=${result.deltas.supportedPrecisionDelta === null ? 'n/a' : result.deltas.supportedPrecisionDelta.toFixed(4)}, dKappa=${result.deltas.kappaDelta === null ? 'n/a' : result.deltas.kappaDelta.toFixed(4)}, dFalseAccept=${result.deltas.falseAcceptRateDelta.toFixed(4)}, dDesk=${result.deltas.deskRouteRateDelta.toFixed(4)})`
+      : '';
+    if (!result.passed) {
+      console.error(`  ✗ golden regression failed for ${goldenPath}${deltaText}`);
+      if (result.error) console.error(`    ${result.error}`);
+      for (const failure of result.failures) {
+        if (result.error && failure === result.error) continue;
+        console.error(`    - ${failure}`);
+      }
+      return 1;
+    }
+    const kappa =
+      result.candidate?.kappa === null || result.candidate?.kappa === undefined
+        ? 'n/a'
+        : result.candidate.kappa.toFixed(4);
+    console.log(
+      `  ✓ golden regression passed: hash verified (${result.actualHash.slice(0, 12)}), kappa ${kappa}${deltaText}`
+    );
+    return 0;
+  } catch (err) {
+    console.error(`calibrate: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
 function escapeCsvCell(value: unknown): string {
   const text = String(value ?? '');
   if (text.includes(',') || text.includes('"') || text.includes('\n') || text.includes('\r')) {
@@ -677,8 +922,12 @@ async function runSite(dir: string, outDir: string): Promise<number> {
 
 async function runServe(
   dir: string,
-  opts: { port: number; outDir?: string; desk: boolean }
+  opts: { port: number; outDir?: string; desk: boolean; calibrate?: boolean; calDir?: string }
 ): Promise<number> {
+  if (opts.calibrate && !opts.desk) {
+    console.error('serve: --calibrate requires --desk');
+    return 2;
+  }
   const loaded = await tryLoadDeployment(dir, 'serve');
   if (!loaded) return 2;
 
@@ -731,7 +980,16 @@ async function runServe(
     handle = await startSiteServer({
       siteDir: serveOutDir,
       port: opts.port,
-      ...(deskContext !== undefined ? { desk: deskContext } : {})
+      ...(deskContext !== undefined
+        ? {
+            desk: {
+              ...deskContext,
+              ...(opts.calibrate
+                ? { calibrate: opts.calDir !== undefined ? { calDir: opts.calDir } : {} }
+                : {})
+            }
+          }
+        : {})
     });
   } catch (err) {
     console.error(`serve: ${errorMessage(err)}`);
@@ -740,7 +998,9 @@ async function runServe(
   }
 
   console.log(`  ✓ ${dir} serving at ${handle.url}`);
-  if (opts.desk) console.log(`  ✓ verifying desk at ${handle.url}/_desk`);
+  if (opts.desk) {
+    console.log(`  ✓ ${opts.calibrate ? 'blinded calibration desk' : 'verifying desk'} at ${handle.url}/_desk`);
+  }
   console.log('  Press Ctrl+C to stop.');
 
   await new Promise<void>((resolveWait) => {
@@ -1248,7 +1508,28 @@ async function main(): Promise<number> {
       return runServe(parsed.dir, {
         port: parsed.port,
         desk: parsed.desk,
-        ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {})
+        calibrate: parsed.calibrate,
+        ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {}),
+        ...(parsed.calDir !== undefined ? { calDir: parsed.calDir } : {})
+      });
+    case 'calibrate':
+      if (parsed.subcommand === 'prepare') {
+        return runCalibratePrepare(parsed.dir, {
+          alignments: parsed.alignments,
+          sample: parsed.sample,
+          ...(parsed.outDir !== undefined ? { outDir: parsed.outDir } : {}),
+          ...(parsed.seed !== undefined ? { seed: parsed.seed } : {})
+        });
+      }
+      if (parsed.subcommand === 'fit') {
+        return runCalibrateFit(parsed.dir, {
+          ...(parsed.calDir !== undefined ? { calDir: parsed.calDir } : {}),
+          ...(parsed.preset !== undefined ? { preset: parsed.preset } : {})
+        });
+      }
+      return runCalibrateCheck(parsed.dir, {
+        alignments: parsed.alignments,
+        ...(parsed.calDir !== undefined ? { calDir: parsed.calDir } : {})
       });
     case 'init':
       return runInit(parsed.dir, {

@@ -13,6 +13,7 @@
  *   3  the source does not say it    verification needs-primary-source, human review with note
  *   4  the source cannot be read     no record edit
  *   5  this is contested             dispute entry, verification disputed, human review
+ *   6  the source contradicts it     verification disputed, human review with note
  *   s  skip                          no write, and the packet is not timed
  */
 
@@ -23,7 +24,7 @@ import type { Engine, ResolvedDataset } from '../engine.ts';
 import type { Edit } from '../kernel/splicer.ts';
 import type { ResolvedInterval } from '../kernel/time.ts';
 
-export type DeskVerdictKey = '1' | '2' | '3' | '4' | '5' | 's';
+export type DeskVerdictKey = '1' | '2' | '3' | '4' | '5' | '6' | 's';
 
 export const MAX_IDLE_SECONDS = 300;
 
@@ -99,6 +100,7 @@ export interface DeskSessionRow {
   notSaid: number;
   unreadable: number;
   contested: number;
+  contradicted?: number;
   skipped: number;
   medianSeconds: number | null;
   by?: string;
@@ -356,16 +358,16 @@ export function applyDeskVerdict(
   if (input.verdict === '4') {
     return { text: fileText, changed: false };
   }
-  if (!['1', '2', '3', '5'].includes(input.verdict)) {
+  if (!['1', '2', '3', '5', '6'].includes(input.verdict)) {
     throw new Error('unsupported desk verdict "' + String(input.verdict) + '"');
   }
   if (!input.reviewer || !input.reviewer.trim()) throw new Error('a desk verdict needs a reviewer');
   if (!input.date || !input.date.trim()) throw new Error('a desk verdict needs a date');
   const note = input.note?.trim() ?? '';
 
-  // Verdicts 2 and 3 both owe the next reader a note: which part the
-  // source supports, or what the source does and does not say.
-  if ((input.verdict === '2' || input.verdict === '3') && !note) {
+  // Verdicts 2, 3 and 6 owe the next reader a note: which part the
+  // source supports, what the source does not say, or how it contradicts.
+  if ((input.verdict === '2' || input.verdict === '3' || input.verdict === '6') && !note) {
     throw new Error('verdict ' + input.verdict + ' needs a note');
   }
 
@@ -415,6 +417,21 @@ export function applyDeskVerdict(
   if (input.verdict === '3') {
     writeReview(true);
     writeVerification('needs-primary-source');
+    return { text, changed: text !== fileText };
+  }
+
+  if (input.verdict === '6') {
+    const contradictionNote = /^contradicted\s*:/i.test(note) ? note : 'contradicted: ' + note;
+    const review: Record<string, string> = {
+      by: input.reviewer,
+      date: input.date,
+      method: 'source-check',
+      actor: 'human',
+      note: contradictionNote
+    };
+    if (has('review')) apply({ op: 'set', target: { id }, field: 'review', value: review });
+    else apply({ op: 'add-block', target: { id }, field: 'review', entries: review });
+    writeVerification('disputed');
     return { text, changed: text !== fileText };
   }
 

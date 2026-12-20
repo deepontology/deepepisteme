@@ -11,9 +11,21 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { Engine, ParsedDataset, ResolvedDataset } from '../engine.ts';
+import {
+  CALIBRATION_VERDICT_KEYS,
+  buildBlindedCardView,
+  latestLabelsBySampleId,
+  loadCalibrationLabels,
+  loadCalibrationSample,
+  recordCalibrationLabel,
+  type BlindCalibrationCard,
+  type CalibrationLabelEntry,
+  type CalibrationSampleManifest,
+  type CalibrationVerdictKey
+} from '../ops/calibrate.ts';
 import {
   appendDeskSession,
   applyDeskVerdict,
@@ -35,6 +47,11 @@ export type ServeOptions = {
     dir: string;
     engine: Engine;
     resolved: ResolvedDataset;
+    calibrate?: {
+      calDir?: string;
+      samplePath?: string;
+      labelsPath?: string;
+    };
   };
 };
 
@@ -179,7 +196,7 @@ function renderDeskHtml(deploymentName: string): string {
     <div id="desk-packet" class="packet-card">Loading verification queue...</div>
 
     <div class="verdict-panel">
-      <label>Review note (required for 2 Partly and 3 Not stated)
+      <label>Review note (required for 2 Partly, 3 Not stated and 6 Contradicted)
         <textarea id="desk-note" placeholder="What does the cited source state or omit?"></textarea>
       </label>
       <div class="dispute-fields">
@@ -199,6 +216,7 @@ function renderDeskHtml(deploymentName: string): string {
         <button class="vbtn" type="button" data-verdict="3"><kbd>3</kbd>Not stated</button>
         <button class="vbtn" type="button" data-verdict="4"><kbd>4</kbd>Unreadable</button>
         <button class="vbtn" type="button" data-verdict="5"><kbd>5</kbd>Contested</button>
+        <button class="vbtn" type="button" data-verdict="6"><kbd>6</kbd>Contradicted</button>
         <button class="vbtn" type="button" data-verdict="s"><kbd>s</kbd>Skip</button>
       </div>
       <div id="desk-status" class="status-msg" aria-live="polite"></div>
@@ -240,6 +258,7 @@ function renderDeskHtml(deploymentName: string): string {
         ' | Not stated ' + s.notSaid +
         ' | Unreadable ' + s.unreadable +
         ' | Contested ' + s.contested +
+        ' | Contradicted ' + (s.contradicted == null ? 0 : s.contradicted) +
         ' | Skipped ' + s.skipped;
     }
 
@@ -377,7 +396,7 @@ function renderDeskHtml(deploymentName: string): string {
         if (ev.key === 'Escape') ev.target.blur();
         return;
       }
-      if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4' || ev.key === '5' || ev.key === 's' || ev.key === 'S') {
+      if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4' || ev.key === '5' || ev.key === '6' || ev.key === 's' || ev.key === 'S') {
         ev.preventDefault();
         submitVerdict(ev.key.toLowerCase());
       }
@@ -391,6 +410,276 @@ function renderDeskHtml(deploymentName: string): string {
 `;
 }
 
+function renderCalibrateHtml(deploymentName: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blinded Calibration | ${escapeHtml(deploymentName)}</title>
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --card: #ffffff;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --border: #e7e5e4;
+      --accent: #1d4ed8;
+      --ok: #15803d;
+      --warn: #b45309;
+      --bad: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 0.85rem 1.25rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+    header h1 { margin: 0; font-size: 1.15rem; font-family: Georgia, serif; }
+    main { max-width: 980px; margin: 1.25rem auto 3rem; padding: 0 1.25rem; }
+    .card-box, .key-panel, .source-item, .slot-item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.15rem; margin-bottom: 1rem; }
+    .progress { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }
+    .muted { color: var(--muted); margin: 0.25rem 0; }
+    .claim-box { font-size: 1.08rem; background: var(--bg); border-left: 4px solid var(--accent); padding: 0.8rem 1rem; border-radius: 6px; margin: 0.75rem 0; }
+    .source-item { border-left: 4px solid var(--accent); }
+    .excerpt { background: var(--bg); padding: 0.65rem 0.8rem; border-radius: 6px; font-style: italic; margin: 0.5rem 0 0; }
+    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    textarea { font: inherit; padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--ink); width: 100%; min-height: 64px; resize: vertical; }
+    .key-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
+    button.vbtn { font: inherit; font-weight: 600; padding: 0.5rem 0.85rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--ink); cursor: pointer; }
+    button.vbtn:hover { border-color: var(--accent); color: var(--accent); }
+    button.vbtn kbd { display: inline-block; padding: 0.05rem 0.35rem; margin-right: 0.35rem; border: 1px solid var(--border); border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.8em; background: var(--card); }
+    .status-msg { min-height: 1.4rem; font-size: 0.9rem; color: var(--muted); margin-top: 0.5rem; }
+    .status-ok { color: var(--ok); }
+    .status-err { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Blinded Calibration: ${escapeHtml(deploymentName)}</h1>
+      <div id="cal-progress" class="progress">0 / 0 - safe to pause and resume anytime</div>
+    </div>
+    <div><a href="/">Site preview</a></div>
+  </header>
+  <main>
+    <div id="cal-card" class="card-box">Loading sample card...</div>
+
+    <div class="key-panel">
+      <label>Optional note
+        <textarea id="cal-note" placeholder="Optional context for this label"></textarea>
+      </label>
+      <div class="key-buttons">
+        <button class="vbtn" type="button" data-key="1"><kbd>1</kbd>Supported</button>
+        <button class="vbtn" type="button" data-key="2"><kbd>2</kbd>Partly</button>
+        <button class="vbtn" type="button" data-key="3"><kbd>3</kbd>Not stated</button>
+        <button class="vbtn" type="button" data-key="4"><kbd>4</kbd>Unreadable</button>
+        <button class="vbtn" type="button" data-key="5"><kbd>5</kbd>Contested</button>
+        <button class="vbtn" type="button" data-key="6"><kbd>6</kbd>Contradicted</button>
+        <button class="vbtn" type="button" data-key="s"><kbd>s</kbd>Skip</button>
+      </div>
+      <div id="cal-status" class="status-msg" aria-live="polite"></div>
+    </div>
+  </main>
+  <script type="module">
+  (function () {
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+    function safeUrl(u) {
+      const s = String(u == null ? '' : u).trim();
+      return /^https?:\\/\\//i.test(s) ? s : '#';
+    }
+    const state = { card: null, pendingIds: [], skippedIds: new Set(), shownAt: Date.now(), busy: false };
+    const cardEl = document.getElementById('cal-card');
+    const progressEl = document.getElementById('cal-progress');
+    const statusEl = document.getElementById('cal-status');
+    const noteEl = document.getElementById('cal-note');
+
+    function render(data) {
+      if (data.progress) progressEl.textContent = data.progress + ' - safe to pause and resume anytime';
+      state.pendingIds = Array.isArray(data.pendingIds) ? data.pendingIds : [];
+      const card = data.card;
+      if (!card) {
+        state.card = null;
+        cardEl.innerHTML = '<p>No cards remaining. All sample items are labelled.</p>';
+        return;
+      }
+      state.card = card;
+      state.shownAt = Date.now();
+      const slots = (card.slots || []).map(function (s) {
+        const pages = typeof s.page === 'number'
+          ? '<p class="muted">page ' + esc(s.page) + (typeof s.pageEnd === 'number' && s.pageEnd !== s.page ? '-' + esc(s.pageEnd) : '') + '</p>'
+          : '';
+        const lines = typeof s.startLine === 'number'
+          ? '<p class="muted">line ' + esc(s.startLine) + (typeof s.endLine === 'number' && s.endLine !== s.startLine ? '-' + esc(s.endLine) : '') + '</p>'
+          : '';
+        return '<div class="slot-item">' +
+          '<p class="mono">' + esc(s.slot) + '</p>' +
+          (s.quote ? '<p class="excerpt">' + esc(s.quote) + '</p>' : '') +
+          pages + lines +
+        '</div>';
+      }).join('');
+      const src = card.source || {};
+      const meta = [src.publisher, src.date, src.lang].filter(Boolean).join(' | ');
+      const href = src.url ? safeUrl(src.url) : '#';
+      const arch = src.archive_url ? safeUrl(src.archive_url) : '#';
+      cardEl.innerHTML =
+        '<p class="mono">' + esc(card.sampleId) + '</p>' +
+        '<h2 style="margin:0.2rem 0;">' + esc(card.label) + '</h2>' +
+        '<div class="claim-box">' + esc(card.claim) + '</div>' +
+        '<h3>Slots (' + (card.slots ? card.slots.length : 0) + ')</h3>' +
+        (slots || '<p class="muted">No slots on this card.</p>') +
+        '<h3>Captured source</h3>' +
+        '<div class="source-item">' +
+          '<p><strong>' + esc(src.title || src.id || card.sourceId) + '</strong></p>' +
+          (meta ? '<p class="muted">' + esc(meta) + '</p>' : '') +
+          (src.excerpt ? '<p class="excerpt">' + esc(src.excerpt) + '</p>' : '') +
+          (href !== '#' ? '<p><a href="' + esc(href) + '" target="_blank" rel="noreferrer noopener">' + esc(href) + '</a></p>' : '') +
+          (arch !== '#' ? '<p><a href="' + esc(arch) + '" target="_blank" rel="noreferrer noopener">Archived snapshot</a></p>' : '') +
+        '</div>';
+    }
+
+    async function load(sampleId) {
+      const query = sampleId ? '?sampleId=' + encodeURIComponent(sampleId) : '';
+      const resp = await fetch('/_desk/api/calibrate/queue' + query);
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+      render(data);
+    }
+
+    async function submit(key) {
+      if (!state.card || state.busy) return;
+      state.busy = true;
+      statusEl.className = 'status-msg';
+      statusEl.textContent = 'Saving...';
+      const currentId = state.card.sampleId;
+      const payload = { sampleId: currentId, verdict: key, note: noteEl.value.trim(), shownAt: state.shownAt };
+      try {
+        const resp = await fetch('/_desk/api/calibrate/verdict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+        noteEl.value = '';
+        if (data.skipped) {
+          state.skippedIds.add(currentId);
+        } else {
+          state.skippedIds.delete(currentId);
+        }
+        statusEl.className = 'status-msg status-ok';
+        statusEl.textContent = data.skipped ? 'Skipped ' + data.sampleId : 'Saved ' + data.sampleId;
+        if (data.progress) progressEl.textContent = data.progress + ' - safe to pause and resume anytime';
+        const remaining = state.pendingIds.filter(function (id) { return id !== currentId; });
+        if (!data.skipped) state.pendingIds = remaining;
+        const unskipped = remaining.find(function (id) { return !state.skippedIds.has(id); });
+        const nextId = unskipped || data.nextSampleId || '';
+        await load(nextId);
+      } catch (err) {
+        statusEl.className = 'status-msg status-err';
+        statusEl.textContent = err && err.message ? err.message : String(err);
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    document.querySelectorAll('[data-key]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        submit(btn.getAttribute('data-key'));
+      });
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        if (ev.key === 'Escape') ev.target.blur();
+        return;
+      }
+      const key = ev.key.toLowerCase();
+      if (key === '1' || key === '2' || key === '3' || key === '4' || key === '5' || key === '6' || key === 's') {
+        ev.preventDefault();
+        submit(key);
+      }
+    });
+
+    load('').catch(function (err) {
+      statusEl.className = 'status-msg status-err';
+      statusEl.textContent = err && err.message ? err.message : String(err);
+    });
+  })();
+  </script>
+</body>
+</html>
+`;
+}
+
+interface CalibrationStatus {
+  total: number;
+  completed: number;
+  pending: number;
+  skipped: number;
+  progress: string;
+  pendingCards: BlindCalibrationCard[];
+  pendingIds: string[];
+}
+
+function calibrationStatus(
+  manifest: CalibrationSampleManifest,
+  labels: readonly CalibrationLabelEntry[]
+): CalibrationStatus {
+  const latest = latestLabelsBySampleId(labels);
+  let completed = 0;
+  let skipped = 0;
+  const pendingCards: BlindCalibrationCard[] = [];
+  for (const card of manifest.cards) {
+    const entry = latest.get(card.sampleId);
+    if (!entry) {
+      pendingCards.push(card);
+      continue;
+    }
+    if (entry.verdictKey === 's' || entry.label === 'skipped') {
+      skipped += 1;
+      pendingCards.push(card);
+      continue;
+    }
+    completed += 1;
+  }
+  const total = manifest.cards.length;
+  return {
+    total,
+    completed,
+    pending: pendingCards.length,
+    skipped,
+    progress: `${completed} / ${total}`,
+    pendingCards,
+    pendingIds: pendingCards.map((card) => card.sampleId)
+  };
+}
+
+function resolveCalibrateConfig(
+  calibrate: { calDir?: string; samplePath?: string; labelsPath?: string },
+  deskDir: string
+): { samplePath: string; labelsPath: string } {
+  const calDir = calibrate.calDir !== undefined ? resolve(calibrate.calDir) : undefined;
+  const samplePath =
+    calibrate.samplePath !== undefined
+      ? resolve(calibrate.samplePath)
+      : join(calDir ?? join(resolve(deskDir), 'calibration'), 'sample-60.json');
+  const labelsPath =
+    calibrate.labelsPath !== undefined
+      ? resolve(calibrate.labelsPath)
+      : join(
+          calDir ?? (calibrate.samplePath !== undefined ? dirname(samplePath) : join(resolve(deskDir), 'calibration')),
+          'labels.jsonl'
+        );
+  return { samplePath, labelsPath };
+}
+
 /**
  * Start a local HTTP server for static site preview and optional Verification Desk.
  * Listens on 127.0.0.1 by default so YAML-writing desk endpoints stay local.
@@ -401,6 +690,8 @@ export async function startSiteServer(
   const siteRoot = resolve(opts.siteDir);
   const host = opts.host ?? '127.0.0.1';
   const port = opts.port ?? 4173;
+
+  const calibrateConfig = opts.desk?.calibrate ? resolveCalibrateConfig(opts.desk.calibrate, opts.desk.dir) : null;
 
   const deskState = opts.desk
     ? {
@@ -417,6 +708,7 @@ export async function startSiteServer(
           notSaid: 0,
           unreadable: 0,
           contested: 0,
+          contradicted: 0,
           skipped: 0,
           medianSeconds: null as number | null
         } satisfies DeskSessionRow
@@ -440,7 +732,122 @@ export async function startSiteServer(
 
       if (deskState && (pathname === '/_desk' || pathname === '/_desk/' || pathname.startsWith('/_desk/'))) {
         if (req.method === 'GET' && (pathname === '/_desk' || pathname === '/_desk/')) {
-          sendText(res, 200, renderDeskHtml(deskState.engine.deployment.name), 'text/html; charset=utf-8');
+          const html = calibrateConfig
+            ? renderCalibrateHtml(deskState.engine.deployment.name)
+            : renderDeskHtml(deskState.engine.deployment.name);
+          sendText(res, 200, html, 'text/html; charset=utf-8');
+          return;
+        }
+
+        if (calibrateConfig !== null) {
+          if (
+            pathname === '/_desk/api/queue' ||
+            pathname === '/_desk/api/verdict' ||
+            pathname === '/_desk/api/session'
+          ) {
+            sendJson(res, 409, { ok: false, error: 'Disabled in blinded calibration mode' });
+            return;
+          }
+
+          if (req.method === 'GET' && pathname === '/_desk/api/calibrate/queue') {
+            if (!existsSync(calibrateConfig.samplePath)) {
+              sendJson(res, 404, { ok: false, error: 'Calibration sample not found' });
+              return;
+            }
+            const manifest = loadCalibrationSample(calibrateConfig.samplePath);
+            const labels = loadCalibrationLabels(calibrateConfig.labelsPath);
+            const status = calibrationStatus(manifest, labels);
+            const sampleParam = url.searchParams.get('sampleId');
+            const indexParam = url.searchParams.get('index');
+            let card: BlindCalibrationCard | null = null;
+            if (sampleParam !== null && sampleParam.length > 0) {
+              card = manifest.cards.find((item) => item.sampleId === sampleParam) ?? null;
+              if (!card) {
+                sendJson(res, 404, { ok: false, error: `Unknown calibration sample "${sampleParam}"` });
+                return;
+              }
+            } else if (indexParam !== null && indexParam.length > 0) {
+              const parsedIndex = Number(indexParam);
+              if (!Number.isInteger(parsedIndex) || parsedIndex < 0 || parsedIndex >= manifest.cards.length) {
+                sendJson(res, 404, { ok: false, error: 'Calibration sample index out of range' });
+                return;
+              }
+              card = manifest.cards[parsedIndex] ?? null;
+            } else {
+              card = status.pendingCards[0] ?? null;
+            }
+            sendJson(res, 200, {
+              mode: 'calibrate',
+              blinded: true,
+              total: status.total,
+              completed: status.completed,
+              pending: status.pending,
+              skipped: status.skipped,
+              progress: status.progress,
+              card: card ? buildBlindedCardView(card, deskState.resolved) : null,
+              pendingIds: status.pendingIds
+            });
+            return;
+          }
+
+          if (req.method === 'POST' && pathname === '/_desk/api/calibrate/verdict') {
+            const body = await readJsonBody(req);
+            const sampleId = typeof body.sampleId === 'string' ? body.sampleId.trim() : '';
+            const verdict = typeof body.verdict === 'string' ? body.verdict : '';
+            if (!sampleId || !(CALIBRATION_VERDICT_KEYS as readonly string[]).includes(verdict)) {
+              sendJson(res, 400, { ok: false, error: 'Missing or invalid sampleId or verdict' });
+              return;
+            }
+            if (!existsSync(calibrateConfig.samplePath)) {
+              sendJson(res, 404, { ok: false, error: 'Calibration sample not found' });
+              return;
+            }
+            const manifest = loadCalibrationSample(calibrateConfig.samplePath);
+            if (!manifest.cards.some((item) => item.sampleId === sampleId)) {
+              sendJson(res, 404, { ok: false, error: `Unknown calibration sample "${sampleId}"` });
+              return;
+            }
+            const shownAt =
+              typeof body.shownAt === 'number' && Number.isFinite(body.shownAt) ? body.shownAt : Date.now();
+            const reviewer =
+              typeof body.reviewer === 'string' && body.reviewer.trim() ? body.reviewer.trim() : 'maintainer';
+            const date =
+              typeof body.date === 'string' && body.date.trim()
+                ? body.date.trim()
+                : new Date().toISOString().slice(0, 10);
+            const note = typeof body.note === 'string' ? body.note : undefined;
+            const entry = recordCalibrationLabel(calibrateConfig.labelsPath, {
+              manifest,
+              sampleId,
+              verdict: verdict as CalibrationVerdictKey,
+              reviewer,
+              date,
+              seconds: verdict === 's' ? 0 : verdictSeconds(shownAt, Date.now()),
+              ...(note !== undefined ? { note } : {})
+            });
+            const labels = loadCalibrationLabels(calibrateConfig.labelsPath);
+            const status = calibrationStatus(manifest, labels);
+            const nextCard =
+              status.pendingCards.find((item) => item.sampleId !== entry.sampleId) ??
+              status.pendingCards[0] ??
+              null;
+            sendJson(res, 200, {
+              ok: true,
+              blinded: true,
+              sampleId: entry.sampleId,
+              verdictKey: entry.verdictKey,
+              label: entry.label,
+              skipped: entry.verdictKey === 's',
+              completed: status.completed,
+              pending: status.pending,
+              total: status.total,
+              progress: status.progress,
+              nextSampleId: nextCard ? nextCard.sampleId : null
+            });
+            return;
+          }
+
+          sendText(res, 404, 'Not found');
           return;
         }
 
@@ -495,7 +902,7 @@ export async function startSiteServer(
               ? (body.dispute as { claim: string; held_by: string; source?: string })
               : undefined;
 
-          if (!kind || !id || !['1', '2', '3', '4', '5', 's'].includes(verdict)) {
+          if (!kind || !id || !['1', '2', '3', '4', '5', '6', 's'].includes(verdict)) {
             sendJson(res, 400, { ok: false, error: 'Missing or invalid kind, id, or verdict' });
             return;
           }
@@ -575,6 +982,7 @@ export async function startSiteServer(
           else if (verdict === '3') deskState.session.notSaid += 1;
           else if (verdict === '4') deskState.session.unreadable += 1;
           else if (verdict === '5') deskState.session.contested += 1;
+          else if (verdict === '6') deskState.session.contradicted = (deskState.session.contradicted ?? 0) + 1;
           deskState.session.medianSeconds = median(deskState.durations);
 
           const updatedEntry = deskState.resolved.index.get(`${kind}:${id}`);
