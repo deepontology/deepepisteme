@@ -95,6 +95,7 @@ function inside(path: string, dir: string): boolean {
   const PACKAGES = new Set(['zod']);
   const BY_FILE: Readonly<Record<string, ReadonlySet<string>>> = {
     'src/kernel/canonical.ts': new Set(['node:crypto']),
+    'src/kernel/bridge.ts': new Set(['node:fs', 'node:module', 'node:path', 'node:url']),
     'src/kernel/splicer.ts': new Set(['yaml'])
   };
   for (const file of walk(KERNEL)) {

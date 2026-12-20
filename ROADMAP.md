@@ -1,0 +1,88 @@
+# DeepEpisteme Roadmap
+
+DeepEpisteme compiles evidence policies into deterministic build-time invariants.
+As of `v2.1.2`, the engine validates schema structure, two-axis epistemic typing
+(`confidence` x `basis`), four-field fuzzy time intervals, expiring source
+exceptions, canonical SHA-256 dataset hashes, static archival sites, and citable
+release trees.
+
+The next chapters close the remaining boundary (Axiom A1: proving that a linked
+source actually states the claim it supports) while keeping the core engine
+offline, deterministic, and 100% usable without any AI model or network access.
+
+## Progressive Opt-In Architecture
+
+Every layer beyond Level 0 is strictly optional:
+
+- **Level 0 (Core, shipped):** Pure deterministic YAML/TS/WASM/Rust kernel, static
+  site generator, and citable `release-tree`. Zero LLMs, zero network calls.
+- **Level 1 (Source Hygiene, opt-in, zero LLMs):** Content-addressed source
+  captures, deterministic claim slot decomposition, byte-verified quote spans,
+  computed origin independence (`V26`), and build-time numeric integrity checks.
+- **Level 2 (Calibrated Decision Alignment, opt-in):** Swappable non-generative
+  decision-model adapters (cloud or local open-weight) running a two-stage
+  locate-then-judge pipeline, tuned via a 60-record blinded calibration session in
+  the local Verification Desk (`/_desk --calibrate`).
+- **Level 3 (Human & Community Governance, opt-in):** Human source-check sign-off
+  (`verified`, `V33`), hash-chained `agora` corrections, and `studies`
+  inter-annotator kappa, blind audit slices, and drift checks.
+
+Machine alignment never writes canonical data and never substitutes for human
+verification (`V33`).
+
+## Milestones
+
+### `v2.2`: Rust Kernel & Core Hardening (Active)
+- Merge the 4-crate Rust kernel (`deepepisteme-kernel`, N-API, WASM, CLI, and 7
+  Kani formal proofs) with byte-for-byte TypeScript parity
+  ([PR #48](https://github.com/deepontology/deepepisteme/pull/48),
+  [#49](https://github.com/deepontology/deepepisteme/issues/49)).
+- Add a build-time numeric integrity gate binding published charts and tables to
+  validated evidence or checksummed CSVs
+  ([#50](https://github.com/deepontology/deepepisteme/issues/50)).
+- Emit per-entity contributing-record counts in the rankings inspector and close
+  remaining site test coverage gaps
+  ([#51](https://github.com/deepontology/deepepisteme/issues/51)).
+
+### `v2.3`: Opt-In Claim-Source Alignment & Calibration (Next)
+- Pure-kernel `alignment` kind, deterministic `engine.slots()`, byte-verified
+  span check, and rules `V34` / `V35` (warnings first)
+  ([#52](https://github.com/deepontology/deepepisteme/issues/52)).
+- Computed origin independence from evidence lineage (`V26` warning)
+  ([#53](https://github.com/deepontology/deepepisteme/issues/53)).
+- Content-addressed source Capture Store v0 (HTML, text-layer PDFs, and optional
+  single-column English OCR with quality floor)
+  ([#54](https://github.com/deepontology/deepepisteme/issues/54)).
+- Opt-in `DecisionAdapter` interface and two-stage alignment runner supporting
+  swappable backends (Gemini Decision 2, TypeSafe Jev, local NVIDIA Nemotron 3.5
+  Decision) and cross-family disagreement routing
+  ([#55](https://github.com/deepontology/deepepisteme/issues/55)).
+- `/_desk --calibrate`: 60-record stratified blind calibration workflow that fits
+  simple adopter thresholds and saves a frozen golden regression set
+  ([#56](https://github.com/deepontology/deepepisteme/issues/56)).
+
+### `v2.4`: OCR, Perturbation Benchmarks & Empirical Baselines (Planned)
+- Multilingual OCR and table-aware capture v1 (Tesseract `ara+fra`, RTL/two-column
+  layouts, bounding-box crops, structured table rows, optional vision fallback)
+  ([#57](https://github.com/deepontology/deepepisteme/issues/57)).
+- 3,000-case synthetic perturbation benchmark measuring contradiction recall
+  (target `>= 0.90`) and `span-not-found` rate (`< 1%`)
+  ([#58](https://github.com/deepontology/deepepisteme/issues/58)).
+- First published 60-record pilot calibration report (confusion matrix, Cohen's
+  kappa, cost and time per claim)
+  ([#59](https://github.com/deepontology/deepepisteme/issues/59)).
+- Funded 600-record multi-reviewer gold benchmark per language (`needs-funding`),
+  gating public alignment counts on `precision(supported) >= 0.97` (95% CI lower
+  bound `> 0.95`)
+  ([#60](https://github.com/deepontology/deepepisteme/issues/60)).
+
+### `Horizon / RFC` (Parked Until Empirical Bars Pass)
+- Incremental Rust delta engine (`validate_delta < 1 ms`) and PyO3 Python
+  bindings (`pip install deepepisteme`)
+  ([#61](https://github.com/deepontology/deepepisteme/issues/61)).
+- Epistemic write-gate for long-running AI agents and RAG memory (measuring
+  memory-rot reduction vs. task recall on longitudinal benchmarks)
+  ([#62](https://github.com/deepontology/deepepisteme/issues/62)).
+- Stateless Claim-Check API and vertical starter packs for OSINT/CTI, forensic
+  finance, and living meta-science
+  ([#63](https://github.com/deepontology/deepepisteme/issues/63)).

@@ -31,6 +31,17 @@ export const DEFAULT_BASIS_WEIGHTS: Readonly<Record<string, number>> = {
   unsubstantiated: 0.1
 };
 
+export interface ContributingRecordCounts {
+  positionsHeld: number;
+  positionsHoused: number;
+  rolesHoused: number;
+  relationships: number;
+  events: number;
+  contracts: number;
+  agreements: number;
+  total: number;
+}
+
 export interface EntityScore {
   id: string;
   kind: string;
@@ -44,6 +55,7 @@ export interface EntityScore {
   reach: number;
   influence: number;
   composite: number;
+  counts: ContributingRecordCounts;
 }
 
 type Rec = Record<string, unknown>;
@@ -222,9 +234,10 @@ function newAccumulator(): Accumulator {
  * Compute the six raw indices (and a default-weighted composite) for
  * every entity of the given kinds in a resolved dataset.
  *
- * authority: basis-weighted positions held, or roles housed for an
- * institution or company (falling back to housed positions when the
- * dataset carries no role records for it).
+ * authority: basis-weighted positions held; for non-person entities
+ * (such as an institution or company), positions held plus roles housed
+ * (falling back to housed positions when the dataset carries no role
+ * records for it).
  * proximity: basis-weighted direct relationships touching the entity.
  * survival: years from the earliest to the latest date on touching
  * positions, events and relationships, rounded to one decimal.
@@ -381,6 +394,23 @@ export function computeEntityIndices(
     for (const counterparty of acc.counterparties) {
       for (const layer of layerById.get(counterparty) ?? []) layerSet.add(layer);
     }
+    const counts: ContributingRecordCounts = {
+      positionsHeld: acc.heldPositions.length,
+      positionsHoused: acc.housedPositions.length,
+      rolesHoused: acc.housedRoles.length,
+      relationships: acc.relationships.length,
+      events: acc.events.length,
+      contracts: acc.contracts.length,
+      agreements: acc.agreements.length,
+      total:
+        acc.heldPositions.length +
+        acc.housedPositions.length +
+        acc.housedRoles.length +
+        acc.relationships.length +
+        acc.events.length +
+        acc.contracts.length +
+        acc.agreements.length
+    };
     rows.push({
       id,
       kind: entity.kind,
@@ -392,7 +422,8 @@ export function computeEntityIndices(
       survival,
       brokerage: layerSet.size,
       reach: acc.counterparties.size,
-      influence: round2(influence)
+      influence: round2(influence),
+      counts
     });
   }
 
@@ -403,7 +434,7 @@ export function computeEntityIndices(
   }));
 }
 
-function maxByIndexKey(rows: readonly Omit<EntityScore, 'composite'>[]): Record<IndexKey, number> {
+function maxByIndexKey(rows: readonly Omit<EntityScore, 'composite' | 'counts'>[]): Record<IndexKey, number> {
   const max: Record<IndexKey, number> = {
     authority: 0,
     proximity: 0,
@@ -427,7 +458,7 @@ function maxByIndexKey(rows: readonly Omit<EntityScore, 'composite'>[]): Record<
  * slider genuinely moves the ranking.
  */
 export function compositeScore(
-  score: Omit<EntityScore, 'composite'>,
+  score: Omit<EntityScore, 'composite' | 'counts'>,
   weights: Readonly<IndexWeights>,
   maxByKey: Readonly<Record<IndexKey, number>>
 ): number {
@@ -466,6 +497,7 @@ export function rankEntities(
   const key: IndexKey | 'composite' = sortBy ?? 'composite';
   const rescored = scores.map((score) => ({
     ...score,
+    counts: { ...score.counts },
     composite: compositeScore(score, resolvedWeights, maxByKey)
   }));
   rescored.sort((a, b) => {

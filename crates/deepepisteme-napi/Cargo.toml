@@ -1,0 +1,25 @@
+[package]
+name = "deepepisteme-napi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Node.js N-API bindings for the DeepEpisteme kernel"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+deepepisteme-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+rayon.workspace = true
+napi = { version = "3", default-features = false, features = ["napi8", "serde-json"] }
+napi-derive = "3"
+
+[target.'cfg(all(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"), not(target_env = "msvc")))'.dependencies]
+deepepisteme-kernel = { workspace = true, features = ["sha2-asm"] }
+
+[build-dependencies]
+napi-build = "2"

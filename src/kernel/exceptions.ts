@@ -16,6 +16,13 @@
 
 import { z } from 'zod';
 import { Basis, isBasisUpgrade } from './basis.ts';
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustConvertRegister,
+  useRustBackend,
+  type RustConvertedExceptions
+} from './bridge.ts';
 import { nonBlank, slug } from './envelope.ts';
 
 /** Live escapes for withClaimEnvelope, keyed as the envelope documents. */
@@ -117,7 +124,7 @@ function recordOf(key: string): { kind: string; id: string } | undefined {
  * Convert one register into the shape the pipeline reads. Called once per
  * parse; an expired entry never silences anything and is reported instead.
  */
-export function convertRegister(
+function convertRegisterTs(
   register: ExceptionRegister | undefined,
   cutoff: number
 ): ConvertedExceptions {
@@ -170,6 +177,48 @@ export function convertRegister(
     gradeAPrimary: Object.freeze(gradeAPrimary) as ReadonlySet<string>,
     expired: Object.freeze(expired) as readonly ExpiredException[]
   });
+}
+
+function convertedFromRust(wire: RustConvertedExceptions): ConvertedExceptions {
+  return Object.freeze({
+    emptySources: Object.freeze(new Set(wire.emptySources)) as ReadonlySet<string>,
+    basisOverrides: Object.freeze(new Set(wire.basisOverrides)) as ReadonlySet<string>,
+    gradeAPrimary: Object.freeze(new Set(wire.gradeAPrimary)) as ReadonlySet<string>,
+    expired: Object.freeze(
+      wire.expired.map((entry) => ({ ...entry })) as readonly ExpiredException[]
+    ) as readonly ExpiredException[]
+  });
+}
+
+function convertedForShadowCompare(converted: ConvertedExceptions): RustConvertedExceptions {
+  return {
+    emptySources: [...converted.emptySources].sort(),
+    basisOverrides: [...converted.basisOverrides].sort(),
+    gradeAPrimary: [...converted.gradeAPrimary].sort(),
+    expired: converted.expired.map((entry) => ({ ...entry }))
+  };
+}
+
+export function convertRegister(
+  register: ExceptionRegister | undefined,
+  cutoff: number
+): ConvertedExceptions {
+  if (useRustBackend()) {
+    const rust = rustConvertRegister(register, cutoff);
+    if (rust !== null) {
+      const converted = convertedFromRust(rust);
+      if (isShadowMode()) {
+        assertShadowParity(
+          'exceptions.convertRegister',
+          convertedForShadowCompare(converted),
+          convertedForShadowCompare(convertRegisterTs(register, cutoff))
+        );
+      }
+      if (!register) return NO_EXCEPTIONS;
+      return converted;
+    }
+  }
+  return convertRegisterTs(register, cutoff);
 }
 
 // ---------------------------------------------------------------------------

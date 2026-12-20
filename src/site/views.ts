@@ -919,9 +919,9 @@ export function renderRankingsPage(dataset: SiteDataset, config: SiteConfig): st
   <div class="rankings-formulas">
     <h2>How each index is calculated</h2>
     <ul>
-      <li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed, falling back to housed positions when no roles exist.</li>
+      <li><strong>Authority</strong>: basis-weighted positions held; for an institution or company, positions held plus roles housed, falling back to housed positions when no role records exist for that entity.</li>
       <li><strong>Proximity</strong>: basis-weighted direct relationships touching the entity.</li>
-      <li><strong>Survival</strong>: years between the earliest and latest dates on touching positions, events and relationships.</li>
+      <li><strong>Survival</strong>: years between the earliest and latest dates on touching positions, events and relationships, rounded to one decimal.</li>
       <li><strong>Brokerage</strong>: distinct layers spanned by the entity and its counterparties.</li>
       <li><strong>Reach</strong>: distinct entities connected through positions, relationships and events.</li>
       <li><strong>Influence</strong>: basis-weighted total over touching positions, relationships, events, contracts and agreements.</li>
