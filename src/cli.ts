@@ -44,8 +44,21 @@ import {
   createGeminiDecisionAdapter,
   createJevDecisionAdapter,
   createLocalDecisionAdapter,
+  createMockDecisionAdapter,
   type DecisionAdapter
 } from './ops/decision.ts';
+import {
+  DEFAULT_PERTURBATION_COUNT,
+  extractBasePairsFromDeployment,
+  formatPerturbationReportJson,
+  formatPerturbationReportMarkdown,
+  generatePerturbationSuite,
+  readPerturbationSuite,
+  runPerturbationBenchmark,
+  writePerturbationSuite,
+  type AdapterBenchmarkPricing,
+  type BenchmarkAdapterEntry
+} from './ops/perturb.ts';
 import { checkFigures, hasFiguresManifest } from './ops/figures.ts';
 import { initDeployment, type InitTemplate } from './ops/init.ts';
 import { loadDeployment, type LoadedDeployment } from './ops/loader.ts';
@@ -80,12 +93,15 @@ const USAGE = [
   '  deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--limit N] [--ids a,b] [--no-wayback]',
   '  deepepisteme slots <dir> <kind:id> [--format json|text]',
   '  deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini|jev|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]',
+  '  deepepisteme perturb generate <dir> --captures <capturesDir> [--count 3000] [--seed 20261220] [--controls N] --out <suite.jsonl>',
+  '  deepepisteme perturb run --suite <suite.jsonl> --adapter <mock|gemini|jev|local> [--concurrency N] [--pricing <file.json>] [--dry-run] [--out <report.json>] [--markdown <report.md>]',
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
   '  deepepisteme release-verify <treeDir|releaseRoot>'
 ].join('\n');
 
 const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
 type AlignAdapterName = 'gemini' | 'jev' | 'local';
+type PerturbBenchmarkAdapterName = 'mock' | 'gemini' | 'jev' | 'local';
 
 type ParsedArgs =
   | { command: 'check'; dir: string }
@@ -152,6 +168,27 @@ type ParsedArgs =
       dryRun: boolean;
       limit?: number;
       ids?: readonly string[];
+    }
+  | {
+      command: 'perturb';
+      subcommand: 'generate';
+      dir: string;
+      captures: string;
+      count: number;
+      seed?: number | string;
+      controls?: number;
+      out: string;
+    }
+  | {
+      command: 'perturb';
+      subcommand: 'run';
+      suite: string;
+      adapters: readonly PerturbBenchmarkAdapterName[];
+      concurrency?: number;
+      pricingFile?: string;
+      dryRun: boolean;
+      outFile?: string;
+      markdownFile?: string;
     };
 
 interface ParsedFlags {
@@ -195,6 +232,13 @@ function parsePositiveInt(text: string | undefined): number | null {
   if (!/^\d+$/.test(text)) return null;
   const value = Number(text);
   return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function parseNonNegativeInt(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 function parseArgs(argv: readonly string[]): ParsedArgs | null {
@@ -257,6 +301,87 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
         dir: targetDir,
         alignments,
         ...(calDir !== undefined ? { calDir } : {})
+      };
+    }
+    return null;
+  }
+
+  if (command === 'perturb') {
+    const subcommand = dir;
+    if (subcommand === 'generate') {
+      const targetDir = rest[0];
+      if (!targetDir || targetDir.startsWith('-')) return null;
+      const flags = parseFlags(
+        rest.slice(1),
+        new Set(['--captures', '--count', '--seed', '--controls', '--out']),
+        new Set()
+      );
+      if (!flags) return null;
+      const captures = flags.values.get('--captures');
+      const out = flags.values.get('--out');
+      if (captures === undefined || out === undefined) return null;
+      const countText = flags.values.get('--count');
+      const count =
+        countText === undefined ? DEFAULT_PERTURBATION_COUNT : parsePositiveInt(countText);
+      if (count === null) return null;
+      const controlsText = flags.values.get('--controls');
+      const controls =
+        controlsText === undefined ? undefined : parseNonNegativeInt(controlsText);
+      if (controls === null) return null;
+      const seedText = flags.values.get('--seed');
+      let seed: number | undefined;
+      if (seedText !== undefined) {
+        const numericSeed = Number(seedText);
+        if (!/^-?\d+$/.test(seedText) || !Number.isSafeInteger(numericSeed)) return null;
+        seed = numericSeed;
+      }
+      return {
+        command: 'perturb',
+        subcommand: 'generate',
+        dir: targetDir,
+        captures,
+        count,
+        ...(seed !== undefined ? { seed } : {}),
+        ...(controls !== undefined ? { controls } : {}),
+        out
+      };
+    }
+    if (subcommand === 'run') {
+      const flags = parseFlags(
+        rest,
+        new Set(['--suite', '--adapter', '--concurrency', '--pricing', '--out', '--markdown']),
+        new Set(['--dry-run'])
+      );
+      if (!flags) return null;
+      const suite = flags.values.get('--suite');
+      const adapterText = flags.values.get('--adapter');
+      if (suite === undefined || adapterText === undefined) return null;
+      const names = adapterText
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (names.length === 0) return null;
+      const known: readonly PerturbBenchmarkAdapterName[] = ['mock', 'gemini', 'jev', 'local'];
+      for (const name of names) {
+        if (!(known as readonly string[]).includes(name)) return null;
+      }
+      const concurrencyText = flags.values.get('--concurrency');
+      const concurrency =
+        concurrencyText === undefined ? undefined : parsePositiveInt(concurrencyText);
+      if (concurrency === null) return null;
+      const pricingFile = flags.values.get('--pricing');
+      const outFile = flags.values.get('--out');
+      const markdownFile = flags.values.get('--markdown');
+      return {
+        command: 'perturb',
+        subcommand: 'run',
+        suite,
+        adapters: names as PerturbBenchmarkAdapterName[],
+        ...(concurrency !== undefined ? { concurrency } : {}),
+        ...(pricingFile !== undefined ? { pricingFile } : {}),
+        dryRun: flags.bools.has('--dry-run'),
+        ...(outFile !== undefined ? { outFile } : {}),
+        ...(markdownFile !== undefined ? { markdownFile } : {})
       };
     }
     return null;
@@ -1490,6 +1615,229 @@ async function runAlign(
   return 0;
 }
 
+async function runPerturbGenerate(
+  dir: string,
+  opts: {
+    captures: string;
+    count: number;
+    seed?: number | string;
+    controls?: number;
+    out: string;
+  }
+): Promise<number> {
+  try {
+    assertOutsideDataDir(resolve(dir), resolve(opts.out));
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 2;
+  }
+
+  const loaded = await tryLoadDeployment(dir, 'perturb');
+  if (!loaded) return 2;
+
+  const capturesDir = resolve(opts.captures);
+  if (!existsSync(capturesDir)) {
+    console.error(`perturb: captures directory ${opts.captures} not found`);
+    return 2;
+  }
+
+  const { engine, register, raw } = loaded;
+  const checked = engine.check(raw, register);
+  if (!checked.ok || !checked.resolved) {
+    reportFindings('perturb', checked.findings);
+    return 1;
+  }
+
+  const startedAt = Date.now();
+  try {
+    const { dataset } = assembleDataset(engine, checked.resolved);
+    const meta = dataset.meta as { datasetHash: string };
+    const basePairs = extractBasePairsFromDeployment({
+      records: dataset as unknown as Readonly<Record<string, readonly unknown[]>>,
+      capturesDir,
+      slotDecomposer: (kind, record) => engine.slots(kind, record)
+    });
+    const suite = generatePerturbationSuite({
+      basePairs,
+      targetCount: opts.count,
+      ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
+      ...(opts.controls !== undefined
+        ? { includeControls: true, controlCount: opts.controls }
+        : {}),
+      datasetHash: meta.datasetHash
+    });
+    writePerturbationSuite(opts.out, suite);
+    const elapsedMs = Date.now() - startedAt;
+    console.log(
+      `  ✓ perturb suite written to ${opts.out}: ${suite.mutationCount} mutation case(s), ${suite.controlCount} control case(s), suite ${suite.suiteHash} in ${elapsedMs}ms`
+    );
+    return 0;
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+}
+
+interface ParsedPricingConfig {
+  flat?: AdapterBenchmarkPricing;
+  byAdapter: Partial<Record<PerturbBenchmarkAdapterName, AdapterBenchmarkPricing>>;
+}
+
+function parsePricingRecord(value: unknown, label: string): AdapterBenchmarkPricing {
+  if (!isLooseRecord(value)) throw new Error(`${label} must be a JSON object`);
+  const out: AdapterBenchmarkPricing = {};
+  const input = value['inputPer1kTokensUsd'];
+  if (input !== undefined) {
+    if (typeof input !== 'number' || !Number.isFinite(input) || input < 0) {
+      throw new Error(`${label}.inputPer1kTokensUsd must be a finite non-negative number`);
+    }
+    out.inputPer1kTokensUsd = input;
+  }
+  const output = value['outputPer1kTokensUsd'];
+  if (output !== undefined) {
+    if (typeof output !== 'number' || !Number.isFinite(output) || output < 0) {
+      throw new Error(`${label}.outputPer1kTokensUsd must be a finite non-negative number`);
+    }
+    out.outputPer1kTokensUsd = output;
+  }
+  const per1kSlots = value['per1kSlotsUsd'];
+  if (per1kSlots !== undefined) {
+    if (typeof per1kSlots !== 'number' || !Number.isFinite(per1kSlots) || per1kSlots < 0) {
+      throw new Error(`${label}.per1kSlotsUsd must be a finite non-negative number`);
+    }
+    out.per1kSlotsUsd = per1kSlots;
+  }
+  const outputTokens = value['outputTokensPerSlot'];
+  if (outputTokens !== undefined) {
+    if (typeof outputTokens !== 'number' || !Number.isFinite(outputTokens) || outputTokens < 0) {
+      throw new Error(`${label}.outputTokensPerSlot must be a finite non-negative number`);
+    }
+    out.outputTokensPerSlot = outputTokens;
+  }
+  return out;
+}
+
+function parsePricingConfig(value: unknown): ParsedPricingConfig {
+  if (!isLooseRecord(value)) throw new Error('pricing file must hold a JSON object');
+  const pricingKeys = [
+    'inputPer1kTokensUsd',
+    'outputPer1kTokensUsd',
+    'per1kSlotsUsd',
+    'outputTokensPerSlot'
+  ];
+  if (Object.keys(value).some((key) => pricingKeys.includes(key))) {
+    return { flat: parsePricingRecord(value, 'pricing'), byAdapter: {} };
+  }
+  const byAdapter: Partial<Record<PerturbBenchmarkAdapterName, AdapterBenchmarkPricing>> = {};
+  const known: readonly PerturbBenchmarkAdapterName[] = ['mock', 'gemini', 'jev', 'local'];
+  for (const name of known) {
+    const rawPricing = value[name];
+    if (rawPricing === undefined) continue;
+    byAdapter[name] = parsePricingRecord(rawPricing, `pricing.${name}`);
+  }
+  return { byAdapter };
+}
+
+function createPerturbBenchmarkAdapter(name: PerturbBenchmarkAdapterName): DecisionAdapter {
+  if (name === 'mock') return createMockDecisionAdapter();
+  if (name === 'gemini') return createGeminiDecisionAdapter();
+  if (name === 'jev') return createJevDecisionAdapter();
+  return createLocalDecisionAdapter();
+}
+
+async function runPerturbRun(opts: {
+  suite: string;
+  adapters: readonly PerturbBenchmarkAdapterName[];
+  concurrency?: number;
+  pricingFile?: string;
+  dryRun: boolean;
+  outFile?: string;
+  markdownFile?: string;
+}): Promise<number> {
+  const suitePath = resolve(opts.suite);
+  if (!existsSync(suitePath)) {
+    console.error(`perturb: suite file ${opts.suite} not found`);
+    return 2;
+  }
+  let suite;
+  try {
+    suite = readPerturbationSuite(suitePath);
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  let pricingConfig: ParsedPricingConfig | undefined;
+  if (opts.pricingFile !== undefined) {
+    const pricingPath = resolve(opts.pricingFile);
+    if (!existsSync(pricingPath)) {
+      console.error(`perturb: pricing file ${opts.pricingFile} not found`);
+      return 2;
+    }
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(pricingPath, 'utf8'));
+      pricingConfig = parsePricingConfig(parsed);
+    } catch (err) {
+      console.error(`perturb: cannot read pricing ${opts.pricingFile}: ${errorMessage(err)}`);
+      return 2;
+    }
+  }
+
+  const adapterEntries: BenchmarkAdapterEntry[] = [];
+  for (const name of opts.adapters) {
+    const adapter = createPerturbBenchmarkAdapter(name);
+    let pricing: AdapterBenchmarkPricing | undefined;
+    if (pricingConfig !== undefined) {
+      pricing =
+        pricingConfig.flat !== undefined
+          ? pricingConfig.flat
+          : pricingConfig.byAdapter[name];
+    }
+    adapterEntries.push({ adapter, ...(pricing !== undefined ? { pricing } : {}) });
+  }
+
+  let report;
+  try {
+    report = await runPerturbationBenchmark({
+      suite,
+      adapters: adapterEntries,
+      ...(opts.concurrency !== undefined ? { concurrency: opts.concurrency } : {}),
+      ...(opts.dryRun ? { dryRun: true } : {})
+    });
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  try {
+    if (opts.outFile !== undefined) {
+      const outPath = resolve(opts.outFile);
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, formatPerturbationReportJson(report), 'utf8');
+    }
+    if (opts.markdownFile !== undefined) {
+      const markdownPath = resolve(opts.markdownFile);
+      mkdirSync(dirname(markdownPath), { recursive: true });
+      writeFileSync(markdownPath, formatPerturbationReportMarkdown(report), 'utf8');
+    }
+  } catch (err) {
+    console.error(`perturb: ${errorMessage(err)}`);
+    return 1;
+  }
+
+  if (opts.outFile === undefined && opts.markdownFile === undefined) {
+    process.stdout.write(formatPerturbationReportMarkdown(report));
+  } else {
+    console.log(
+      `  ✓ perturb run (${report.dryRun ? 'dry-run' : 'live'}): ${report.adapters.length} adapter(s), ${report.totalCases} case(s), suite ${report.suiteHash}`
+    );
+  }
+
+  if (report.dryRun) return 0;
+  const failed = report.adapters.some((result) => result.disqualified || !result.passedBars);
+  return failed ? 1 : 0;
+}
+
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed) {
@@ -1578,6 +1926,25 @@ async function main(): Promise<number> {
         ...(parsed.policyFile !== undefined ? { policyFile: parsed.policyFile } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
         ...(parsed.ids !== undefined ? { ids: parsed.ids } : {})
+      });
+    case 'perturb':
+      if (parsed.subcommand === 'generate') {
+        return runPerturbGenerate(parsed.dir, {
+          captures: parsed.captures,
+          count: parsed.count,
+          ...(parsed.seed !== undefined ? { seed: parsed.seed } : {}),
+          ...(parsed.controls !== undefined ? { controls: parsed.controls } : {}),
+          out: parsed.out
+        });
+      }
+      return runPerturbRun({
+        suite: parsed.suite,
+        adapters: parsed.adapters,
+        ...(parsed.concurrency !== undefined ? { concurrency: parsed.concurrency } : {}),
+        ...(parsed.pricingFile !== undefined ? { pricingFile: parsed.pricingFile } : {}),
+        dryRun: parsed.dryRun,
+        ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
+        ...(parsed.markdownFile !== undefined ? { markdownFile: parsed.markdownFile } : {})
       });
   }
 }
