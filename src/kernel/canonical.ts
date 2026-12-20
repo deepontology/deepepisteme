@@ -22,6 +22,13 @@
  * is a programming error and throws.
  */
 import { createHash } from 'node:crypto';
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustCanonicalHash,
+  rustCanonicalProject,
+  useRustBackend
+} from './bridge.ts';
 
 /** Fixed stand-in for `meta.generated` in every projection. */
 export const CANONICAL_GENERATED = '1970-01-01T00:00:00.000Z';
@@ -94,7 +101,7 @@ function withCanonicalMeta(copy: Record<string, unknown>): void {
  * wall-clock timestamp replaced, keys deep-sorted. The input is not modified.
  * `meta.datasetHash` is kept, so canonical bytes can carry their own hash.
  */
-export function project(dataset: unknown, opts?: CanonicalOptions): unknown {
+function projectTs(dataset: unknown, opts?: CanonicalOptions): unknown {
   const copy = structuredClone(dataset) as Record<string, unknown>;
   for (const path of opts?.drop ?? []) dropAt(copy, parsePath(path), 0);
   withCanonicalMeta(copy);
@@ -102,8 +109,8 @@ export function project(dataset: unknown, opts?: CanonicalOptions): unknown {
 }
 
 /** sha256 hex of the projection, with its self-referential hash removed. */
-export function hash(dataset: unknown, opts?: CanonicalOptions): string {
-  const projection = structuredClone(project(dataset, opts)) as Record<string, unknown>;
+function hashTs(dataset: unknown, opts?: CanonicalOptions): string {
+  const projection = structuredClone(projectTs(dataset, opts)) as Record<string, unknown>;
   const meta = projection.meta;
   if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
     delete (meta as Record<string, unknown>).datasetHash;
@@ -111,4 +118,35 @@ export function hash(dataset: unknown, opts?: CanonicalOptions): string {
   return createHash('sha256')
     .update(JSON.stringify(projection, null, 2) + '\n')
     .digest('hex');
+}
+
+function validateDropPaths(opts?: CanonicalOptions): readonly string[] {
+  const drops = opts?.drop ?? [];
+  for (const path of drops) parsePath(path);
+  return drops;
+}
+
+export function project(dataset: unknown, opts?: CanonicalOptions): unknown {
+  const drops = validateDropPaths(opts);
+  if (dataset !== undefined && dataset !== null && useRustBackend()) {
+    const rust = rustCanonicalProject(dataset, drops);
+    if (rust !== null) {
+      const value = JSON.parse(rust) as unknown;
+      if (isShadowMode()) assertShadowParity('canonical.project', value, projectTs(dataset, opts));
+      return value;
+    }
+  }
+  return projectTs(dataset, opts);
+}
+
+export function hash(dataset: unknown, opts?: CanonicalOptions): string {
+  const drops = validateDropPaths(opts);
+  if (dataset !== undefined && dataset !== null && useRustBackend()) {
+    const rust = rustCanonicalHash(dataset, drops);
+    if (rust !== null) {
+      if (isShadowMode()) assertShadowParity('canonical.hash', rust, hashTs(dataset, opts));
+      return rust;
+    }
+  }
+  return hashTs(dataset, opts);
 }

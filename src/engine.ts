@@ -71,6 +71,15 @@ import {
   type Rule,
   type RuleContext
 } from './kernel/rules.ts';
+import {
+  assertShadowParity,
+  isShadowMode,
+  rustResolveBatch,
+  rustRunKernelRules,
+  useRustBackend,
+  type ResolveBatchOutput,
+  type RustConvertedExceptions
+} from './kernel/bridge.ts';
 import { createSplicer, type Splicer } from './kernel/splicer.ts';
 import { hash as canonicalHash, project as canonicalProject, type CanonicalOptions } from './kernel/canonical.ts';
 import { createMatcher, type MatchEntity, type Matcher, type MatcherOptions } from './atlas/match.ts';
@@ -804,7 +813,7 @@ export function createEngine(deployment: Deployment): Engine {
    * is a finding (V15), not a thrown error: the record keeps its place with
    * the unknown interval as its span.
    */
-  function resolve(records: ParsedDataset, register?: ExceptionRegister): ResolvedDataset {
+  function resolveTs(records: ParsedDataset, register?: ExceptionRegister): ResolvedDataset {
     const index = new Map<string, { kind: string; record: { id: string } }>();
     const basis = new Map<string, BasisValue>();
     for (const [kind, list] of Object.entries(records)) {
@@ -913,6 +922,140 @@ export function createEngine(deployment: Deployment): Engine {
     };
   }
 
+  const CONFIDENCE_VALUES = new Set(['A', 'B', 'C', 'D']);
+  const VERIFICATION_VALUES = new Set(['unflagged', 'verified', 'needs-primary-source', 'disputed']);
+  const BASIS_ENUM_VALUES = new Set(['documented', 'reported', 'inferred', 'unsubstantiated']);
+
+  function buildResolveBatchInput(
+    records: ParsedDataset,
+    register: ExceptionRegister | undefined
+  ): Record<string, unknown> | null {
+    const sources: Array<{ id: string; date: string | null }> = [];
+    for (const source of (records.source ?? []) as unknown as Array<Record<string, unknown>>) {
+      if (!source || typeof source.id !== 'string') continue;
+      sources.push({ id: source.id, date: typeof source.date === 'string' ? source.date : null });
+    }
+
+    const claims: Array<Record<string, unknown>> = [];
+    for (const [kind, list] of Object.entries(records)) {
+      if (!claimKinds.has(kind)) continue;
+      for (const record of list) {
+        const r = record as unknown as {
+          id?: unknown;
+          confidence?: unknown;
+          verification?: unknown;
+          basis?: unknown;
+        };
+        if (typeof r.id !== 'string') return null;
+        if (r.confidence !== undefined && r.confidence !== null && !CONFIDENCE_VALUES.has(r.confidence as string)) {
+          return null;
+        }
+        if (
+          r.verification !== undefined &&
+          r.verification !== null &&
+          !VERIFICATION_VALUES.has(r.verification as string)
+        ) {
+          return null;
+        }
+        if (r.basis !== undefined && r.basis !== null && !BASIS_ENUM_VALUES.has(r.basis as string)) return null;
+        claims.push({
+          kind,
+          id: r.id,
+          confidence: r.confidence ?? undefined,
+          verification: r.verification ?? undefined,
+          basis: r.basis ?? undefined
+        });
+      }
+    }
+
+    const dated: Array<Record<string, unknown>> = [];
+    for (const def of [...kindMap.values()].filter((k) => k.dated)) {
+      const datedSpec = def.dated as DatedKindSpec;
+      for (const record of (records[def.kind] ?? []) as unknown as Array<Record<string, unknown>>) {
+        const spec = datedSpec.spec(record);
+        if (spec.start !== undefined && spec.start !== null && typeof spec.start !== 'string') return null;
+        if (spec.end !== undefined && spec.end !== null && typeof spec.end !== 'string') return null;
+        dated.push({
+          kind: def.kind,
+          id: typeof record.id === 'string' ? record.id : '',
+          start: spec.start ?? null,
+          end: spec.end ?? null,
+          allowEnvelopeTrim: datedSpec.allowEnvelopeTrim ? datedSpec.allowEnvelopeTrim(record) : false,
+          settled: Boolean(datedSpec.settled),
+          sources: Array.isArray(record.sources)
+            ? record.sources.filter((sourceId): sourceId is string => typeof sourceId === 'string')
+            : []
+        });
+      }
+    }
+
+    return {
+      time: deployment.time,
+      sources,
+      claims,
+      dated,
+      ...(register !== undefined ? { register } : {})
+    };
+  }
+
+  function convertedFromRustWire(wire: RustConvertedExceptions, register: ExceptionRegister | undefined): ConvertedExceptions {
+    if (
+      !register &&
+      wire.emptySources.length === 0 &&
+      wire.basisOverrides.length === 0 &&
+      wire.gradeAPrimary.length === 0 &&
+      wire.expired.length === 0
+    ) {
+      return NO_EXCEPTIONS;
+    }
+    return Object.freeze({
+      emptySources: Object.freeze(new Set(wire.emptySources)) as ReadonlySet<string>,
+      basisOverrides: Object.freeze(new Set(wire.basisOverrides)) as ReadonlySet<string>,
+      gradeAPrimary: Object.freeze(new Set(wire.gradeAPrimary)) as ReadonlySet<string>,
+      expired: Object.freeze(wire.expired.map((entry) => ({ ...entry }))) as readonly ConvertedExceptions['expired'][number][]
+    }) as ConvertedExceptions;
+  }
+
+  function resolvedFromRust(
+    records: ParsedDataset,
+    out: ResolveBatchOutput,
+    register: ExceptionRegister | undefined
+  ): ResolvedDataset {
+    const index = new Map<string, { kind: string; record: { id: string } }>();
+    for (const [kind, list] of Object.entries(records)) {
+      for (const record of list) {
+        const key = `${kind}:${record.id}`;
+        if (!index.has(key)) index.set(key, { kind, record });
+      }
+    }
+    return {
+      records,
+      intervals: new Map(out.intervals as Array<[string, ResolvedInterval]>),
+      basis: new Map(out.basis as Array<[string, BasisValue]>),
+      index,
+      exceptions: convertedFromRustWire(out.exceptions, register),
+      findings: out.findings
+    };
+  }
+
+  function resolve(records: ParsedDataset, register?: ExceptionRegister): ResolvedDataset {
+    if (useRustBackend()) {
+      const input = buildResolveBatchInput(records, register);
+      if (input !== null) {
+        const rustOut = rustResolveBatch(input);
+        if (rustOut !== null) {
+          if (isShadowMode()) {
+            const ts = resolveTs(records, register);
+            assertShadowParity('engine.resolve', resolvedFromRust(records, rustOut, register), ts);
+            return ts;
+          }
+          return resolvedFromRust(records, rustOut, register);
+        }
+      }
+    }
+    return resolveTs(records, register);
+  }
+
   /**
    * Stage 3. Every rule in register order over the resolved dataset. A rule
    * that throws is a bug in the rule, not a finding about the data, so it is
@@ -939,6 +1082,37 @@ export function createEngine(deployment: Deployment): Engine {
       verifiedExceptions: options?.verifiedExceptions,
       resolved: { index: resolved.index, basis: resolved.basis, intervals: resolved.intervals, cutoff: time.cutoff }
     };
+    if (useRustBackend()) {
+      const kernelRuleSet = new Set<Rule>(KERNEL_RULES);
+      const kernelSelected = selected.filter((rule) => kernelRuleSet.has(rule));
+      if (kernelSelected.length > 0) {
+        const rustFindings = rustRunKernelRules(
+          ctx,
+          kernelSelected.map((rule) => rule.id)
+        );
+        if (rustFindings !== null) {
+          const findings: Finding[] = [];
+          let kernelEmitted = false;
+          for (const rule of selected) {
+            if (kernelRuleSet.has(rule)) {
+              if (!kernelEmitted) {
+                findings.push(...rustFindings);
+                kernelEmitted = true;
+              }
+              continue;
+            }
+            findings.push(...rule.run(ctx));
+          }
+          if (isShadowMode()) {
+            const tsFindings: Finding[] = [];
+            for (const rule of selected) tsFindings.push(...rule.run(ctx));
+            assertShadowParity('engine.validate', findings, tsFindings);
+            return tsFindings;
+          }
+          return findings;
+        }
+      }
+    }
     const findings: Finding[] = [];
     for (const rule of selected) findings.push(...rule.run(ctx));
     return findings;
