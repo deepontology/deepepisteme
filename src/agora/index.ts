@@ -11,3 +11,4 @@
 
 export * from './register.ts';
 export * from './governance.ts';
+export * from './agent-intake.ts';
