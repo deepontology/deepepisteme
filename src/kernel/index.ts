@@ -12,6 +12,7 @@ export * from './envelope.ts';
 export * from './review.ts';
 export * from './kinds.ts';
 export * from './evidence.ts';
+export * from './alignment.ts';
 export * from './rules.ts';
 export * from './canonical.ts';
 export * from './splicer.ts';

@@ -17,6 +17,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use deepepisteme_kernel::canonical;
+use deepepisteme_kernel::core::alignment::{
+    check_alignment_span_entries, checkable_slots_from_json_value, derive_record_verdict,
+    verdicts_from_json_value,
+};
 use deepepisteme_kernel::core::basis::{
     derive_basis, is_basis_upgrade, Basis, Confidence, Verification,
 };
@@ -541,6 +545,30 @@ fn handle_request(request: &Value) -> Result<Value, String> {
             }
         }
 
+        // -- alignment ------------------------------------------------------
+        "derive_record_verdict" => {
+            let payload = request
+                .get("slots")
+                .or_else(|| request.get("verdicts"))
+                .or_else(|| request.get("alignment"))
+                .ok_or_else(|| "missing argument \"slots\"".to_string())?;
+            let verdicts = verdicts_from_json_value(payload)?;
+            to_value(&derive_record_verdict(&verdicts))
+        }
+        "check_alignment_span" => {
+            let capture_hex = required_str(request, "captureHex")?;
+            let capture_bytes = hex::decode(capture_hex)
+                .map_err(|error| format!("invalid \"captureHex\": {error}"))?;
+            let payload = request
+                .get("alignment")
+                .or_else(|| request.get("line"))
+                .or_else(|| request.get("slots"))
+                .ok_or_else(|| "missing argument \"alignment\"".to_string())?;
+            let slots = checkable_slots_from_json_value(payload)?;
+            let result = check_alignment_span_entries(&slots, &capture_bytes);
+            to_value(&result)
+        }
+
         // -- kernel rules ---------------------------------------------------
         "run_kernel_rules" => {
             let ctx: RuleContextInput =
@@ -568,6 +596,7 @@ fn handle_request(request: &Value) -> Result<Value, String> {
                 "basis": pairs_to_object(resolved.basis)?,
                 "exceptions": to_value(&resolved.exceptions)?,
                 "findings": to_value(&resolved.findings)?,
+                "independentOrigins": pairs_to_object(resolved.independent_origins)?,
             }))
         }
 

@@ -93,7 +93,8 @@ const DERIVED_SOURCE_FIELDS: ReadonlySet<string> = new Set([
   'interval',
   'restsOnOrigins',
   'encyclopediaOnly',
-  'origins'
+  'origins',
+  'independentOrigins'
 ]);
 
 const STANDARD_CSV_ENVELOPE_COLUMNS = [
@@ -556,7 +557,10 @@ export function createPublish(ctx: PublishContext): Publish {
           : typeof record.origins === 'number'
             ? record.origins
             : null,
-      encyclopedia_only: record.encyclopediaOnly === true
+      encyclopedia_only: record.encyclopediaOnly === true,
+      ...(typeof record.independentOrigins === 'number'
+        ? { independent_origins: record.independentOrigins }
+        : {})
     };
   }
 

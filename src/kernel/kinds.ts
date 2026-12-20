@@ -29,6 +29,7 @@ import {
 } from './envelope.ts';
 import { DisputeSchema, type ReviewSchema } from './review.ts';
 import { TranslatedBy } from './translation.ts';
+import type { AlignmentSlot } from './alignment.ts';
 
 /** The deployment values the kernel schemas validate against. */
 export interface KindLiterals {
@@ -83,6 +84,12 @@ export interface KindDefinition {
    * kinds whose schema carries refinements of its own.
    */
   afterEnvelope?: (schema: z.ZodType) => z.ZodType;
+  /**
+   * Optional alignment slots hook for a deployment kind. When absent, the
+   * engine falls back to the built-in deterministic slots for its built-in
+   * kinds and returns an empty list for any other kind.
+   */
+  slots?: (record: Record<string, unknown>) => AlignmentSlot[];
 }
 
 /** The kinds this slice registers, in the order parse() returns them. */

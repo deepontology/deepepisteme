@@ -16,11 +16,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::core::alignment::{
+    check_alignment_span_entries, format_js_number, AlignmentRecord, CheckableSlot,
+};
+pub use crate::core::alignment::{check_v35_alignment, v35_flags};
 use crate::core::basis::{derive_basis, is_basis_upgrade, Basis, Confidence, Verification};
 use crate::core::envelope::{
     basis_override_gaps, basis_override_pair, missing_source_citation, BasisOverrideInput,
 };
 use crate::exceptions::{ConvertedExceptions, RecordRef};
+use crate::origins::{count_lineage_entries, count_origins, EvidenceLike};
 
 /// Finding severity. Serialises lowercase: `"error"`, `"warning"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -60,11 +65,12 @@ pub struct KernelRuleMeta {
     pub needs: &'static str,
 }
 
-/// Register order of the four kernel rules (`V12`, `V25`, `V27`, `V33`).
-pub const KERNEL_RULE_IDS: [&str; 4] = ["V12", "V25", "V27", "V33"];
+/// Register order of the seven kernel rules (`V12`, `V25`, `V27`, `V33`,
+/// `V26`, `V34`, `V35`).
+pub const KERNEL_RULE_IDS: [&str; 7] = ["V12", "V25", "V27", "V33", "V26", "V34", "V35"];
 
 /// The kernel rules in register order, with exact TS metadata.
-pub const KERNEL_RULES: [KernelRuleMeta; 4] = [
+pub const KERNEL_RULES: [KernelRuleMeta; 7] = [
     KernelRuleMeta {
         id: "V12",
         title: "Every claim record cites at least one source, or is a live exception",
@@ -91,6 +97,27 @@ pub const KERNEL_RULES: [KernelRuleMeta; 4] = [
         title: "A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)",
         layer: "kernel",
         severity: Severity::Error,
+        needs: "parsed",
+    },
+    KernelRuleMeta {
+        id: "V26",
+        title: "Multi-source corroboration matches computed independent origin count from evidence lineage",
+        layer: "kernel",
+        severity: Severity::Warning,
+        needs: "resolved",
+    },
+    KernelRuleMeta {
+        id: "V34",
+        title: "Alignment spans match the captured source bytes",
+        layer: "kernel",
+        severity: Severity::Warning,
+        needs: "parsed",
+    },
+    KernelRuleMeta {
+        id: "V35",
+        title: "Contradicted alignment findings are flagged for human review",
+        layer: "kernel",
+        severity: Severity::Warning,
         needs: "parsed",
     },
 ];
@@ -325,7 +352,7 @@ pub fn check_v33_record(
 // ---------------------------------------------------------------------------
 
 /// Input context for running kernel validation rules over parsed JSON records.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuleContextInput {
     pub records: Map<String, Value>,
@@ -336,6 +363,12 @@ pub struct RuleContextInput {
     pub source_required_kinds: Option<BTreeSet<String>>,
     #[serde(alias = "verified_exceptions")]
     pub verified_exceptions: Option<BTreeSet<String>>,
+    #[serde(default, alias = "independent_origins")]
+    pub independent_origins: Option<BTreeMap<String, usize>>,
+    #[serde(default)]
+    pub alignments: Vec<AlignmentRecord>,
+    #[serde(default)]
+    pub captures: Option<BTreeMap<String, String>>,
 }
 
 fn id_of(record: &Value) -> &str {
@@ -670,8 +703,223 @@ pub fn run_v33(ctx: &RuleContextInput) -> Vec<Finding> {
     findings
 }
 
-/// Run kernel rules `[V12, V25, V27, V33]` in register order, optionally
-/// filtered to rule IDs present in `only`.
+/// Pure V26 predicates over the decoded values the rule reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct V26Checks {
+    pub declared_exceeds_computed: bool,
+    pub corroborated_collapses: bool,
+    pub lineage_collapses: bool,
+}
+
+/// The pure V26 decision table: no flag fires when the computed count is
+/// absent, and each flag corresponds to one warning sentence.
+pub fn v26_checks(
+    declared_independence: Option<f64>,
+    relation: Option<&str>,
+    computed: Option<usize>,
+    lineage_entries: usize,
+) -> V26Checks {
+    let Some(computed) = computed else {
+        return V26Checks::default();
+    };
+    let declared_exceeds_computed = declared_independence.is_some_and(|d| d > computed as f64);
+    let corroborated_collapses = relation == Some("corroborated-report") && computed < 2;
+    let lineage_collapses = !corroborated_collapses
+        && declared_independence.is_none()
+        && relation.is_none()
+        && computed == 1
+        && lineage_entries >= 2;
+    V26Checks {
+        declared_exceeds_computed,
+        corroborated_collapses,
+        lineage_collapses,
+    }
+}
+
+fn evidence_of_record(record: &Value) -> Option<Vec<EvidenceLike>> {
+    let evidence = record.as_object()?.get("evidence")?;
+    let Value::Array(items) = evidence else {
+        return None;
+    };
+    let mut entries = Vec::with_capacity(items.len());
+    for item in items {
+        entries.push(serde_json::from_value::<EvidenceLike>(item.clone()).ok()?);
+    }
+    Some(entries)
+}
+
+fn v26_finding(kind: &str, id: &str, message: String) -> Finding {
+    Finding {
+        rule: "V26".to_string(),
+        severity: Severity::Warning,
+        record: Some(RecordRef {
+            kind: kind.to_string(),
+            id: id.to_string(),
+        }),
+        message,
+    }
+}
+
+/// Pure single-record V26 check. `independent_origins` is the precomputed
+/// `kind:id` count when the runner supplied one; otherwise the count is
+/// computed from the record's evidence lineage.
+pub fn check_v26_record(
+    kind: &str,
+    id: &str,
+    record: &Value,
+    independent_origins: Option<usize>,
+) -> Vec<Finding> {
+    let evidence = evidence_of_record(record);
+    let Some(computed) = independent_origins.or_else(|| count_origins(evidence.as_deref())) else {
+        return Vec::new();
+    };
+    let declared_independence = record
+        .as_object()
+        .and_then(|object| object.get("independence"))
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite());
+    let relation = str_field(record, "source_relation");
+    let lineage_entries = if computed == 1 {
+        count_lineage_entries(evidence.as_deref())
+    } else {
+        0
+    };
+    let checks = v26_checks(
+        declared_independence,
+        relation,
+        Some(computed),
+        lineage_entries,
+    );
+    let mut findings = Vec::new();
+    if checks.declared_exceeds_computed {
+        let declared = declared_independence.unwrap_or(0.0);
+        findings.push(v26_finding(
+            kind,
+            id,
+            format!(
+                "declared independence {} exceeds computed independentOrigins {} from evidence lineage (V26)",
+                format_js_number(declared),
+                computed
+            ),
+        ));
+    }
+    if checks.corroborated_collapses {
+        findings.push(v26_finding(
+            kind,
+            id,
+            format!(
+                "source_relation \"corroborated-report\" collapses to {} independent origin(s) from evidence lineage (V26)",
+                computed
+            ),
+        ));
+    } else if checks.lineage_collapses {
+        findings.push(v26_finding(
+            kind,
+            id,
+            format!(
+                "{} evidence entries with lineage collapse to 1 independent origin (V26)",
+                lineage_entries
+            ),
+        ));
+    }
+    findings
+}
+
+/// V26: declared independence and corroborated-report claims agree with the
+/// origin count computed from evidence lineage.
+pub fn run_v26(ctx: &RuleContextInput) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (kind, value) in &ctx.records {
+        if !ctx.claim_kinds.contains(kind) {
+            continue;
+        }
+        let Some(rows) = value.as_array() else {
+            continue;
+        };
+        for record in rows {
+            let id = id_of(record);
+            let key = format!("{kind}:{id}");
+            let supplied = ctx
+                .independent_origins
+                .as_ref()
+                .and_then(|map| map.get(&key))
+                .copied();
+            findings.extend(check_v26_record(kind, id, record, supplied));
+        }
+    }
+    findings
+}
+
+fn v34_warning(alignment: &AlignmentRecord, message: String) -> Finding {
+    Finding {
+        rule: "V34".to_string(),
+        severity: Severity::Warning,
+        record: Some(alignment.record.clone()),
+        message,
+    }
+}
+
+/// V34: alignment spans match the captured source bytes, and every referenced
+/// capture must be supplied for verification.
+pub fn run_v34(ctx: &RuleContextInput) -> Vec<Finding> {
+    if ctx.alignments.is_empty() {
+        return Vec::new();
+    }
+    let mut findings = Vec::new();
+    for alignment in &ctx.alignments {
+        let has_span = alignment.slots.iter().any(|slot| slot.span.is_some());
+        if has_span {
+            let capture = ctx
+                .captures
+                .as_ref()
+                .and_then(|captures| captures.get(&alignment.capture_hash))
+                .and_then(|encoded| hex::decode(encoded).ok());
+            match capture {
+                None => findings.push(v34_warning(
+                    alignment,
+                    format!(
+                        "alignment {}: capture {} not provided for span verification (V34)",
+                        alignment.id, alignment.capture_hash
+                    ),
+                )),
+                Some(bytes) => {
+                    let slots: Vec<CheckableSlot> =
+                        alignment.slots.iter().map(CheckableSlot::from).collect();
+                    let checked = check_alignment_span_entries(&slots, &bytes);
+                    for issue in checked.issues {
+                        findings.push(v34_warning(
+                            alignment,
+                            format!("alignment {} {} (V34)", alignment.id, issue.message),
+                        ));
+                    }
+                }
+            }
+        }
+        for slot in &alignment.slots {
+            if slot.span.is_none() && slot.flag.as_deref() == Some("span-not-found") {
+                findings.push(v34_warning(
+                    alignment,
+                    format!(
+                        "alignment {} slot \"{}\": flagged span-not-found (V34)",
+                        alignment.id, slot.slot
+                    ),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+/// V35: contradicted alignment findings are flagged for human review.
+pub fn run_v35(ctx: &RuleContextInput) -> Vec<Finding> {
+    if ctx.alignments.is_empty() {
+        return Vec::new();
+    }
+    ctx.alignments.iter().filter_map(check_v35_alignment).collect()
+}
+
+/// Run kernel rules `[V12, V25, V27, V33, V26, V34, V35]` in register order,
+/// optionally filtered to rule IDs present in `only`.
 pub fn run_kernel_rules(ctx: &RuleContextInput, only: Option<&[String]>) -> Vec<Finding> {
     let should_run = |rule_id: &str| -> bool {
         match only {
@@ -693,12 +941,22 @@ pub fn run_kernel_rules(ctx: &RuleContextInput, only: Option<&[String]>) -> Vec<
     if should_run("V33") {
         findings.extend(run_v33(ctx));
     }
+    if should_run("V26") {
+        findings.extend(run_v26(ctx));
+    }
+    if should_run("V34") {
+        findings.extend(run_v34(ctx));
+    }
+    if should_run("V35") {
+        findings.extend(run_v35(ctx));
+    }
     findings
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::alignment::{AlignmentSpan, AlignmentVerdict, SlotAlignmentResult};
     use crate::core::envelope::REQUIRED_SOURCE_KINDS;
     use crate::exceptions::{
         convert_register, end_of_day_ms, BasisOverrideEntry, ExceptionRegister,
@@ -734,6 +992,9 @@ mod tests {
             claim_kinds,
             source_required_kinds: None,
             verified_exceptions: None,
+            independent_origins: None,
+            alignments: Vec::new(),
+            captures: None,
         }
     }
 
@@ -756,14 +1017,37 @@ mod tests {
     #[test]
     fn kernel_rules_register_metadata() {
         let ids: Vec<&str> = KERNEL_RULES.iter().map(|r| r.id).collect();
-        assert_eq!(ids, vec!["V12", "V25", "V27", "V33"]);
-        assert_eq!(KERNEL_RULE_IDS, ["V12", "V25", "V27", "V33"]);
-        assert!(KERNEL_RULES
-            .iter()
-            .all(|r| r.layer == "kernel" && r.severity == Severity::Error && r.needs == "parsed"));
         assert_eq!(
-            KERNEL_RULES[3].title,
-            "A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)"
+            ids,
+            vec!["V12", "V25", "V27", "V33", "V26", "V34", "V35"]
+        );
+        assert_eq!(
+            KERNEL_RULE_IDS,
+            ["V12", "V25", "V27", "V33", "V26", "V34", "V35"]
+        );
+        assert!(KERNEL_RULES.iter().all(|r| r.layer == "kernel"));
+        for rule in &KERNEL_RULES[..4] {
+            assert_eq!(rule.severity, Severity::Error);
+            assert_eq!(rule.needs, "parsed");
+        }
+        assert_eq!(KERNEL_RULES[3].title, "A record marked verified carries a desk-stamped source-check review record (role label, not authenticated identity)");
+        assert_eq!(KERNEL_RULES[4].severity, Severity::Warning);
+        assert_eq!(KERNEL_RULES[4].needs, "resolved");
+        assert_eq!(
+            KERNEL_RULES[4].title,
+            "Multi-source corroboration matches computed independent origin count from evidence lineage"
+        );
+        assert_eq!(KERNEL_RULES[5].severity, Severity::Warning);
+        assert_eq!(KERNEL_RULES[5].needs, "parsed");
+        assert_eq!(
+            KERNEL_RULES[5].title,
+            "Alignment spans match the captured source bytes"
+        );
+        assert_eq!(KERNEL_RULES[6].severity, Severity::Warning);
+        assert_eq!(KERNEL_RULES[6].needs, "parsed");
+        assert_eq!(
+            KERNEL_RULES[6].title,
+            "Contradicted alignment findings are flagged for human review"
         );
     }
 
@@ -1695,6 +1979,445 @@ mod tests {
         );
         assert_eq!(ov_findings.len(), 4);
         assert!(ov_findings.iter().all(|f| f.severity == Severity::Error));
+    }
+
+    // -- V26 ---------------------------------------------------------------
+
+    fn wire_copy(publisher: &str, url: &str) -> Value {
+        json!({ "lineage": [{ "publisher": publisher, "url": url }] })
+    }
+
+    #[test]
+    fn v26_declared_relation_and_lineage_warnings() {
+        let ctx = make_context(
+            vec![
+                (
+                    "position",
+                    json!([
+                        {
+                            "id": "v26-declared",
+                            "sources": ["s-1"],
+                            "independence": 3,
+                            "evidence": [
+                                wire_copy("Wire News Service", "https://wire.example/a"),
+                                wire_copy("wire news service", "https://wire.example/b"),
+                                wire_copy("Wire News Service", "https://WWW.Wire.Example/c")
+                            ]
+                        },
+                        {
+                            "id": "v26-declared-float",
+                            "sources": ["s-1"],
+                            "independence": 2.5,
+                            "evidence": [
+                                wire_copy("Wire News Service", "https://wire.example/a"),
+                                wire_copy("wire news service", "https://wire.example/b")
+                            ]
+                        },
+                        {
+                            "id": "v26-corroborated",
+                            "sources": ["s-1", "s-2"],
+                            "source_relation": "corroborated-report",
+                            "evidence": [
+                                wire_copy("Wire News Service", "https://wire.example/a"),
+                                wire_copy("wire news service", "https://wire.example/b")
+                            ]
+                        },
+                        {
+                            "id": "v26-lineage",
+                            "sources": ["s-1", "s-2", "s-3"],
+                            "evidence": [
+                                wire_copy("Wire News Service", "https://wire.example/a"),
+                                wire_copy("wire news service", "https://wire.example/b"),
+                                wire_copy("Wire News Service", "https://WWW.Wire.Example/c")
+                            ]
+                        },
+                        {
+                            "id": "v26-distinct",
+                            "sources": ["s-1", "s-2"],
+                            "evidence": [
+                                wire_copy("Alpha News", "https://alpha.example/a"),
+                                wire_copy("Beta News", "https://beta.example/b")
+                            ]
+                        },
+                        {
+                            "id": "v26-override",
+                            "sources": ["s-1", "s-2"],
+                            "independence": 2,
+                            "evidence": [
+                                wire_copy("Wire News Service", "https://wire.example/a"),
+                                wire_copy("wire news service", "https://wire.example/b"),
+                                wire_copy("Wire News Service", "https://WWW.Wire.Example/c")
+                            ]
+                        }
+                    ]),
+                ),
+                (
+                    "source",
+                    json!([{
+                        "id": "s-ignored",
+                        "sources": ["s-1"],
+                        "independence": 9,
+                        "evidence": [wire_copy("Wire News Service", "https://wire.example/a")]
+                    }]),
+                ),
+            ],
+            None,
+        );
+        let mut ctx = ctx;
+        ctx.independent_origins = Some(
+            [("position:v26-override".to_string(), 2usize)]
+                .into_iter()
+                .collect(),
+        );
+
+        let findings = run_v26(&ctx);
+        assert_eq!(findings.len(), 4, "{findings:?}");
+        assert!(findings.iter().all(|f| {
+            f.rule == "V26" && f.severity == Severity::Warning && f.record.is_some()
+        }));
+        let by_id: BTreeMap<String, Vec<&Finding>> = {
+            let mut map: BTreeMap<String, Vec<&Finding>> = BTreeMap::new();
+            for finding in &findings {
+                map.entry(
+                    finding
+                        .record
+                        .as_ref()
+                        .map(|r| r.id.clone())
+                        .unwrap_or_default(),
+                )
+                .or_default()
+                .push(finding);
+            }
+            map
+        };
+        assert_eq!(by_id["v26-declared"].len(), 1);
+        assert_eq!(
+            by_id["v26-declared"][0].message,
+            "declared independence 3 exceeds computed independentOrigins 1 from evidence lineage (V26)"
+        );
+        assert_eq!(
+            by_id["v26-declared-float"][0].message,
+            "declared independence 2.5 exceeds computed independentOrigins 1 from evidence lineage (V26)"
+        );
+        assert_eq!(by_id["v26-corroborated"].len(), 1);
+        assert_eq!(
+            by_id["v26-corroborated"][0].message,
+            "source_relation \"corroborated-report\" collapses to 1 independent origin(s) from evidence lineage (V26)"
+        );
+        assert_eq!(by_id["v26-lineage"].len(), 1);
+        assert_eq!(
+            by_id["v26-lineage"][0].message,
+            "3 evidence entries with lineage collapse to 1 independent origin (V26)"
+        );
+        assert!(!by_id.contains_key("v26-distinct"));
+        assert!(!by_id.contains_key("v26-override"));
+        assert!(!by_id.contains_key("s-ignored"));
+
+        // The TS rule runs checks 1 and 2 independently; both can fire.
+        let both = check_v26_record(
+            "position",
+            "v26-both",
+            &json!({
+                "sources": ["s-1"],
+                "independence": 4,
+                "source_relation": "corroborated-report",
+                "evidence": [wire_copy("Wire News Service", "https://wire.example/a")]
+            }),
+            None,
+        );
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0].rule, "V26");
+        assert_eq!(
+            both[0].message,
+            "declared independence 4 exceeds computed independentOrigins 1 from evidence lineage (V26)"
+        );
+        assert_eq!(
+            both[1].message,
+            "source_relation \"corroborated-report\" collapses to 1 independent origin(s) from evidence lineage (V26)"
+        );
+
+        // No determinable origin means no V26 finding at all.
+        assert!(check_v26_record(
+            "position",
+            "v26-none",
+            &json!({ "evidence": [] }),
+            None
+        )
+        .is_empty());
+        assert!(check_v26_record("position", "v26-none", &json!({}), None).is_empty());
+    }
+
+    // -- V34 ---------------------------------------------------------------
+
+    fn alignment_record(
+        id: &str,
+        capture_hash: &str,
+        verdict: AlignmentVerdict,
+        slots: Vec<SlotAlignmentResult>,
+    ) -> AlignmentRecord {
+        AlignmentRecord {
+            id: id.to_string(),
+            record: RecordRef {
+                kind: "position".to_string(),
+                id: format!("pos-{id}"),
+            },
+            source_id: "s-1".to_string(),
+            capture_hash: capture_hash.to_string(),
+            dataset_hash: "d".repeat(64),
+            model_id: "model-1".to_string(),
+            model_family: None,
+            rubric_hash: "r".repeat(64),
+            evaluated_at: "2026-11-12T03:04:05Z".to_string(),
+            verdict,
+            slots,
+            disagreement: None,
+            policy_route: None,
+        }
+    }
+
+    fn slot_with_span(
+        slot: &str,
+        verdict: AlignmentVerdict,
+        quote: &str,
+        start: Option<i64>,
+        end: Option<i64>,
+    ) -> SlotAlignmentResult {
+        SlotAlignmentResult {
+            slot: slot.to_string(),
+            verdict,
+            span: Some(AlignmentSpan {
+                quote: quote.to_string(),
+                start_byte: start,
+                end_byte: end,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn v34_span_checks_capture_missing_and_flagged_slots() {
+        let capture = b"alpha beta gamma";
+        let capture_hash = "a".repeat(64);
+        let mut ctx = make_context(vec![], None);
+        ctx.alignments = vec![
+            alignment_record(
+                "a-ok",
+                &capture_hash,
+                AlignmentVerdict::Supported,
+                vec![
+                    slot_with_span("s1", AlignmentVerdict::Supported, "beta", Some(6), Some(10)),
+                    SlotAlignmentResult {
+                        slot: "s2".to_string(),
+                        verdict: AlignmentVerdict::Supported,
+                        span: None,
+                        ..Default::default()
+                    },
+                    slot_with_span("s3", AlignmentVerdict::Supported, "gamma", None, None),
+                ],
+            ),
+            alignment_record(
+                "a-bad",
+                &capture_hash,
+                AlignmentVerdict::Partly,
+                vec![
+                    slot_with_span("mismatch", AlignmentVerdict::Contradicted, "delta", Some(0), Some(5)),
+                    slot_with_span("empty", AlignmentVerdict::Supported, "", None, None),
+                    slot_with_span("oob", AlignmentVerdict::Supported, "alpha", Some(0), Some(99)),
+                    slot_with_span("not-found", AlignmentVerdict::Unreadable, "zzz", None, None),
+                ],
+            ),
+            alignment_record(
+                "a-missing",
+                &"b".repeat(64),
+                AlignmentVerdict::Supported,
+                vec![slot_with_span("x", AlignmentVerdict::Supported, "beta", Some(6), Some(10))],
+            ),
+            alignment_record(
+                "a-flag",
+                &capture_hash,
+                AlignmentVerdict::NotStated,
+                vec![SlotAlignmentResult {
+                    slot: "flagged".to_string(),
+                    verdict: AlignmentVerdict::NotStated,
+                    span: None,
+                    flag: Some("span-not-found".to_string()),
+                    ..Default::default()
+                }],
+            ),
+        ];
+        ctx.captures = Some([(capture_hash.clone(), hex::encode(capture))].into_iter().collect());
+
+        let findings = run_v34(&ctx);
+        let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            vec![
+                "alignment a-bad slot \"mismatch\": quoted span does not match capture bytes at [0, 5) (V34)",
+                "alignment a-bad slot \"empty\": span quote must be non-empty (V34)",
+                "alignment a-bad slot \"oob\": byte range [0, 99) exceeds capture length 16 (V34)",
+                "alignment a-bad slot \"not-found\": quoted span not found in capture bytes (V34)",
+                "alignment a-missing: capture bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb not provided for span verification (V34)",
+                "alignment a-flag slot \"flagged\": flagged span-not-found (V34)",
+            ]
+        );
+        assert!(findings.iter().all(|f| {
+            f.rule == "V34"
+                && f.severity == Severity::Warning
+                && f.record
+                    .as_ref()
+                    .is_some_and(|r| r.kind == "position" && r.id.starts_with("pos-a-"))
+        }));
+        assert_eq!(
+            findings[1].record,
+            Some(RecordRef {
+                kind: "position".to_string(),
+                id: "pos-a-bad".to_string(),
+            })
+        );
+
+        // Invalid capture hex is treated like a missing capture.
+        let mut bad_hex = make_context(vec![], None);
+        let mut record = alignment_record(
+            "a-hex",
+            &capture_hash,
+            AlignmentVerdict::Supported,
+            vec![slot_with_span("x", AlignmentVerdict::Supported, "beta", Some(6), Some(10))],
+        );
+        record.capture_hash = "not-hex".to_string();
+        bad_hex.alignments = vec![record];
+        bad_hex.captures = Some([("not-hex".to_string(), "zz".to_string())].into_iter().collect());
+        let hex_findings = run_v34(&bad_hex);
+        assert_eq!(hex_findings.len(), 1);
+        assert_eq!(
+            hex_findings[0].message,
+            "alignment a-hex: capture not-hex not provided for span verification (V34)"
+        );
+
+        // No alignment records means zero impact.
+        assert!(run_v34(&make_context(vec![], None)).is_empty());
+    }
+
+    // -- V35 ---------------------------------------------------------------
+
+    #[test]
+    fn v35_contradicted_verdict_and_slots_are_flagged() {
+        let ctx = make_context(vec![], None);
+        let mut ctx = ctx;
+        ctx.alignments = vec![
+            alignment_record(
+                "a-verdict",
+                "a",
+                AlignmentVerdict::Contradicted,
+                vec![SlotAlignmentResult {
+                    slot: "s1".to_string(),
+                    verdict: AlignmentVerdict::Supported,
+                    ..Default::default()
+                }],
+            ),
+            alignment_record(
+                "a-slots",
+                "b",
+                AlignmentVerdict::Partly,
+                vec![
+                    SlotAlignmentResult {
+                        slot: "slot-b".to_string(),
+                        verdict: AlignmentVerdict::Contradicted,
+                        ..Default::default()
+                    },
+                    SlotAlignmentResult {
+                        slot: "slot-a".to_string(),
+                        verdict: AlignmentVerdict::Supported,
+                        ..Default::default()
+                    },
+                    SlotAlignmentResult {
+                        slot: "slot-c".to_string(),
+                        verdict: AlignmentVerdict::Contradicted,
+                        ..Default::default()
+                    },
+                ],
+            ),
+            alignment_record(
+                "a-both",
+                "c",
+                AlignmentVerdict::Contradicted,
+                vec![SlotAlignmentResult {
+                    slot: "only".to_string(),
+                    verdict: AlignmentVerdict::Contradicted,
+                    ..Default::default()
+                }],
+            ),
+            alignment_record(
+                "a-clean",
+                "d",
+                AlignmentVerdict::Supported,
+                vec![SlotAlignmentResult {
+                    slot: "ok".to_string(),
+                    verdict: AlignmentVerdict::Supported,
+                    ..Default::default()
+                }],
+            ),
+        ];
+
+        let findings = run_v35(&ctx);
+        let messages: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            vec![
+                "alignment a-verdict (s-1) has verdict \"contradicted\"; flagged for human review (V35)",
+                "alignment a-slots (s-1) contradicts record on slot(s) slot-b, slot-c; flagged for human review (V35)",
+                "alignment a-both (s-1) contradicts record on slot(s) only; flagged for human review (V35)",
+            ]
+        );
+        assert!(findings.iter().all(|f| f.rule == "V35" && f.severity == Severity::Warning));
+        assert_eq!(
+            findings[0].record,
+            Some(RecordRef {
+                kind: "position".to_string(),
+                id: "pos-a-verdict".to_string(),
+            })
+        );
+        assert!(run_v35(&make_context(vec![], None)).is_empty());
+
+        assert!(v35_flags(AlignmentVerdict::Contradicted, &[]));
+        assert!(v35_flags(
+            AlignmentVerdict::Supported,
+            &[AlignmentVerdict::Supported, AlignmentVerdict::Contradicted]
+        ));
+        assert!(!v35_flags(
+            AlignmentVerdict::Supported,
+            &[AlignmentVerdict::Supported, AlignmentVerdict::Partly]
+        ));
+    }
+
+    #[test]
+    fn run_kernel_rules_includes_new_rules_in_register_order() {
+        let mut ctx = make_context(
+            vec![(
+                "position",
+                json!([{
+                    "id": "pos-all",
+                    "sources": ["s-1"],
+                    "independence": 3,
+                    "evidence": [wire_copy("Wire News Service", "https://wire.example/a")]
+                }]),
+            )],
+            None,
+        );
+        ctx.alignments = vec![alignment_record(
+            "a-all",
+            "missing",
+            AlignmentVerdict::Contradicted,
+            vec![slot_with_span("s", AlignmentVerdict::Contradicted, "x", Some(0), Some(1))],
+        )];
+        let all = run_kernel_rules(&ctx, None);
+        let rules: Vec<&str> = all.iter().map(|f| f.rule.as_str()).collect();
+        assert_eq!(rules, vec!["V26", "V34", "V35"]);
+
+        let only = vec!["V35".to_string(), "V26".to_string()];
+        let filtered = run_kernel_rules(&ctx, Some(&only));
+        let filtered_rules: Vec<&str> = filtered.iter().map(|f| f.rule.as_str()).collect();
+        assert_eq!(filtered_rules, vec!["V26", "V35"]);
     }
 
     proptest! {

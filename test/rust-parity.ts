@@ -46,6 +46,14 @@ import { hash, project } from '../src/kernel/canonical.ts';
 import { hasDoubleEncoding } from '../src/kernel/encoding.ts';
 import { countOrigins, normalisePublisher, originHost, restsOn, type EvidenceLike } from '../src/kernel/origins.ts';
 import {
+  checkAlignmentSpan,
+  deriveRecordVerdict,
+  type AlignmentRecord,
+  type AlignmentSpan,
+  type AlignmentVerdict,
+  type CheckableAlignmentLine
+} from '../src/kernel/alignment.ts';
+import {
   reviewOverclaims,
   reviewerLabelMessage,
   reviewerLabelPattern
@@ -2337,6 +2345,9 @@ interface RuleContextSpec {
   readonly verifiedExceptions?: ReadonlySet<string>;
   readonly cutoff?: number;
   readonly only?: readonly string[];
+  readonly independentOrigins?: ReadonlyMap<string, number>;
+  readonly alignments?: readonly AlignmentRecord[];
+  readonly captures?: ReadonlyMap<string, Uint8Array>;
 }
 
 function registerWireOf(register: ExceptionRegister): RegisterWire {
@@ -2347,13 +2358,27 @@ function registerWireOf(register: ExceptionRegister): RegisterWire {
 }
 
 function ruleExpectation(spec: RuleContextSpec): KernelFinding[] {
+  const cutoff = spec.cutoff ?? CUTOFF_2026;
   const context: RuleContext = {
     records: spec.records as RuleContext['records'],
-    exceptions: convertRegister(spec.register, spec.cutoff ?? CUTOFF_2026),
+    exceptions: convertRegister(spec.register, cutoff),
     claimKinds: spec.claimKinds,
     registries: new Set<string>(),
     ...(spec.sourceRequiredKinds === undefined ? {} : { sourceRequiredKinds: spec.sourceRequiredKinds }),
-    ...(spec.verifiedExceptions === undefined ? {} : { verifiedExceptions: spec.verifiedExceptions })
+    ...(spec.verifiedExceptions === undefined ? {} : { verifiedExceptions: spec.verifiedExceptions }),
+    ...(spec.alignments === undefined ? {} : { alignments: spec.alignments }),
+    ...(spec.captures === undefined ? {} : { captures: spec.captures }),
+    ...(spec.independentOrigins === undefined
+      ? {}
+      : {
+          resolved: {
+            index: new Map(),
+            basis: new Map(),
+            intervals: new Map(),
+            independentOrigins: spec.independentOrigins,
+            cutoff
+          }
+        })
   };
   const selected =
     spec.only === undefined
@@ -2364,6 +2389,12 @@ function ruleExpectation(spec: RuleContextSpec): KernelFinding[] {
 
 function addRuleCase(cases: ParityCase[], spec: RuleContextSpec): void {
   const exceptions = convertRegister(spec.register, spec.cutoff ?? CUTOFF_2026);
+  const captures =
+    spec.captures === undefined
+      ? undefined
+      : Object.fromEntries(
+          [...spec.captures].map(([hashText, bytes]) => [hashText, Buffer.from(bytes).toString('hex')])
+        );
   cases.push({
     label: `run_kernel_rules ${spec.label}`,
     request: {
@@ -2377,7 +2408,14 @@ function addRuleCase(cases: ParityCase[], spec: RuleContextSpec): void {
           : { sourceRequiredKinds: [...spec.sourceRequiredKinds] }),
         ...(spec.verifiedExceptions === undefined
           ? {}
-          : { verifiedExceptions: [...spec.verifiedExceptions] })
+          : { verifiedExceptions: [...spec.verifiedExceptions] }),
+        ...(spec.independentOrigins === undefined || spec.independentOrigins.size === 0
+          ? {}
+          : { independentOrigins: Object.fromEntries(spec.independentOrigins) }),
+        ...(spec.alignments === undefined || spec.alignments.length === 0
+          ? {}
+          : { alignments: spec.alignments }),
+        ...(captures === undefined ? {} : { captures })
       },
       ...(spec.only === undefined ? {} : { only: [...spec.only] })
     },
@@ -2738,6 +2776,208 @@ function kernelRuleFixtures(): RuleContextSpec[] {
     });
   }
 
+  // -- V26 ---------------------------------------------------------------
+  const wireEvidence = [
+    { lineage: [{ publisher: 'Wire News Service', url: 'https://wire.example/story' }] },
+    { lineage: [{ publisher: 'wire news service', url: 'https://wire.example/other' }] },
+    { lineage: [{ publisher: 'Wire News Service', url: 'https://WWW.Wire.Example/third' }] }
+  ];
+  const distinctEvidence = [
+    { lineage: [{ publisher: 'Alpha News', url: 'https://alpha.example/story' }] },
+    { lineage: [{ publisher: 'Beta News', url: 'https://beta.example/story' }] }
+  ];
+  specs.push({
+    label: 'v26 declared independence exceeds computed count',
+    records: {
+      position: [{ id: 'pos-v26-declared', sources: ['s-1'], independence: 3, evidence: wireEvidence }]
+    },
+    claimKinds: new Set(['position'])
+  });
+  specs.push({
+    label: 'v26 corroborated report collapses to one origin',
+    records: {
+      position: [
+        {
+          id: 'pos-v26-corroborated',
+          sources: ['s-1', 's-2'],
+          source_relation: 'corroborated-report',
+          evidence: wireEvidence
+        }
+      ]
+    },
+    claimKinds: new Set(['position'])
+  });
+  specs.push({
+    label: 'v26 lineage entries collapse to one origin',
+    records: {
+      position: [{ id: 'pos-v26-lineage', sources: ['s-1', 's-2', 's-3'], evidence: wireEvidence }]
+    },
+    claimKinds: new Set(['position'])
+  });
+  specs.push({
+    label: 'v26 distinct origins pass',
+    records: {
+      position: [
+        {
+          id: 'pos-v26-distinct',
+          sources: ['s-1', 's-2'],
+          independence: 2,
+          evidence: distinctEvidence
+        }
+      ]
+    },
+    claimKinds: new Set(['position'])
+  });
+  specs.push({
+    label: 'v26 supplied independentOrigins override drives the comparison',
+    records: {
+      position: [{ id: 'pos-v26-supplied', sources: ['s-1', 's-2', 's-3'], independence: 3, evidence: wireEvidence }]
+    },
+    claimKinds: new Set(['position']),
+    independentOrigins: new Map([['position:pos-v26-supplied', 2]])
+  });
+  specs.push({
+    label: 'v26 non-claim kind is skipped',
+    records: {
+      event: [{ id: 'ev-v26-skip', evidence: wireEvidence, independence: 5 }]
+    },
+    claimKinds: new Set(['position'])
+  });
+
+  // -- V34 / V35 ---------------------------------------------------------
+  const ALIGN_HASH = 'a'.repeat(64);
+  const alignRecord = (overrides: Partial<AlignmentRecord> = {}): AlignmentRecord => ({
+    id: 'align-1',
+    record: { kind: 'event', id: 'ev-1' },
+    sourceId: 'src-1',
+    captureHash: ALIGN_HASH,
+    datasetHash: 'b'.repeat(64),
+    modelId: 'model-a',
+    rubricHash: 'c'.repeat(64),
+    evaluatedAt: '2026-06-01T12:34:56Z',
+    verdict: 'supported',
+    slots: [{ slot: 'date', verdict: 'supported' }],
+    ...overrides
+  });
+  const alignmentCapture = new TextEncoder().encode('hello world');
+  const alignmentCaptures = new Map<string, Uint8Array>([[ALIGN_HASH, alignmentCapture]]);
+  const span: AlignmentSpan = { quote: 'hello', startByte: 0, endByte: 5 };
+  specs.push({
+    label: 'v34 valid span against captured bytes',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [alignRecord({ slots: [{ slot: 'greeting', verdict: 'supported', span }] })],
+    captures: alignmentCaptures
+  });
+  specs.push({
+    label: 'v34 tampered span warns',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        slots: [{ slot: 'greeting', verdict: 'contradicted', span: { quote: 'hellO', startByte: 0, endByte: 5 } }]
+      })
+    ],
+    captures: alignmentCaptures
+  });
+  specs.push({
+    label: 'v34 search miss warns',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        slots: [{ slot: 'greeting', verdict: 'not-stated', span: { quote: 'absent' } as AlignmentSpan }]
+      })
+    ],
+    captures: alignmentCaptures
+  });
+  specs.push({
+    label: 'v34 missing capture warns',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [alignRecord({ slots: [{ slot: 'greeting', verdict: 'supported', span }] })]
+  });
+  specs.push({
+    label: 'v34 flagged span-not-found without span warns',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({ slots: [{ slot: 'missing', verdict: 'not-stated', flag: 'span-not-found' }] })
+    ],
+    captures: alignmentCaptures
+  });
+  specs.push({
+    label: 'v34 flagged slot beside a valid span stays silent',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        slots: [{ slot: 'greeting', verdict: 'supported', flag: 'span-not-found', span }]
+      })
+    ],
+    captures: alignmentCaptures
+  });
+  specs.push({
+    label: 'v34 missing capture and flagged slot both warn in order',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        slots: [
+          { slot: 'missing', verdict: 'not-stated', flag: 'span-not-found' },
+          { slot: 'greeting', verdict: 'supported', span }
+        ]
+      })
+    ]
+  });
+  specs.push({
+    label: 'v35 contradicted slots warn naming every slot',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        verdict: 'partly',
+        slots: [
+          { slot: 'holder', verdict: 'contradicted' },
+          { slot: 'role', verdict: 'supported' },
+          { slot: 'date', verdict: 'contradicted' }
+        ]
+      })
+    ]
+  });
+  specs.push({
+    label: 'v35 contradicted verdict without slot contradiction warns',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        id: 'align-2',
+        verdict: 'contradicted',
+        slots: [{ slot: 'date', verdict: 'supported' }]
+      })
+    ]
+  });
+  specs.push({
+    label: 'v35 contradicted slots take precedence over verdict',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({
+        verdict: 'contradicted',
+        slots: [{ slot: 'date', verdict: 'contradicted' }]
+      })
+    ]
+  });
+  specs.push({
+    label: 'v35 supported and partly alignments stay silent',
+    records: {},
+    claimKinds: new Set<string>(),
+    alignments: [
+      alignRecord({ slots: [{ slot: 'date', verdict: 'supported' }] }),
+      alignRecord({ id: 'align-2', verdict: 'partly', slots: [{ slot: 'date', verdict: 'partly' }] })
+    ]
+  });
+
   // -- only filters -------------------------------------------------------
   const mixed = {
     position: [{ id: 'pos-mixed', sources: [], confidence: 'A', basis: 'documented', verification: 'verified' }],
@@ -2794,6 +3034,130 @@ function liveCorpusRuleSpec(): RuleContextSpec {
 
 async function ruleCases(): Promise<ParityCase[]> {
   const cases: ParityCase[] = [];
+
+  // -- alignment verdict aggregation ---------------------------------------
+  const verdictCombos: AlignmentVerdict[][] = [
+    [],
+    ['supported'],
+    ['supported', 'supported'],
+    ['partly'],
+    ['supported', 'partly'],
+    ['unreadable', 'unreadable'],
+    ['unreadable', 'not-stated'],
+    ['not-stated', 'not-stated'],
+    ['contradicted', 'supported', 'partly'],
+    ['unreadable', 'contradicted']
+  ];
+  for (const verdicts of verdictCombos) {
+    const slots = verdicts.map((verdict) => ({ verdict }));
+    cases.push({
+      label: `derive_record_verdict ${verdicts.join(',') || 'empty'}`,
+      request: { op: 'derive_record_verdict', slots },
+      expect: () => deriveRecordVerdict(slots)
+    });
+  }
+
+  // -- alignment span checks -----------------------------------------------
+  const encoder = new TextEncoder();
+  const asciiCapture = 'The minister resigned at noon.';
+  const asciiBytes = encoder.encode(asciiCapture);
+  const asciiStart = encoder.encode('The minister ').length;
+  const asciiEnd = asciiStart + encoder.encode('resigned').length;
+  const frenchCapture = 'Le café est fermé. مدينة';
+  const frenchBytes = encoder.encode(frenchCapture);
+  const frenchStart = encoder.encode('Le ').length;
+  const frenchEnd = frenchStart + encoder.encode('café').length;
+  const arabicQuote = 'مدينة';
+  const spanCases: Array<{ label: string; line: CheckableAlignmentLine; bytes: Uint8Array }> = [
+    {
+      label: 'ascii exact range',
+      line: { slots: [{ slot: 'verb', span: { quote: 'resigned', startByte: asciiStart, endByte: asciiEnd } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'utf8 multibyte exact range',
+      line: { slots: [{ slot: 'drink', span: { quote: 'café', startByte: frenchStart, endByte: frenchEnd } }] },
+      bytes: frenchBytes
+    },
+    {
+      label: 'utf8 arabic omitted range search',
+      line: { slots: [{ slot: 'city', span: { quote: arabicQuote } }] },
+      bytes: frenchBytes
+    },
+    {
+      label: 'single character edit is mismatch',
+      line: {
+        slots: [{ slot: 'verb', span: { quote: 'resigned!', startByte: asciiStart, endByte: asciiEnd } }]
+      },
+      bytes: asciiBytes
+    },
+    {
+      label: 'omitted range found',
+      line: { slots: [{ slot: 'verb', span: { quote: 'noon' } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'omitted range not found',
+      line: { slots: [{ slot: 'verb', span: { quote: 'appointed' } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'invalid range negative start',
+      line: { slots: [{ slot: 'verb', span: { quote: 'noon', startByte: -1, endByte: 2 } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'invalid range fractional start',
+      line: { slots: [{ slot: 'verb', span: { quote: 'noon', startByte: 1.5, endByte: 3 } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'invalid range missing end',
+      line: { slots: [{ slot: 'verb', span: { quote: 'noon', startByte: 1 } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'out of bounds range',
+      line: {
+        slots: [
+          {
+            slot: 'verb',
+            span: { quote: 'noon', startByte: asciiBytes.length - 2, endByte: asciiBytes.length + 5 }
+          }
+        ]
+      },
+      bytes: asciiBytes
+    },
+    {
+      label: 'empty quote',
+      line: { slots: [{ slot: 'claim', span: { quote: '', startByte: 0, endByte: 0 } }] },
+      bytes: asciiBytes
+    },
+    {
+      label: 'spanless slot skipped and issue order kept',
+      line: {
+        slots: [
+          { slot: 'skip' },
+          { slot: 'one', span: { quote: 'resigned' } },
+          { slot: 'two', span: { quote: 'absent' } },
+          { slot: 'three', span: { quote: '' } }
+        ]
+      },
+      bytes: asciiBytes
+    }
+  ];
+  for (const entry of spanCases) {
+    cases.push({
+      label: `check_alignment_span ${entry.label}`,
+      request: {
+        op: 'check_alignment_span',
+        alignment: entry.line,
+        captureHex: Buffer.from(entry.bytes).toString('hex')
+      },
+      expect: () => checkAlignmentSpan(entry.line, entry.bytes)
+    });
+  }
+
   for (const spec of kernelRuleFixtures()) addRuleCase(cases, spec);
   addRuleCase(cases, await exampleRuleSpec('examples/ruritania', 'ruritania parsed corpus'));
   addRuleCase(cases, await exampleRuleSpec('examples/deepslop', 'deepslop parsed corpus'));
@@ -2833,11 +3197,58 @@ function sourceInputsOf(raw: Readonly<Record<string, readonly unknown[]>>): Arra
   return out;
 }
 
+function evidenceInputOf(row: Record<string, unknown>): unknown[] | undefined {
+  if (!Array.isArray(row.evidence)) return undefined;
+  const out: unknown[] = [];
+  for (const entry of row.evidence) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      out.push({});
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    const lineage = record.lineage;
+    if (lineage === undefined || lineage === null) {
+      out.push({});
+      continue;
+    }
+    if (!Array.isArray(lineage)) {
+      out.push({});
+      continue;
+    }
+    const steps: Array<Record<string, unknown>> = [];
+    for (const step of lineage) {
+      if (step === null || typeof step !== 'object' || Array.isArray(step)) continue;
+      const stepRecord = step as Record<string, unknown>;
+      if (typeof stepRecord.publisher !== 'string') continue;
+      steps.push({
+        publisher: stepRecord.publisher,
+        ...(typeof stepRecord.url === 'string' ? { url: stepRecord.url } : {})
+      });
+    }
+    out.push({ lineage: steps });
+  }
+  return out;
+}
+
 function claimInputsOf(
   engine: Engine,
   raw: Readonly<Record<string, readonly unknown[]>>
-): Array<{ kind: string; id: string; confidence: ConfidenceValue; verification: VerificationValue; basis?: BasisValue }> {
-  const out: Array<{ kind: string; id: string; confidence: ConfidenceValue; verification: VerificationValue; basis?: BasisValue }> = [];
+): Array<{
+  kind: string;
+  id: string;
+  confidence: ConfidenceValue;
+  verification: VerificationValue;
+  basis?: BasisValue;
+  evidence?: unknown[];
+}> {
+  const out: Array<{
+    kind: string;
+    id: string;
+    confidence: ConfidenceValue;
+    verification: VerificationValue;
+    basis?: BasisValue;
+    evidence?: unknown[];
+  }> = [];
   const confidences = new Set<string>(CONFIDENCES);
   const verifications = new Set<string>(VERIFICATIONS);
   const bases = new Set<string>(BASES);
@@ -2852,12 +3263,14 @@ function claimInputsOf(
       if (typeof confidence !== 'string' || !confidences.has(confidence)) continue;
       if (typeof verification !== 'string' || !verifications.has(verification)) continue;
       const basis = typeof row.basis === 'string' && bases.has(row.basis) ? (row.basis as BasisValue) : undefined;
+      const evidence = evidenceInputOf(row);
       out.push({
         kind,
         id: row.id,
         confidence: confidence as ConfidenceValue,
         verification: verification as VerificationValue,
-        ...(basis === undefined ? {} : { basis })
+        ...(basis === undefined ? {} : { basis }),
+        ...(evidence === undefined ? {} : { evidence })
       });
     }
   }
@@ -2902,6 +3315,7 @@ function resolveExpectation(spec: PipelineSpec): Record<string, unknown> {
   return {
     intervals: Object.fromEntries(resolved.intervals),
     basis: Object.fromEntries(resolved.basis),
+    independentOrigins: Object.fromEntries(resolved.independentOrigins),
     exceptions: convertedWire(resolved.exceptions),
     findings: resolved.findings
   };
@@ -3081,6 +3495,42 @@ async function pipelineCases(): Promise<ParityCase[]> {
     time: ruritania.time,
     engine: small,
     raw: smallRaw
+  });
+
+  const wireRepublishedEngine = createEngine({
+    ...ruritania,
+    atlas: { include: false },
+    extraKinds: [
+      {
+        kind: 'wire-claim',
+        file: 'wire-claims.yaml',
+        schema: z.object({}).passthrough(),
+        bearsClaims: true,
+        layer: 'deployment'
+      }
+    ]
+  });
+  const wireRepublishedRaw: Record<string, unknown[]> = {
+    source: [{ id: 's-wire', date: '2026-05-01' }],
+    'wire-claim': [
+      {
+        id: 'wc-wire',
+        confidence: 'B',
+        verification: 'unflagged',
+        sources: ['s-wire'],
+        evidence: [
+          { lineage: [{ publisher: 'Wire News Service', url: 'https://wire.example/story' }] },
+          { lineage: [{ publisher: 'wire news service', url: 'https://wire.example/other' }] },
+          { lineage: [{ publisher: 'Wire News Service', url: 'https://WWW.Wire.Example/third' }] }
+        ]
+      }
+    ]
+  };
+  addPipelineCase(cases, {
+    label: 'wire-republished claim resolves to one independent origin',
+    time: ruritania.time,
+    engine: wireRepublishedEngine,
+    raw: wireRepublishedRaw
   });
 
   const badTime: TimeParameters = {

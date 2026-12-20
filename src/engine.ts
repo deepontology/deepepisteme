@@ -72,6 +72,15 @@ import {
   type RuleContext
 } from './kernel/rules.ts';
 import {
+  checkAlignmentSpan,
+  defaultSlotsForKind,
+  type AlignmentRecord,
+  type AlignmentSlot,
+  type CheckableAlignmentLine,
+  type SpanCheckResult
+} from './kernel/alignment.ts';
+import { countOrigins, type EvidenceLike } from './kernel/origins.ts';
+import {
   assertShadowParity,
   isShadowMode,
   rustResolveBatch,
@@ -126,6 +135,19 @@ export type {
 } from './atlas/consistency.ts';
 export type { OriginClass, OriginRule } from './kernel/origins.ts';
 export type {
+  AlignmentRecord,
+  AlignmentSlot,
+  AlignmentSpan,
+  AlignmentVerdict,
+  CheckableAlignmentLine,
+  CheckableAlignmentSpan,
+  CheckableSlotAlignment,
+  SlotAlignmentResult,
+  SpanCheckIssue,
+  SpanCheckIssueCode,
+  SpanCheckResult
+} from './kernel/alignment.ts';
+export type {
   BuildReleaseOptions,
   CorrectionLineRef,
   ProjectOptions,
@@ -157,6 +179,8 @@ export interface ResolvedDataset {
   intervals: ReadonlyMap<string, ResolvedInterval>;
   /** The derived basis of every claim record, by `kind:id`. */
   basis: ReadonlyMap<string, BasisValue>;
+  /** Independent origin counts computed from evidence lineage, by `kind:id`. */
+  independentOrigins: ReadonlyMap<string, number>;
   /** Every record of every kind, by `kind:id`. */
   index: ReadonlyMap<string, { kind: string; record: { id: string } }>;
   /** The register this dataset was resolved against, converted once. */
@@ -356,7 +380,12 @@ export interface Engine {
    */
   validate(
     resolved: ResolvedDataset,
-    options?: { only?: readonly string[]; verifiedExceptions?: ReadonlySet<string> }
+    options?: {
+      only?: readonly string[];
+      verifiedExceptions?: ReadonlySet<string>;
+      alignments?: readonly AlignmentRecord[];
+      captures?: ReadonlyMap<string, Uint8Array>;
+    }
   ): Finding[];
   /**
    * The schema `parse` reads a kind's records with: the kind's object schema,
@@ -385,6 +414,14 @@ export interface Engine {
    * answer differently in one process.
    */
   match(entities: readonly MatchEntity[], options?: MatcherOptions): Matcher;
+  /**
+   * The atomic plain-English slots a record of this kind presents for
+   * alignment. A custom kind's own slots hook wins; otherwise built-in kinds
+   * get their deterministic default slots and unknown kinds get none.
+   */
+  slots(kind: string, record: Readonly<Record<string, unknown>>): AlignmentSlot[];
+  /** Check alignment span quotes and byte ranges against one captured source. */
+  checkAlignment(line: CheckableAlignmentLine, capture: Uint8Array | string): SpanCheckResult;
 }
 
 function checkList(name: string, list: readonly string[] | undefined): void {
@@ -816,6 +853,7 @@ export function createEngine(deployment: Deployment): Engine {
   function resolveTs(records: ParsedDataset, register?: ExceptionRegister): ResolvedDataset {
     const index = new Map<string, { kind: string; record: { id: string } }>();
     const basis = new Map<string, BasisValue>();
+    const independentOrigins = new Map<string, number>();
     for (const [kind, list] of Object.entries(records)) {
       for (const record of list) {
         const key = `${kind}:${record.id}`;
@@ -825,8 +863,14 @@ export function createEngine(deployment: Deployment): Engine {
           confidence?: ConfidenceValue;
           verification?: VerificationValue;
           basis?: BasisValue;
+          evidence?: unknown;
         };
         if (r.confidence && r.verification) basis.set(key, deriveBasis(r.confidence, r.verification, r.basis));
+        const evidence = Array.isArray(r.evidence) ? (r.evidence as readonly EvidenceLike[]) : undefined;
+        if (evidence !== undefined && evidence.length > 0) {
+          const origins = countOrigins(evidence);
+          if (origins !== undefined) independentOrigins.set(key, origins);
+        }
       }
     }
 
@@ -916,6 +960,7 @@ export function createEngine(deployment: Deployment): Engine {
       records,
       intervals,
       basis,
+      independentOrigins,
       index,
       exceptions: convertRegister(register, time.cutoff),
       findings
@@ -925,6 +970,49 @@ export function createEngine(deployment: Deployment): Engine {
   const CONFIDENCE_VALUES = new Set(['A', 'B', 'C', 'D']);
   const VERIFICATION_VALUES = new Set(['unflagged', 'verified', 'needs-primary-source', 'disputed']);
   const BASIS_ENUM_VALUES = new Set(['documented', 'reported', 'inferred', 'unsubstantiated']);
+
+  /**
+   * The small evidence projection the resolve batch sends to Rust: each entry
+   * is checked structurally against EvidenceLike and reduced to its optional
+   * lineage steps. Undefined or null evidence is omitted; structurally invalid
+   * evidence returns null so resolve falls back to TypeScript.
+   */
+  function evidenceWire(
+    evidence: unknown
+  ): { ok: true; value?: Array<Record<string, unknown>> } | { ok: false } {
+    if (evidence === undefined || evidence === null) return { ok: true };
+    if (!Array.isArray(evidence)) return { ok: false };
+    const out: Array<Record<string, unknown>> = [];
+    for (const entry of evidence) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return { ok: false };
+      const record = entry as Record<string, unknown>;
+      const lineage = record.lineage;
+      if (lineage === undefined || lineage === null) {
+        out.push({});
+        continue;
+      }
+      if (!Array.isArray(lineage)) return { ok: false };
+      const steps: Array<Record<string, unknown>> = [];
+      for (const step of lineage) {
+        if (typeof step !== 'object' || step === null || Array.isArray(step)) return { ok: false };
+        const stepRecord = step as Record<string, unknown>;
+        if (typeof stepRecord.publisher !== 'string') return { ok: false };
+        if (
+          stepRecord.url !== undefined &&
+          stepRecord.url !== null &&
+          typeof stepRecord.url !== 'string'
+        ) {
+          return { ok: false };
+        }
+        steps.push({
+          publisher: stepRecord.publisher,
+          ...(typeof stepRecord.url === 'string' ? { url: stepRecord.url } : {})
+        });
+      }
+      out.push({ lineage: steps });
+    }
+    return { ok: true, value: out };
+  }
 
   function buildResolveBatchInput(
     records: ParsedDataset,
@@ -945,6 +1033,7 @@ export function createEngine(deployment: Deployment): Engine {
           confidence?: unknown;
           verification?: unknown;
           basis?: unknown;
+          evidence?: unknown;
         };
         if (typeof r.id !== 'string') return null;
         if (r.confidence !== undefined && r.confidence !== null && !CONFIDENCE_VALUES.has(r.confidence as string)) {
@@ -958,12 +1047,15 @@ export function createEngine(deployment: Deployment): Engine {
           return null;
         }
         if (r.basis !== undefined && r.basis !== null && !BASIS_ENUM_VALUES.has(r.basis as string)) return null;
+        const wireEvidence = evidenceWire(r.evidence);
+        if (!wireEvidence.ok) return null;
         claims.push({
           kind,
           id: r.id,
           confidence: r.confidence ?? undefined,
           verification: r.verification ?? undefined,
-          basis: r.basis ?? undefined
+          basis: r.basis ?? undefined,
+          ...(wireEvidence.value !== undefined ? { evidence: wireEvidence.value } : {})
         });
       }
     }
@@ -1032,6 +1124,7 @@ export function createEngine(deployment: Deployment): Engine {
       records,
       intervals: new Map(out.intervals as Array<[string, ResolvedInterval]>),
       basis: new Map(out.basis as Array<[string, BasisValue]>),
+      independentOrigins: new Map(out.independentOrigins ?? []),
       index,
       exceptions: convertedFromRustWire(out.exceptions, register),
       findings: out.findings
@@ -1063,7 +1156,12 @@ export function createEngine(deployment: Deployment): Engine {
    */
   function validate(
     resolved: ResolvedDataset,
-    options?: { only?: readonly string[]; verifiedExceptions?: ReadonlySet<string> }
+    options?: {
+      only?: readonly string[];
+      verifiedExceptions?: ReadonlySet<string>;
+      alignments?: readonly AlignmentRecord[];
+      captures?: ReadonlyMap<string, Uint8Array>;
+    }
   ): Finding[] {
     let selected = rules;
     if (options?.only) {
@@ -1073,14 +1171,22 @@ export function createEngine(deployment: Deployment): Engine {
       const wanted = new Set(options.only);
       selected = rules.filter((r) => wanted.has(r.id) || (r.covers ?? []).some((id) => wanted.has(id)));
     }
-    const ctx = {
+    const ctx: RuleContext = {
       records: resolved.records,
       exceptions: resolved.exceptions,
       claimKinds,
       registries,
       sourceRequiredKinds,
       verifiedExceptions: options?.verifiedExceptions,
-      resolved: { index: resolved.index, basis: resolved.basis, intervals: resolved.intervals, cutoff: time.cutoff }
+      resolved: {
+        index: resolved.index,
+        basis: resolved.basis,
+        intervals: resolved.intervals,
+        independentOrigins: resolved.independentOrigins,
+        cutoff: time.cutoff
+      },
+      ...(options?.alignments !== undefined ? { alignments: options.alignments } : {}),
+      ...(options?.captures !== undefined ? { captures: options.captures } : {})
     };
     if (useRustBackend()) {
       const kernelRuleSet = new Set<Rule>(KERNEL_RULES);
@@ -1205,7 +1311,16 @@ export function createEngine(deployment: Deployment): Engine {
     successions(resolved: ResolvedDataset, thresholds: SuccessionThresholds) {
       return deriveSuccessions({ records: resolved.records, intervals: resolved.intervals, cutoff: time.cutoff }, thresholds);
     },
-    match
+    match,
+    slots(kind: string, record: Readonly<Record<string, unknown>>): AlignmentSlot[] {
+      return (
+        kindMap.get(kind)?.slots?.(record as Record<string, unknown>) ??
+        defaultSlotsForKind(kind, record)
+      );
+    },
+    checkAlignment(line: CheckableAlignmentLine, capture: Uint8Array | string): SpanCheckResult {
+      return checkAlignmentSpan(line, capture);
+    }
   };
 
   return Object.freeze(engine);
