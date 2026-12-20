@@ -6,6 +6,8 @@ export * from './loader.ts';
 export * from './diff.ts';
 export * from './precheck.ts';
 export * from './capture.ts';
+export * from './capture-ocr.ts';
+export * from './capture-tables.ts';
 export * from './desk.ts';
 export * from './init.ts';
 export * from './figures.ts';
