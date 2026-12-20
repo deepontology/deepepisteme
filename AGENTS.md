@@ -15,7 +15,7 @@ Do not edit engine source files to encode subject-specific facts, vocabularies, 
 3. Use the recommended subagent separation of powers in [docs/agents/README.md](docs/agents/README.md):
    - **Researcher** ([docs/agents/researcher.md](docs/agents/researcher.md)): finds and grades sources; writes proposals only to `data/contrib/`, never canonical `data/*.yaml`.
    - **Editor** ([docs/agents/editor.md](docs/agents/editor.md)): promotes vetted proposals into `data/*.yaml` via `engine.splicer` and resolves validator errors honestly.
-   - **Auditor** ([docs/agents/auditor.md](docs/agents/auditor.md)): runs `check`, `precheck`, and `diff`, checks archive timestamps and source diversity, and prepares worklists for the human Verification Desk (`serve --desk`).
+   - **Auditor** ([docs/agents/auditor.md](docs/agents/auditor.md)): runs `check`, `precheck`, and `diff`, checks archive timestamps and source diversity, prepares worklists for the human Verification Desk (`serve --desk`), and orchestrates the blinded calibration workflow (`calibrate prepare`, `calibrate fit`, `calibrate check`). The human reviewer alone reads blinded cards in `serve --desk --calibrate`; the auditor agent never signs human labels or alters the frozen calibration label set.
    - **Site Builder** ([docs/agents/site-builder.md](docs/agents/site-builder.md)): configures `site.json`, builds the static site (`site`), and verifies `/e/<id>` JSON twins and `llms.txt`.
 
 ## If you are modifying the engine itself
@@ -25,7 +25,7 @@ Do not edit engine source files to encode subject-specific facts, vocabularies, 
 - `src/kernel/`: Domain-neutral epistemic core (`basis`, `time`, `envelope`, `exceptions`, `kinds`, `rules`, `splicer`, `canonical`, `encoding`, `origins`, `bridge`). May not import from `atlas`, `ops`, `site`, `agora`, `studies`, `engine`, or `examples`. `bridge.ts` is the immutable Rust boundary: one `const` backend loaded at module load, fixed fallback chain `native` -> `wasm` -> `ts` (see `docs/architecture.md`). `splicer.ts` (JS `yaml` CST byte ranges) and `time.ts` (zero-import synchronous browser door) deliberately stay in TypeScript.
 - `src/atlas/`: Opt-in domain vocabulary, record kinds, rules, succession chains, consistency checks, and bilingual entity matcher.
 - `src/engine.ts`: Stateless `createEngine(deployment)` factory.
-- `src/ops/`: Deployment loader, canonical diff, source precheck, Verification Desk, and project scaffolder (`init`).
+- `src/ops/`: Deployment loader, canonical diff, source precheck, Verification Desk (including verdict key `6` contradicted), the blinded 60-record calibration workflow (`calibrate.ts`: stratified sampling, blinded card views, kappa and Wilson metrics, threshold presets, and the SHA-256-frozen golden regression set), and project scaffolder (`init`).
 - `src/site/`: Zero-dependency static site generator (`buildSite`) and local preview/desk server (`serveSite`).
 - `src/agora/`: Opt-in public corrections register, workflow transitions, and governance primitives (`deepepisteme/agora`).
 - `src/studies/`: Opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, and kappa (`deepepisteme/studies`).
