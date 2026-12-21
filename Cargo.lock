@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "deepepisteme-cli"
-version = "2.1.2"
+version = "2.3.0"
 dependencies = [
  "deepepisteme-kernel",
  "rayon",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "deepepisteme-kernel"
-version = "2.1.2"
+version = "2.3.0"
 dependencies = [
  "hex",
  "proptest",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "deepepisteme-napi"
-version = "2.1.2"
+version = "2.3.0"
 dependencies = [
  "deepepisteme-kernel",
  "napi",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "deepepisteme-wasm"
-version = "2.1.2"
+version = "2.3.0"
 dependencies = [
  "deepepisteme-kernel",
  "serde",
