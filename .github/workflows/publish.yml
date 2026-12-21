@@ -176,7 +176,7 @@ jobs:
           mkdir -p release-assets
           # Downloads the deepepisteme-kernel-* assets (archives and the
           # per-leg .sha256 files); the sums below cover archives only.
-          gh release download "$tag" --pattern 'deepepisteme-kernel-*' --dir release-assets
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern 'deepepisteme-kernel-*' --dir release-assets
           cd release-assets
           : > SHA256SUMS.txt
           for archive in *.tar.gz *.zip; do
@@ -185,4 +185,4 @@ jobs:
           done
           cat SHA256SUMS.txt
           test -s SHA256SUMS.txt
-          gh release upload "$tag" SHA256SUMS.txt --clobber
+          gh release upload "$tag" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
