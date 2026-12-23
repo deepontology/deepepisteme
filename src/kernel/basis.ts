@@ -28,12 +28,17 @@ export type ConfidenceValue = z.infer<typeof Confidence>;
 export type BasisValue = z.infer<typeof Basis>;
 export type VerificationValue = z.infer<typeof Verification>;
 
-const BASIS_STRENGTH: Record<BasisValue, number> = {
+export const BASIS_STRENGTH: Readonly<Record<BasisValue, number>> = Object.freeze({
   unsubstantiated: 0,
   inferred: 1,
   reported: 2,
   documented: 3
-};
+});
+
+/** True when `basis` meets or exceeds the evidentiary `floor` (O(1) rank comparison). */
+export function meetsBasis(basis: BasisValue, floor: BasisValue): boolean {
+  return BASIS_STRENGTH[basis] >= BASIS_STRENGTH[floor];
+}
 
 /** True when `authored` claims more epistemic standing than `derived`. */
 export function isBasisUpgrade(authored: BasisValue, derived: BasisValue): boolean {

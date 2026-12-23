@@ -82,6 +82,13 @@ export interface ResolveOptions {
   allowEnvelopeTrim?: boolean;
 }
 
+/** Sampled activity counts across `[floor, cutoff]`, computed in O(N + samples). */
+export interface DensityCurve {
+  readonly timestamps: readonly number[];
+  readonly counts: readonly number[];
+  readonly max: number;
+}
+
 /** Returned by createTime(). Pure: same input, same output, no hidden clock. */
 export interface Time {
   readonly cutoff: number;
@@ -95,6 +102,12 @@ export interface Time {
   certainlyActive(i: ResolvedInterval, at: number): boolean;
   possiblyActive(i: ResolvedInterval, at: number): boolean;
   durationYears(i: ResolvedInterval): number;
+  /**
+   * Count how many intervals are `possiblyActive` at `samples` evenly spaced
+   * instants from `floor` to `cutoff`, using an O(N + samples) difference-array
+   * sweep instead of an O(N * samples) nested loop.
+   */
+  densityCurve(intervals: readonly ResolvedInterval[], samples?: number): DensityCurve;
 }
 
 /** How recent an observation must be for `ongoing` to remain certain at cutoff. */
@@ -341,6 +354,51 @@ export function createTime(p: TimeParameters): Time {
     return Math.max(0, (endMid - startMid) / MS_PER_YEAR);
   }
 
+  function densityCurve(intervals: readonly ResolvedInterval[], samples = 240): DensityCurve {
+    const n = Math.max(1, Math.floor(samples));
+    const span = DATASET_CUTOFF - DATASET_FLOOR;
+    const timestamps: number[] = new Array(n);
+    if (n === 1) {
+      timestamps[0] = DATASET_FLOOR;
+    } else {
+      for (let i = 0; i < n; i++) {
+        timestamps[i] = DATASET_FLOOR + (span * i) / (n - 1);
+      }
+    }
+
+    const diff = new Int32Array(n + 1);
+    const stepInv = span > 0 && n > 1 ? (n - 1) / span : 0;
+
+    for (let k = 0; k < intervals.length; k++) {
+      const iv = intervals[k];
+      let lo = stepInv > 0 ? Math.max(0, Math.min(n, Math.ceil((iv.startEarliest - DATASET_FLOOR) * stepInv))) : 0;
+      while (lo > 0 && possiblyActive(iv, timestamps[lo - 1])) lo--;
+      while (lo < n && !possiblyActive(iv, timestamps[lo])) lo++;
+      if (lo >= n) continue;
+
+      let hi =
+        iv.endLatest === null || stepInv === 0
+          ? n - 1
+          : Math.max(0, Math.min(n - 1, Math.floor((iv.endLatest - DATASET_FLOOR) * stepInv)));
+      while (hi < n - 1 && possiblyActive(iv, timestamps[hi + 1])) hi++;
+      while (hi >= lo && !possiblyActive(iv, timestamps[hi])) hi--;
+      if (hi < lo) continue;
+
+      diff[lo]++;
+      diff[hi + 1]--;
+    }
+
+    const counts: number[] = new Array(n);
+    let acc = 0;
+    let max = 0;
+    for (let i = 0; i < n; i++) {
+      acc += diff[i];
+      counts[i] = acc;
+      if (acc > max) max = acc;
+    }
+    return { timestamps, counts, max };
+  }
+
   return Object.freeze({
     cutoff: DATASET_CUTOFF,
     floor: DATASET_FLOOR,
@@ -351,6 +409,7 @@ export function createTime(p: TimeParameters): Time {
     applyOngoingObservation,
     certainlyActive,
     possiblyActive,
-    durationYears
+    durationYears,
+    densityCurve
   });
 }

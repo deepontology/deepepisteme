@@ -213,7 +213,8 @@ interface Accumulator {
   contracts: Rec[];
   agreements: Rec[];
   counterparties: Set<string>;
-  dates: number[];
+  minDate: number;
+  maxDate: number;
 }
 
 function newAccumulator(): Accumulator {
@@ -226,8 +227,17 @@ function newAccumulator(): Accumulator {
     contracts: [],
     agreements: [],
     counterparties: new Set<string>(),
-    dates: []
+    minDate: Infinity,
+    maxDate: -Infinity
   };
+}
+
+function recordDates(acc: Accumulator, dates: readonly number[]): void {
+  for (let i = 0; i < dates.length; i++) {
+    const d = dates[i];
+    if (d < acc.minDate) acc.minDate = d;
+    if (d > acc.maxDate) acc.maxDate = d;
+  }
 }
 
 /**
@@ -314,7 +324,7 @@ export function computeEntityIndices(
       const acc = accOf(holder);
       if (acc !== undefined) {
         acc.heldPositions.push(pos);
-        acc.dates.push(...dates);
+        recordDates(acc, dates);
         if (institution !== undefined) link(holder, institution);
       }
     }
@@ -322,7 +332,7 @@ export function computeEntityIndices(
       const acc = accOf(institution);
       if (acc !== undefined) {
         if (holder !== institution) acc.housedPositions.push(pos);
-        acc.dates.push(...dates);
+        recordDates(acc, dates);
         if (holder !== undefined) link(institution, holder);
       }
     }
@@ -340,7 +350,7 @@ export function computeEntityIndices(
       const acc = accOf(id);
       if (acc === undefined) continue;
       acc.relationships.push(rel);
-      acc.dates.push(...dates);
+      recordDates(acc, dates);
       for (const other of endpoints) link(id, other);
     }
   }
@@ -352,7 +362,7 @@ export function computeEntityIndices(
       const acc = accOf(id);
       if (acc === undefined) continue;
       acc.events.push(event);
-      acc.dates.push(...dates);
+      recordDates(acc, dates);
       for (const other of involved) link(id, other);
     }
   }
@@ -386,8 +396,8 @@ export function computeEntityIndices(
       sumWeights(acc.contracts) +
       sumWeights(acc.agreements);
     let survival = 0;
-    if (acc.dates.length > 0) {
-      const span = Math.max(...acc.dates) - Math.min(...acc.dates);
+    if (acc.maxDate >= acc.minDate) {
+      const span = acc.maxDate - acc.minDate;
       survival = Math.round((span / yearMs) * 10) / 10;
     }
     const layerSet = new Set<string>(layersOf(entity.rec));
@@ -507,4 +517,274 @@ export function rankEntities(
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
   return rescored;
+}
+
+// ---------------------------------------------------------------------------
+// Zero-dependency CSR graph primitives (BFS hops + exact Brandes betweenness)
+// ---------------------------------------------------------------------------
+
+interface CompactGraph {
+  readonly order: number;
+  readonly nodeIds: readonly string[];
+  readonly nodeIndex: ReadonlyMap<string, number>;
+  readonly offsets: Int32Array;
+  readonly adj: Int32Array;
+}
+
+const EDGE_STRIDE = 16_777_216; // 2^24; u * EDGE_STRIDE + v stays exact up to 2^29 nodes
+
+function buildCompactGraph(edges: readonly (readonly [string, string])[]): CompactGraph {
+  const nodeIndex = new Map<string, number>();
+  const nodeIds: string[] = [];
+  const edgeSet = new Set<number>();
+  const from: number[] = [];
+  const to: number[] = [];
+
+  const indexOf = (id: string): number => {
+    let idx = nodeIndex.get(id);
+    if (idx === undefined) {
+      idx = nodeIds.length;
+      nodeIndex.set(id, idx);
+      nodeIds.push(id);
+    }
+    return idx;
+  };
+
+  for (let i = 0; i < edges.length; i++) {
+    const [a, b] = edges[i];
+    const u = indexOf(a);
+    const v = indexOf(b);
+    if (u === v) continue;
+    const key = u < v ? u * EDGE_STRIDE + v : v * EDGE_STRIDE + u;
+    if (edgeSet.has(key)) continue;
+    edgeSet.add(key);
+    from.push(u);
+    to.push(v);
+  }
+
+  const n = nodeIds.length;
+  const m = from.length;
+  const deg = new Int32Array(n);
+  for (let i = 0; i < m; i++) {
+    deg[from[i]]++;
+    deg[to[i]]++;
+  }
+  const offsets = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) offsets[i + 1] = offsets[i] + deg[i];
+  const adj = new Int32Array(m * 2);
+  const cursor = new Int32Array(offsets);
+  for (let i = 0; i < m; i++) {
+    const u = from[i];
+    const v = to[i];
+    adj[cursor[u]++] = v;
+    adj[cursor[v]++] = u;
+  }
+  return { order: n, nodeIds, nodeIndex, offsets, adj };
+}
+
+/**
+ * Unweighted shortest-path hop counts from `startId` over an undirected simple
+ * graph, using flat CSR adjacency arrays and a typed-array queue.
+ */
+export function shortestPathHops(
+  edges: readonly (readonly [string, string])[],
+  startId: string
+): Map<string, number> {
+  const g = buildCompactGraph(edges);
+  const result = new Map<string, number>();
+  const start = g.nodeIndex.get(startId);
+  if (start === undefined) return result;
+
+  const n = g.order;
+  const dist = new Int32Array(n);
+  dist.fill(-1);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  dist[start] = 0;
+  queue[tail++] = start;
+
+  const { offsets, adj, nodeIds } = g;
+  while (head < tail) {
+    const u = queue[head++];
+    const d = dist[u];
+    result.set(nodeIds[u], d);
+    const end = offsets[u + 1];
+    for (let e = offsets[u]; e < end; e++) {
+      const v = adj[e];
+      if (dist[v] === -1) {
+        dist[v] = d + 1;
+        queue[tail++] = v;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Exact unweighted undirected Brandes betweenness centrality over an edge list.
+ *
+ * Uses flat CSR adjacency arrays, reverse-BFS distance matching
+ * (`dist[v] === dist[w] - 1`), and exact false-twin equivalence-class
+ * contraction: non-adjacent vertices with identical neighbor sets (including
+ * degree-1 leaves sharing a hub) collapse into weighted quotient super-nodes,
+ * giving large speedups on bipartite-ish entity/institution graphs with exact
+ * Brandes values.
+ */
+export function betweennessCentrality(
+  edges: readonly (readonly [string, string])[],
+  opts?: { normalized?: boolean }
+): Record<string, number> {
+  const g = buildCompactGraph(edges);
+  const n = g.order;
+  const out: Record<string, number> = {};
+  for (let i = 0; i < n; i++) out[g.nodeIds[i]] = 0;
+  if (n <= 2) return out;
+
+  const { offsets, adj, nodeIds } = g;
+  const classOf = new Int32Array(n);
+  classOf.fill(-1);
+  const classMembers: number[][] = [];
+  const sigToClass = new Map<string, number>();
+
+  for (let u = 0; u < n; u++) {
+    const start = offsets[u];
+    const end = offsets[u + 1];
+    if (start === end) continue;
+    const deg = end - start;
+    let sig: string;
+    if (deg === 1) {
+      sig = String(adj[start]);
+    } else {
+      const nbrs = Array.from(adj.subarray(start, end));
+      nbrs.sort((a, b) => a - b);
+      sig = nbrs.join(',');
+    }
+    let c = sigToClass.get(sig);
+    if (c === undefined) {
+      c = classMembers.length;
+      sigToClass.set(sig, c);
+      classMembers.push([u]);
+    } else {
+      classMembers[c].push(u);
+    }
+    classOf[u] = c;
+  }
+
+  const cn = classMembers.length;
+  if (cn === 0) return out;
+
+  const mult = new Int32Array(cn);
+  for (let c = 0; c < cn; c++) mult[c] = classMembers[c].length;
+
+  const qOffsets = new Int32Array(cn + 1);
+  const qLists: number[][] = new Array(cn);
+  const seen = new Int32Array(cn);
+  seen.fill(-1);
+  let totalEdges = 0;
+
+  for (let c = 0; c < cn; c++) {
+    const rep = classMembers[c][0];
+    const start = offsets[rep];
+    const end = offsets[rep + 1];
+    const list: number[] = [];
+    for (let e = start; e < end; e++) {
+      const nc = classOf[adj[e]];
+      if (nc >= 0 && seen[nc] !== c) {
+        seen[nc] = c;
+        list.push(nc);
+      }
+    }
+    qLists[c] = list;
+    totalEdges += list.length;
+    qOffsets[c + 1] = totalEdges;
+  }
+
+  const qAdj = new Int32Array(totalEdges);
+  for (let c = 0; c < cn; c++) {
+    const list = qLists[c];
+    let pos = qOffsets[c];
+    for (let i = 0; i < list.length; i++) qAdj[pos++] = list[i];
+  }
+
+  const qCb = new Float64Array(cn);
+  const dist = new Int32Array(cn);
+  dist.fill(-1);
+  const queue = new Int32Array(cn);
+  const sigma = new Float64Array(cn);
+  const delta = new Float64Array(cn);
+
+  for (let s = 0; s < cn; s++) {
+    const sStart = qOffsets[s];
+    const sEnd = qOffsets[s + 1];
+    if (sStart === sEnd) continue;
+
+    dist[s] = 0;
+    sigma[s] = 1;
+
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = s;
+
+    while (head < tail) {
+      const v = queue[head++];
+      const nextD = dist[v] + 1;
+      const outSigma = v === s ? 1 : mult[v] * sigma[v];
+      const end = qOffsets[v + 1];
+      for (let e = qOffsets[v]; e < end; e++) {
+        const w = qAdj[e];
+        const dw = dist[w];
+        if (dw < 0) {
+          dist[w] = nextD;
+          sigma[w] = outSigma;
+          queue[tail++] = w;
+        } else if (dw === nextD) {
+          sigma[w] += outSigma;
+        }
+      }
+    }
+
+    const ms = mult[s];
+    if (ms > 1) {
+      let totalNbrs = 0;
+      for (let e = sStart; e < sEnd; e++) totalNbrs += mult[qAdj[e]];
+      const sibShare = (ms - 1) / totalNbrs;
+      for (let e = sStart; e < sEnd; e++) delta[qAdj[e]] += sibShare;
+    }
+
+    for (let i = tail - 1; i > 0; i--) {
+      const w = queue[i];
+      const dw = delta[w];
+      const targetD = dist[w] - 1;
+      const coeff = (mult[w] * (1 + dw)) / sigma[w];
+      const end = qOffsets[w + 1];
+      for (let e = qOffsets[w]; e < end; e++) {
+        const v = qAdj[e];
+        if (dist[v] === targetD) {
+          delta[v] += sigma[v] * coeff;
+        }
+      }
+      qCb[w] += ms * dw;
+    }
+
+    for (let i = 0; i < tail; i++) {
+      const v = queue[i];
+      dist[v] = -1;
+      sigma[v] = 0;
+      delta[v] = 0;
+    }
+  }
+
+  const normalized = opts?.normalized ?? true;
+  // Undirected Brandes counts each unordered pair twice; normalization by
+  // (n - 1)(n - 2) / 2 cancels the factor of 2, while raw undirected divides by 2.
+  const scale = normalized ? 1 / ((n - 1) * (n - 2)) : 0.5;
+  for (let c = 0; c < cn; c++) {
+    const val = qCb[c] * scale;
+    const members = classMembers[c];
+    for (let i = 0; i < members.length; i++) {
+      out[nodeIds[members[i]]] = val;
+    }
+  }
+  return out;
 }

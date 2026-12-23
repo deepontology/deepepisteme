@@ -13,7 +13,7 @@ import type { RingEvent } from '../src/site/rings.ts';
 import { layerHue, heatStep, buildLayerMatrix } from '../src/site/matrix.ts';
 import type { MatrixTie } from '../src/site/matrix.ts';
 import { MAX_LAT, DEG, clampLat, normaliseLon, applyGlobeDrag, projectOrtho, greatCircleArc, WORLD_CONTINENTS, COUNTRY_CENTROIDS, initialGlobeCenter } from '../src/site/globe.ts';
-import { INDEX_KEYS, DEFAULT_INDEX_WEIGHTS, DEFAULT_BASIS_WEIGHTS, computeEntityIndices, compositeScore, rankEntities } from '../src/site/indices.ts';
+import { INDEX_KEYS, DEFAULT_INDEX_WEIGHTS, DEFAULT_BASIS_WEIGHTS, computeEntityIndices, compositeScore, rankEntities, betweennessCentrality, shortestPathHops } from '../src/site/indices.ts';
 import type { IndexWeights, EntityScore, ContributingRecordCounts } from '../src/site/indices.ts';
 import { renderStylesheet } from '../src/site/theme.ts';
 import type { SiteConfig } from '../src/site/config.ts';
@@ -730,6 +730,116 @@ if (rankedAlice !== undefined) {
 }
 assert('the default fixture ranking leads with alice', rankEntities(scored)[0].id === 'alice');
 assert('sorting the fixture by reach leads with carol', rankEntities(scored, DEFAULT_INDEX_WEIGHTS, 'reach')[0].id === 'carol');
+
+// ---- CSR shortestPathHops and exact false-twin betweennessCentrality ----
+{
+  const pathEdges: [string, string][] = [
+    ['a', 'b'],
+    ['b', 'c'],
+    ['c', 'd'],
+    ['b', 'a'], // duplicate reversed edge
+    ['b', 'b']  // self-loop ignored
+  ];
+  const hops = shortestPathHops(pathEdges, 'a');
+  assert(
+    'shortestPathHops computes exact BFS distances and deduplicates edges',
+    hops.get('a') === 0 && hops.get('b') === 1 && hops.get('c') === 2 && hops.get('d') === 3 && hops.size === 4
+  );
+  assert('shortestPathHops returns empty map for unknown node', shortestPathHops(pathEdges, 'missing').size === 0);
+
+  // Reference naive Brandes for exact differential verification.
+  function naiveBrandes(edges: readonly [string, string][], normalized: boolean): Record<string, number> {
+    const adj = new Map<string, Set<string>>();
+    for (const [u, v] of edges) {
+      if (!adj.has(u)) adj.set(u, new Set());
+      if (!adj.has(v)) adj.set(v, new Set());
+      if (u !== v) {
+        adj.get(u)!.add(v);
+        adj.get(v)!.add(u);
+      }
+    }
+    const nodes = [...adj.keys()];
+    const cb: Record<string, number> = Object.fromEntries(nodes.map((id) => [id, 0]));
+    const n = nodes.length;
+    if (n <= 2) return cb;
+    for (const s of nodes) {
+      const stack: string[] = [];
+      const pred = new Map<string, string[]>(nodes.map((id) => [id, []]));
+      const sigma = new Map<string, number>(nodes.map((id) => [id, 0]));
+      const dist = new Map<string, number>(nodes.map((id) => [id, -1]));
+      sigma.set(s, 1);
+      dist.set(s, 0);
+      const q = [s];
+      while (q.length) {
+        const v = q.shift()!;
+        stack.push(v);
+        for (const w of adj.get(v)!) {
+          if (dist.get(w)! < 0) {
+            q.push(w);
+            dist.set(w, dist.get(v)! + 1);
+          }
+          if (dist.get(w)! === dist.get(v)! + 1) {
+            sigma.set(w, sigma.get(w)! + sigma.get(v)!);
+            pred.get(w)!.push(v);
+          }
+        }
+      }
+      const delta = new Map<string, number>(nodes.map((id) => [id, 0]));
+      while (stack.length) {
+        const w = stack.pop()!;
+        for (const v of pred.get(w)!) {
+          delta.set(v, delta.get(v)! + (sigma.get(v)! / sigma.get(w)!) * (1 + delta.get(w)!));
+        }
+        if (w !== s) cb[w] += delta.get(w)!;
+      }
+    }
+    const scale = normalized ? 1 / ((n - 1) * (n - 2)) : 0.5;
+    for (const id of nodes) cb[id] *= scale;
+    return cb;
+  }
+
+  // Stress false-twin contraction: K_{3,4} bridged to K_{2,3}, leaves, triangles, star, pair.
+  const complexEdges: [string, string][] = [];
+  for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) complexEdges.push([`a${a}`, `b${b}`]);
+  for (let c = 0; c < 2; c++) for (let d = 0; d < 3; d++) complexEdges.push([`c${c}`, `d${d}`]);
+  complexEdges.push(['b0', 'c0'], ['b1', 'c0'], ['b0', 'c1'], ['b1', 'c1']);
+  complexEdges.push(['a0', 'leaf1'], ['a0', 'leaf2'], ['d0', 'tri1'], ['d0', 'tri2'], ['tri1', 'tri2']);
+  complexEdges.push(['hub', 's1'], ['hub', 's2'], ['hub', 's3']);
+  complexEdges.push(['p1', 'p2']);
+
+  for (const normalized of [true, false]) {
+    const got = betweennessCentrality(complexEdges, { normalized });
+    const want = naiveBrandes(complexEdges, normalized);
+    let maxErr = 0;
+    for (const [id, val] of Object.entries(want)) {
+      const err = Math.abs((got[id] ?? 0) - val);
+      if (err > maxErr) maxErr = err;
+    }
+    assert(
+      `betweennessCentrality (${normalized ? 'normalized' : 'raw'}) matches naive Brandes on twin-heavy graph`,
+      maxErr < 1e-12,
+      `maxErr=${maxErr}`
+    );
+  }
+
+  // Large date-count survival test: ensures inline min/max avoids spread stack overflow.
+  const bigHub = {
+    institution: [{ id: 'hub', name_en: 'Hub', layer: 'political', basis: 'documented' }],
+    position: Array.from({ length: 15_000 }, (_, i) => ({
+      id: `p-${i}`,
+      institution: 'hub',
+      start: i === 0 ? '1960-01-01' : '2000-01-01',
+      end: i === 14_999 ? '2020-01-01' : '2001-01-01',
+      basis: 'documented'
+    }))
+  };
+  const bigScored = computeEntityIndices(bigHub);
+  assert(
+    'computeEntityIndices computes survival over 15k dated records without spread overflow',
+    bigScored.length === 1 && Math.abs(bigScored[0].survival - 60) < 0.2,
+    JSON.stringify(bigScored[0]?.survival)
+  );
+}
 
 // ---- theme: palette, globe and rankings classes ----
 assert('stylesheet carries the palette classes', ['.palette-trigger', '.palette-kbd', '.palette-backdrop', '.palette-backdrop[hidden]', '.palette-modal', '.palette-input', '.palette-list', '.palette-item', '.palette-item.active', '.palette-meta', '.palette-empty'].every((cls) => css.includes(cls)));

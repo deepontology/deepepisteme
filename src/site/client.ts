@@ -11,6 +11,7 @@ export function renderClientScript(): string {
   return `// DeepEpisteme interactive client script (vanilla ES module, zero dependencies)
 (function () {
   const BASIS_ORDER = ['documented', 'reported', 'inferred', 'unsubstantiated'];
+  const BASIS_RANK = { documented: 0, reported: 1, inferred: 2, unsubstantiated: 3 };
   const TITLE_FIELDS = [
     'name_en',
     'title_en',
@@ -97,6 +98,15 @@ export function renderClientScript(): string {
     }
   }
 
+  function searchTextOf(entry) {
+    if (entry._searchText === undefined) {
+      const parts = [entry.kind, entry.id];
+      collectText(entry.record, parts);
+      entry._searchText = parts.join(' ').toLowerCase();
+    }
+    return entry._searchText;
+  }
+
   function formatFieldValue(value) {
     if (value == null) return '-';
     if (typeof value === 'string') return value || '-';
@@ -169,8 +179,6 @@ export function renderClientScript(): string {
         usedSlugs.set(base, seen + 1);
         const slug = seen === 0 ? base : base + '-' + (seen + 1);
 
-        const parts = [kind, rec.id];
-        collectText(rec, parts);
         const entry = {
           kind: kind,
           id: rec.id,
@@ -180,7 +188,7 @@ export function renderClientScript(): string {
           confidence: typeof rec.confidence === 'string' ? rec.confidence : '',
           verification: typeof rec.verification === 'string' ? rec.verification : '',
           record: rec,
-          searchText: parts.join(' ').toLowerCase()
+          _searchText: undefined
         };
         entries.push(entry);
         byKey.set(kind + ':' + rec.id, entry);
@@ -438,7 +446,7 @@ export function renderClientScript(): string {
         if (state.basis && entry.basis !== state.basis) return false;
         if (state.confidence && entry.confidence !== state.confidence) return false;
         if (state.verification && entry.verification !== state.verification) return false;
-        if (needle && entry.searchText.indexOf(needle) === -1) return false;
+        if (needle && searchTextOf(entry).indexOf(needle) === -1) return false;
         return true;
       });
 
@@ -1011,7 +1019,7 @@ export function renderClientScript(): string {
       return ringItems.filter(function (item) {
         if (state.category && item.category !== state.category) return false;
         if (state.basis && item.basis !== state.basis) return false;
-        if (needle && item.entry.searchText.indexOf(needle) === -1) return false;
+        if (needle && searchTextOf(item.entry).indexOf(needle) === -1) return false;
         return true;
       });
     }
@@ -2469,8 +2477,8 @@ export function renderClientScript(): string {
         }).join(' ');
 
         const sortedTies = currentCell.ties.slice().sort(function (a, b) {
-          const ba = BASIS_ORDER.indexOf(a.basis);
-          const bb = BASIS_ORDER.indexOf(b.basis);
+          const ba = a.basis in BASIS_RANK ? BASIS_RANK[a.basis] : 99;
+          const bb = b.basis in BASIS_RANK ? BASIS_RANK[b.basis] : 99;
           if (ba !== bb) return ba - bb;
           if (a.label !== b.label) return a.label < b.label ? -1 : 1;
           return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -2643,12 +2651,13 @@ export function renderClientScript(): string {
       if (id.indexOf(needle) !== -1) score += 160;
       if (kind.indexOf(needle) !== -1 || layers.indexOf(needle) !== -1 || basis.indexOf(needle) !== -1) score += 90;
       if (summary.indexOf(needle) !== -1) score += 45;
-      if (score === 0 && entry.searchText.indexOf(needle) !== -1) score += 25;
+      if (score === 0 && searchTextOf(entry).indexOf(needle) !== -1) score += 25;
 
       if (tokens.length > 1) {
+        const hay = searchTextOf(entry);
         let allMatch = true;
         for (let i = 0; i < tokens.length; i++) {
-          if (entry.searchText.indexOf(tokens[i]) === -1) {
+          if (hay.indexOf(tokens[i]) === -1) {
             allMatch = false;
             break;
           }
