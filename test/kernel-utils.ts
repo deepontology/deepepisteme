@@ -7,6 +7,7 @@
  * test/rules.ts.
  */
 
+import { BASIS_STRENGTH, meetsBasis, type BasisValue } from '../src/kernel/basis.ts';
 import { NO_EXCEPTIONS, SourceExceptionSchema, type ConvertedExceptions } from '../src/kernel/exceptions.ts';
 import { hasDoubleEncoding } from '../src/kernel/encoding.ts';
 import {
@@ -559,6 +560,27 @@ function context(
     'V12 default: the default required set still applies without an override',
     V12.run(context({ position: [{ id: 'pos-uncited', sources: [] }] })).length === 1
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// meetsBasis and BASIS_STRENGTH
+// ---------------------------------------------------------------------------------------------
+
+{
+  const order: readonly BasisValue[] = ['documented', 'reported', 'inferred', 'unsubstantiated'];
+  assert(
+    'BASIS_STRENGTH strictly decreases from documented to unsubstantiated',
+    BASIS_STRENGTH.documented > BASIS_STRENGTH.reported &&
+      BASIS_STRENGTH.reported > BASIS_STRENGTH.inferred &&
+      BASIS_STRENGTH.inferred > BASIS_STRENGTH.unsubstantiated
+  );
+  let pairsOk = true;
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < order.length; j++) {
+      if (meetsBasis(order[i], order[j]) !== (i <= j)) pairsOk = false;
+    }
+  }
+  assert('meetsBasis matches the full 4x4 basis order matrix', pairsOk);
 }
 
 console.log(`\n  ${passes} passed, ${failures} failed\n`);

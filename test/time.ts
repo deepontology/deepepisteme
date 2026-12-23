@@ -173,5 +173,34 @@ const DAY = 86_400_000;
   );
 }
 
+// ---- densityCurve O(N + samples) parity ----
+{
+  const samples = [
+    time.resolveInterval('1956-03-20', '1965'),
+    time.resolveInterval('~1970', '1987-11-07'),
+    time.resolveInterval('<=1995-06', '2005-01-01'),
+    time.resolveInterval('2011-01-14', 'ongoing'),
+    time.resolveInterval('2018-06', 'verified:2024-03'),
+    time.resolveInterval('>=2000', '?'),
+    time.resolveInterval('?', '1960')
+  ];
+  const curve = time.densityCurve(samples, 240);
+  const naive = curve.timestamps.map((at) => samples.filter((iv) => time.possiblyActive(iv, at)).length);
+  const mismatches = naive.filter((n, i) => n !== curve.counts[i]).length;
+  assert('densityCurve matches naive possiblyActive across 240 samples', mismatches === 0, `${mismatches} mismatches`);
+  assert('densityCurve max equals peak count', curve.max === Math.max(...naive));
+
+  const empty = time.densityCurve([], 60);
+  assert('densityCurve on empty intervals returns all zeros', empty.counts.length === 60 && empty.max === 0 && empty.counts.every((c) => c === 0));
+
+  const single = time.densityCurve(samples, 1);
+  assert(
+    'densityCurve with samples=1 evaluates at floor',
+    single.timestamps.length === 1 &&
+      single.timestamps[0] === time.floor &&
+      single.counts[0] === samples.filter((iv) => time.possiblyActive(iv, time.floor)).length
+  );
+}
+
 console.log(`\n  ${passes} passed, ${failures} failed\n`);
 if (failures) process.exit(1);
