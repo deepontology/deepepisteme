@@ -10,7 +10,7 @@ Use kernel-only mode if your subject is not a graph of people, institutions, and
 
 When `atlas: { include: false }`:
 
-- The engine loads only the four kernel kinds (`source`, `question`, `hypothesis`, `verification`) and the four kernel rules (`V12`, `V25`, `V27`, `V33`).
+- The engine loads only the kernel kinds (`source`, `question`, `hypothesis`, `verification`, plus opt-in `alignment`) and the seven kernel rules (`V12`, `V25`, `V27`, `V33`, plus opt-in `V26`, `V34`, `V35`).
 - You do not supply `vocabulary`, `bbox`, `gazette`, `registry`, or `matcher`.
 - You define your domain's exact record types in `extraKinds` and custom invariants in `extraRules`.
 

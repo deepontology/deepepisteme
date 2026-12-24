@@ -45,7 +45,8 @@ Full guides live under [docs/](docs/README.md):
 - [Agora and Studies](docs/agora-and-studies.md): opt-in hash-chained public corrections (`deepepisteme/agora`) and pre-registered surveys, commitment ledgers, and kappa (`deepepisteme/studies`).
 - [Architecture](docs/architecture.md): module boundaries, zero-global-state guarantees, and hash determinism.
 - [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
-- [Roadmap](ROADMAP.md): progressive opt-in architecture and planned milestones (`v2.2` through `Horizon / RFC`).
+- [Alignment Guide](docs/alignment-guide.md): opt-in two-stage claim-source alignment (`DecisionAdapter`, `capture`, `slots`, `align`) and blind 60-record calibration.
+- [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3` milestones, and `v2.4` through `Horizon / RFC`.
 
 ## The three stages
 
@@ -75,6 +76,7 @@ counts so the counts can be recomputed, and no finding is raised.
 | site | Zero-dependency archival-editorial static site generator (`buildSite`) and local preview + Verification Desk HTTP server (`serveSite`). `src/site/` |
 | agora | Opt-in public corrections register: typed proposals, workflow transitions, hash-chained `corrections.jsonl`, trust policies, rate limits, and splicer application. `src/agora/` |
 | studies | Opt-in pre-registered survey instruments: frozen instrument hashing, digest-chained commitment ledger, deterministic exclusions, aggregation, and Cohen's / Fleiss' kappa. `src/studies/` |
+| publish | Citable file-tier release trees (`deepepisteme.api/1.0`): per-record wrappers, evidence graph exports, `SHA256SUMS`, `CITATION.cff`, and offline verification. `src/publish/` |
 | deployment | One subject: languages, primary-source vocabulary, registries, bounding box, reviewer labels, matcher word lists, custom `extraKinds` and `extraRules`. A deployment is an object, never engine code. |
 
 Nothing is module state. `createEngine(deployment)` returns functions closed
@@ -120,8 +122,18 @@ npx deepepisteme site examples/deepslop --out dist-site
 npx deepepisteme serve examples/deepslop --port 4173 --desk
 npx deepepisteme diff before/dataset.json after/dataset.json
 npx deepepisteme precheck examples/deepslop --out precheck.jsonl
+npx deepepisteme capture examples/deepslop --out captures
+npx deepepisteme slots examples/deepslop event:ev-alexnet-2012
+npx deepepisteme align examples/deepslop --run dry --captures captures --dry-run
+npx deepepisteme calibrate prepare examples/deepslop --alignments alignments.jsonl
+npx deepepisteme calibrate fit examples/deepslop --preset balanced
+npx deepepisteme calibrate check examples/deepslop --alignments new-alignments.jsonl
+npx deepepisteme perturb generate examples/deepslop --captures captures --out suite.jsonl
+npx deepepisteme perturb run --suite suite.jsonl --adapter mock --dry-run
 npx deepepisteme release-tree examples/ruritania --release 2026.06 --kinds event
 npx deepepisteme release-verify release
+npx deepepisteme agora discover <url-or-manifest-file>
+npx deepepisteme agora propose <endpoint-or-dir> --key key.pem --intent erratum --record kind:id --source https://example.org/doc --reason "..."
 ```
 
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).
@@ -131,8 +143,13 @@ npx deepepisteme release-verify release
 - `serve`: builds the site and serves it over local HTTP (`127.0.0.1`); pass `--desk` to mount the human Verification Desk at `/_desk`.
 - `diff`: prints a canonical semantic diff between two `dataset.json` files (ignoring `meta.generated`).
 - `precheck`: fetches cited source URLs, checks HTTP status and cited excerpts (falling back to Wayback snapshots on dead URLs), and emits JSONL.
+- `capture`: fetches cited source URLs into a content-addressed local store (`captures/<sha256>/`) with optional multilingual OCR (`--ocr-en`, `--ocr-lang`), table extraction (`--tables`), and byte-offset span verification.
+- `slots` and `align`: decompose a record into deterministic atomic slots and run opt-in two-stage claim-source alignment against a Capture Store (see [docs/alignment-guide.md](docs/alignment-guide.md)).
+- `calibrate prepare|fit|check`: run the 60-record blinded calibration workflow, fit threshold presets, freeze `golden-60.jsonl`, and regression-check new model outputs.
+- `perturb generate|run`: generate and run synthetic perturbation suites against decision adapters.
 - `release-tree`: runs `check`, then publishes the dataset into a citable file tier under `release/v1/<release>/` (default `<dir>/release/v1/<YYYY.MM>`): per-record wrapper documents (`deepepisteme.api/1.0`, claim/envelope/derived split), cited sources, indexes, bulk JSONL/CSV, the evidence graph (`bulk/evidence-graph.jsonl.gz`: record/source/passage/decision nodes and cites, rests_on, passage_of, republished_by, disputes, supports, decided and domain-link edges), `bulk/dataset.json.gz`, `changes.jsonl` against the previous release when one is found, `manifest.json`, `SHA256SUMS` and `CITATION.cff`, plus `releases.json` and `v1/latest.json` pointers beside the trees. `--kinds` picks the claim kinds shipped (default: every claim kind with records); `--force` rebuilds an existing tree. Hosting and uploading the tree are the adopter's step; the tree itself is immutable once published.
 - `release-verify`: recomputes every hash, checksum and resolution rule in a release tree (or every tree under a `v1/` release root) from the files alone; exits `0` only when the tree verifies clean.
+- `agora discover|propose`: discover an opt-in Agent-Accessible Agora manifest (`/.well-known/deepepisteme-agora.json`) and submit Ed25519-signed, proof-of-work-backed proposals (see [docs/agora-and-studies.md](docs/agora-and-studies.md)).
 
 The same publisher is `engine.publish` in code (`deepepisteme/publish` for the standalone verifier and types): `projectRecord`, `recordHash`, `envelopeHash`, `recordsRoot`, `buildReleaseTree`, `writeReleaseTree`. Deployment values (base URL, licence, deployment id) come from `deployment.publish` or per-call options. The JSON Schemas live in `schemas/api/v1/`.
 
@@ -199,6 +216,7 @@ points in `package.json` are:
 - `./site`: static site generator (`buildSite`), site config/XSS helpers, editorial theme renderer, and local preview/desk server (`startSiteServer`).
 - `./agora`: opt-in public corrections register, workflow transitions, hash chain, governance, and splicer application.
 - `./studies`: opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, aggregation, and Cohen's / Fleiss' kappa.
+- `./publish`: citable release-tree builder (`buildReleaseTree`, `writeReleaseTree`), record/envelope hashing (`recordHash`, `envelopeHash`, `recordsRoot`), and offline verifier (`verifyReleaseTree`).
 
 A consumer that parses one record at a time reads the schema `engine.parse`
 uses from `engine.schemaOf(kind, register?)`, closed over the claim envelope
