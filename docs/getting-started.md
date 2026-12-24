@@ -32,7 +32,10 @@ my-ledger/
   site.json                    # Your website title, accent color, license, and links
   data/                        # One YAML file per record kind
     sources.yaml
+    contrib/                   # Candidate outbox for research proposals
     ...
+  AGENTS.md                    # Epistemic invariants for coding and research agents
+  agents/                      # Tailored researcher, editor, auditor, site-builder blueprints
   package.json                 # Ready-to-run npm scripts
   .github/workflows/deploy.yml # Fail-closed CI and static build workflow
   README.md

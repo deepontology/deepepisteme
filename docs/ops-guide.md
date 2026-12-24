@@ -16,6 +16,12 @@ Validation catches malformed or unsourced claims inside your YAML files. The ope
 | `deepepisteme calibrate check <dir> --alignments <newFile> [--cal-dir <calDir>]` | Verify the frozen golden hash and regression-test new model predictions against the stored policy tolerances. Exits 0 (pass), 1 (regression or hash mismatch), or 2 (usage or missing files). |
 | `deepepisteme precheck <dir> [--out <file.jsonl>] [--limit N] [--ids a,b]` | Check live source URLs, Wayback snapshots, and stored excerpt matches without an LLM. |
 | `deepepisteme capture <dir> [--out <capturesDir>] [--ocr-en] [--ocr-lang <langs>] [--tables] [--vision-fallback] [--limit N] [--ids a,b] [--no-wayback]` | Fetch cited source URLs into a content-addressed local store and verify quote spans against stored captures. |
+| `deepepisteme slots <dir> <kind:id> [--format json\|text]` | Decompose a single record into deterministic atomic claim slots. |
+| `deepepisteme align <dir> --run <name> --captures <capturesDir> [--out <file>] [--adapter <gemini\|jev\|local>] [--policy <file.json>] [--dry-run] [--limit N] [--ids a,b]` | Run opt-in two-stage claim-source alignment against a Capture Store. |
+| `deepepisteme perturb generate\|run ...` | Generate and run synthetic perturbation benchmark suites against decision adapters. |
+| `deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--force]` | Build an immutable citable file-tier release tree (`deepepisteme.api/1.0`) with `SHA256SUMS` and `CITATION.cff`. |
+| `deepepisteme release-verify <treeDir\|releaseRoot>` | Offline-verify every hash, checksum, and resolution rule in a built release tree. |
+| `deepepisteme agora discover\|propose ...` | Discover an Agent-Accessible Agora manifest or submit an Ed25519-signed proposal. |
 | `deepepisteme diff <before.json> <after.json>` | Print a canonical structural diff between two `dataset.json` artifacts. |
 
 ## 1. Source pre-checking (`precheck`)

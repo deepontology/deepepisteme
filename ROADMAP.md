@@ -1,10 +1,12 @@
 # DeepEpisteme Roadmap
 
 DeepEpisteme compiles evidence policies into deterministic build-time invariants.
-As of `v2.1.2`, the engine validates schema structure, two-axis epistemic typing
+As of `v2.3.0`, the engine validates schema structure, two-axis epistemic typing
 (`confidence` x `basis`), four-field fuzzy time intervals, expiring source
-exceptions, canonical SHA-256 dataset hashes, static archival sites, and citable
-release trees.
+exceptions, canonical SHA-256 dataset hashes, a 4-crate Rust kernel with WASM
+and N-API parity, static archival sites, citable release trees, content-addressed
+source captures, opt-in claim-source alignment (`V26`, `V34`, `V35`), and blinded
+60-record calibration (`/_desk --calibrate`).
 
 The next chapters close the remaining boundary (Axiom A1: proving that a linked
 source actually states the claim it supports) while keeping the core engine
@@ -32,7 +34,7 @@ verification (`V33`).
 
 ## Milestones
 
-### `v2.2`: Rust Kernel & Core Hardening (Active)
+### `v2.2`: Rust Kernel & Core Hardening (Shipped)
 - Merge the 4-crate Rust kernel (`deepepisteme-kernel`, N-API, WASM, CLI, and 7
   Kani formal proofs) with byte-for-byte TypeScript parity
   ([PR #48](https://github.com/deepontology/deepepisteme/pull/48),
@@ -44,7 +46,7 @@ verification (`V33`).
   remaining site test coverage gaps
   ([#51](https://github.com/deepontology/deepepisteme/issues/51)).
 
-### `v2.3`: Opt-In Claim-Source Alignment & Calibration (Next)
+### `v2.3`: Opt-In Claim-Source Alignment & Calibration (Shipped)
 - Pure-kernel `alignment` kind, deterministic `engine.slots()`, byte-verified
   span check, and rules `V34` / `V35` (warnings first)
   ([#52](https://github.com/deepontology/deepepisteme/issues/52)).
@@ -61,24 +63,27 @@ verification (`V33`).
   simple adopter thresholds and saves a frozen golden regression set
   ([#56](https://github.com/deepontology/deepepisteme/issues/56)).
 
-### `v2.4`: OCR, Perturbation Benchmarks & Empirical Baselines (Planned)
-- Multilingual OCR and table-aware capture v1 (Tesseract `ara+fra`, RTL/two-column
-  layouts, bounding-box crops, structured table rows, optional vision fallback)
-  ([#57](https://github.com/deepontology/deepepisteme/issues/57)).
-- 3,000-case synthetic perturbation benchmark measuring contradiction recall
-  (target `>= 0.90`) and `span-not-found` rate (`< 1%`)
-  ([#58](https://github.com/deepontology/deepepisteme/issues/58)).
-- First published 60-record pilot calibration report (confusion matrix, Cohen's
-  kappa, cost and time per claim)
-  ([#59](https://github.com/deepontology/deepepisteme/issues/59)).
-- Funded 600-record multi-reviewer gold benchmark per language (`needs-funding`),
+### `v2.4`: OCR, Perturbation Benchmarks & Empirical Baselines (In Progress)
+- **Shipped tooling:** Multilingual OCR and table-aware capture v1 (Tesseract
+  `ara+fra`, RTL/two-column layouts, bounding-box crops, structured table rows,
+  optional vision fallback)
+  ([#57](https://github.com/deepontology/deepepisteme/issues/57)), synthetic
+  perturbation suite generator and runner (`deepepisteme perturb generate|run`)
+  ([#58](https://github.com/deepontology/deepepisteme/issues/58)), and the
+  opt-in Agent-Accessible Agora Protocol (`deepepisteme agora discover|propose`,
+  Ed25519-signed proposals, hashcash proof of work, hold windows, posting
+  budgets, and evidence-first intake)
+  ([#71](https://github.com/deepontology/deepepisteme/issues/71)).
+- **Planned empirical baselines:** 3,000-case benchmark run measuring
+  contradiction recall (target `>= 0.90`) and `span-not-found` rate (`< 1%`)
+  ([#58](https://github.com/deepontology/deepepisteme/issues/58)); first
+  published 60-record pilot calibration report (confusion matrix, Cohen's kappa,
+  cost and time per claim)
+  ([#59](https://github.com/deepontology/deepepisteme/issues/59)); and a funded
+  600-record multi-reviewer gold benchmark per language (`needs-funding`),
   gating public alignment counts on `precision(supported) >= 0.97` (95% CI lower
   bound `> 0.95`)
   ([#60](https://github.com/deepontology/deepepisteme/issues/60)).
-- Opt-in Agent-Accessible Agora Protocol: discovery manifest, Ed25519-signed
-  agent proposals, hashcash proof of work, hold windows, posting budgets, and
-  evidence-first intake
-  ([#71](https://github.com/deepontology/deepepisteme/issues/71)).
 
 ### `Horizon / RFC` (Parked Until Empirical Bars Pass)
 - Incremental Rust delta engine (`validate_delta < 1 ms`) and PyO3 Python

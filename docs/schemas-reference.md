@@ -15,7 +15,7 @@ Every deployment directory stores one YAML list per registered kind inside `data
 | `reasoning` | `string` | Required on `inferred` claims and hypotheses (`V18`) |
 | `falsifiable_by` | `string` | Required on `inferred` claims and hypotheses (`V18`) |
 | `disputes` | `{ claim, held_by, source, ... }[]` | Record competing accounts here instead of overwriting |
-| `review` | `{ actor, method, date, reviewer?, note? }` | `actor` is `human` or `agent` |
+| `review` | `{ by, date, method, actor?, note? }` | `by` is a required role label (never a personal name); `actor` is `human` or `agent` |
 
 ## Honest date tokens and the 90-day `ongoing` rule
 
