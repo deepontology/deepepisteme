@@ -23,6 +23,7 @@
   "scripts": {
     "build": "tsx src/cli.ts build examples/ruritania",
     "build:pkg": "tsc -p tsconfig.build.json",
+    "prepare": "node -e \"if(require('fs').existsSync('node_modules/.bin/tsc'))require('child_process').execFileSync('npm',['run','build:pkg'],{stdio:'inherit'})\"",
     "prepack": "npm run build:pkg",
     "check": "tsc --noEmit",
     "check:example": "tsx src/cli.ts check examples/ruritania && tsx src/cli.ts check examples/deepslop",
