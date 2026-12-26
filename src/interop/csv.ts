@@ -283,6 +283,7 @@ export function importCsvCandidates(
       sources = [options.defaultSourceId];
     }
 
+    delete record.review;
     if (NON_CLAIM_KINDS.has(options.kind)) {
       delete record.verification;
       delete record.confidence;

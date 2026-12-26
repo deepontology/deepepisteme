@@ -108,7 +108,8 @@ import {
   importCslJson,
   importCsvCandidates,
   importFollowTheMoney,
-  importMarkdownNote
+  importMarkdownNote,
+  inferMarkdownKind
 } from './interop/index.ts';
 import { runMcpStdio } from './mcp/server.ts';
 import { stringify as stringifyYaml } from 'yaml';
@@ -2505,7 +2506,11 @@ async function runExport(
     const outDir = resolve(opts.out ?? join(loaded.dir, 'dist-markdown'));
     const notes = exportMarkdownVault(resolved);
     for (const note of notes) {
-      const target = join(outDir, note.path);
+      const target = resolve(join(outDir, note.path));
+      if (!isPathInside(target, outDir)) {
+        console.error(`export: refusing to write markdown note outside ${outDir}: ${note.path}`);
+        return 2;
+      }
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, note.content, 'utf8');
     }
@@ -2650,8 +2655,15 @@ async function runImport(
       })
     };
   } else if (opts.format === 'markdown') {
+    const inferred = inferMarkdownKind(text);
     const note = importMarkdownNote(text, opts.kind ? { kind: opts.kind } : undefined);
-    const kind = opts.kind ?? (typeof note.kind === 'string' && loaded.engine.kinds.has(note.kind) ? note.kind : undefined);
+    const kind =
+      opts.kind ??
+      (inferred && loaded.engine.kinds.has(inferred)
+        ? inferred
+        : typeof note.kind === 'string' && loaded.engine.kinds.has(note.kind)
+          ? note.kind
+          : undefined);
     if (!kind) {
       console.error('import: --kind <kind> is required for markdown when the note does not declare a known kind');
       return 2;

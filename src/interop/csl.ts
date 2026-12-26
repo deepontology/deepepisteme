@@ -175,7 +175,7 @@ export function exportBibtex(sources: readonly Record<string, unknown>[]): strin
       fields.push(`  date = {${escapeBib(date)}}`);
     }
     const url = asString(record.url);
-    if (url) fields.push(`  url = {${escapeBib(url)}}`);
+    if (url) fields.push(`  url = {${url.replace(/[\r\n]+/g, '').trim()}}`);
     const notes = notesOf(record);
     if (notes.length > 0) fields.push(`  note = {${escapeBib(notes.join('; '))}}`);
     entries.push(`@misc{${key},\n${fields.join(',\n')}\n}`);

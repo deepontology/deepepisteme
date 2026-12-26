@@ -215,12 +215,34 @@ async function main(): Promise<void> {
       }
     }
 
-    // Regression checks for BibTeX single-pass escaping and Markdown human-review stripping / era thesis.
-    const bib = exportBibtex([{ id: 's-esc', title: 'A\\B & 50% #1', publisher: 'Pub', url: 'https://example.invalid/a', tier: 1, lang: 'en' }]);
-    assert('BibTeX escapes backslash once without double-escaping braces', bib.includes('\\textbackslash{}') && !bib.includes('\\textbackslash\\{\\}') && bib.includes('\\&') && bib.includes('\\%'));
+    // Regression checks for BibTeX single-pass escaping + unescaped URLs, Markdown round-trip & human-review stripping.
+    const bib = exportBibtex([{ id: 's-esc', title: 'A\\B & 50% #1', publisher: 'Pub', url: 'https://example.invalid/my_doc?a=1&b=2#sec', tier: 1, lang: 'en' }]);
+    assert(
+      'BibTeX escapes title specials without corrupting url',
+      bib.includes('\\textbackslash{}') &&
+        !bib.includes('\\textbackslash\\{\\}') &&
+        bib.includes('\\&') &&
+        bib.includes('\\%') &&
+        bib.includes('url = {https://example.invalid/my_doc?a=1&b=2#sec}')
+    );
 
     const mdEra = importMarkdownNote('---\nkind: era\nid: e1\nreview:\n  actor: human\n---\n\nPrimary thesis paragraph.\n');
     assert('Markdown import strips forged human review and maps era body to thesis', mdEra.review === undefined && mdEra.thesis === 'Primary thesis paragraph.' && mdEra.summary === undefined);
+
+    // Markdown export -> CLI import without --kind infers ledger_kind cleanly.
+    const mdVault = join(scratch, 'md-vault');
+    const mdExp = spawnSync(process.execPath, [join(ROOT, 'bin', 'deepepisteme.js'), 'export', join(scratch, 'deployment-json'), '--format', 'markdown', '--out', mdVault], {
+      cwd: ROOT,
+      encoding: 'utf8'
+    });
+    const mdImpOut = join(scratch, 'md-imported.yaml');
+    const mdImp = spawnSync(
+      process.execPath,
+      [join(ROOT, 'bin', 'deepepisteme.js'), 'import', join(scratch, 'deployment-json'), '--format', 'markdown', '--in', join(mdVault, 'source', 'src-1.md'), '--out', mdImpOut],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    const mdParsed = mdImp.status === 0 ? (parseYaml(readFileSync(mdImpOut, 'utf8')) as Record<string, unknown[]>) : {};
+    assert('CLI import --format markdown infers kind without --kind', mdExp.status === 0 && mdImp.status === 0 && Array.isArray(mdParsed.source) && mdParsed.source.length === 1);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

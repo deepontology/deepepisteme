@@ -239,6 +239,51 @@ function firstParagraph(body: string): string | undefined {
   return text.length > 0 ? text : undefined;
 }
 
+function stripForbiddenClaims(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value) stripForbiddenClaims(item);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const obj = value as Record<string, unknown>;
+  if (obj.verification === 'verified') obj.verification = 'unflagged';
+  if (
+    typeof obj.review === 'object' &&
+    obj.review !== null &&
+    !Array.isArray(obj.review) &&
+    (obj.review as Record<string, unknown>).actor === 'human'
+  ) {
+    delete obj.review;
+  }
+  for (const nested of Object.values(obj)) stripForbiddenClaims(nested);
+}
+
+/** Infer the ledger kind declared in a Markdown note's YAML frontmatter, if any. */
+export function inferMarkdownKind(content: string): string | undefined {
+  const lines = content.replace(/^\ufeff/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  if (lines[0]?.trim() !== '---') return undefined;
+  let close = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]!.trim() === '---') {
+      close = i;
+      break;
+    }
+  }
+  if (close === -1) return undefined;
+  try {
+    const parsed = parseYaml(lines.slice(1, close).join('\n'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const fm = parsed as Record<string, unknown>;
+    const ledgerKind = asString(fm.ledger_kind);
+    if (ledgerKind) return ledgerKind;
+    const rawKind = asString(fm.kind);
+    if (rawKind && LEDGER_KINDS.has(rawKind)) return rawKind;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Parse a Markdown note into one candidate record. Frontmatter fields become
  * record fields (record_kind restores a colliding kind field), the first body
@@ -308,14 +353,7 @@ export function importMarkdownNote(
   }
 
   if ('verification' in record) record.verification = 'unflagged';
-  if (
-    typeof record.review === 'object' &&
-    record.review !== null &&
-    !Array.isArray(record.review) &&
-    (record.review as Record<string, unknown>).actor === 'human'
-  ) {
-    delete record.review;
-  }
+  stripForbiddenClaims(record);
   if ('confidence' in record) {
     if (typeof record.confidence !== 'string' || !/^[ABCD]$/.test(record.confidence)) {
       record.confidence = 'B';

@@ -175,7 +175,17 @@ export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
         unregister();
       }
     }
-    deployment = (loaded.default ?? loaded.deployment) as Deployment;
+    // Unwrap tsx CJS double-wrapping ({ default: { default: Deployment } } or
+    // { default: { deployment: Deployment } }) for temp/standalone .ts dirs
+    // without a package.json "type": "module".
+    const mod = loaded as Record<string, unknown>;
+    const rawDefault = mod.default as Record<string, unknown> | undefined;
+    const candidate =
+      mod.deployment ??
+      (rawDefault && typeof rawDefault === 'object' && !('time' in rawDefault)
+        ? (rawDefault.default ?? rawDefault.deployment ?? rawDefault)
+        : rawDefault);
+    deployment = candidate as Deployment;
   }
   if (!deployment || typeof deployment !== 'object') {
     throw new Error(`loadDeployment: ${deploymentPath} did not export a Deployment object`);

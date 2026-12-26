@@ -181,7 +181,7 @@ for (const [name, loaded] of Object.entries(datasets)) {
   };
 
   const person = propsOf('Person', 'elena-varn');
-  assert('ruritania: FtM person maps name, alias, notes', !!person && person.name?.[0] === 'Elena Varn' && Array.isArray(person.alias) && !!person.notes);
+  assert('ruritania: FtM person maps name, notes, and omits empty alias', !!person && person.name?.[0] === 'Elena Varn' && person.alias === undefined && !!person.notes);
   const marco = propsOf('Person', 'marco-tell');
   assert('ruritania: FtM person maps aliases', !!marco && marco.alias?.[0] === 'M. Tell');
   const inst = propsOf('PublicBody', 'ministry-infrastructure');

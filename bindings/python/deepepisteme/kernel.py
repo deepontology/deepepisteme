@@ -249,7 +249,7 @@ def _materialize_text(text: str) -> Iterator[Path]:
     if not isinstance(text, str):
         raise TypeError("text must be a str")
     with tempfile.TemporaryDirectory(prefix="deepepisteme-encoding-") as tmp:
-        path = Path(tmp) / "input.yaml"
+        path = Path(tmp) / "input.txt"
         try:
             path.write_text(text, encoding="utf-8")
         except (OSError, UnicodeError) as exc:

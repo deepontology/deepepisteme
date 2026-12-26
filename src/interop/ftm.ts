@@ -174,7 +174,8 @@ export function exportFollowTheMoney(
   for (const record of records.person ?? []) {
     const props: Record<string, string[]> = {};
     pushProp(props, 'name', record.name_en ?? record.name ?? record.id);
-    props.alias = stringList(record.aliases);
+    const personAliases = stringList(record.aliases);
+    if (personAliases.length > 0) props.alias = personAliases;
     pushProp(props, 'birthDate', cleanDate(record.birth));
     pushProp(props, 'deathDate', cleanDate(record.death));
     pushProp(props, 'notes', provenanceNote('person', record, combineNotes(record)));
@@ -185,7 +186,8 @@ export function exportFollowTheMoney(
   for (const record of records.institution ?? []) {
     const props: Record<string, string[]> = {};
     pushProp(props, 'name', record.name_en ?? record.name ?? record.id);
-    props.alias = stringList(record.aliases);
+    const personAliases = stringList(record.aliases);
+    if (personAliases.length > 0) props.alias = personAliases;
     pushProp(props, 'notes', provenanceNote('institution', record, combineNotes(record)));
     pushProp(props, 'incorporationDate', cleanDate(
       record.active && typeof record.active === 'object'

@@ -10,8 +10,9 @@
  */
 
 import { createInterface } from 'node:readline';
-import { existsSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import { stringify as stringifyYaml } from 'yaml';
 import { CANONICAL_GENERATED } from '../kernel/canonical.ts';
 import type { Finding } from '../kernel/rules.ts';
@@ -65,8 +66,8 @@ export interface McpHandler {
 }
 
 export interface McpStdioOptions {
-  input?: NodeJS.ReadableStream;
-  output?: NodeJS.WritableStream;
+  input?: Readable;
+  output?: Writable;
   serverName?: string;
   serverVersion?: string;
 }
@@ -630,13 +631,14 @@ function proposeCandidate(
     });
   }
 
-  const contribDir = join(rootDir, 'data', 'contrib');
+  const dataDir = join(rootDir, 'data');
+  const contribDir = join(dataDir, 'contrib');
   const destination = resolve(contribDir, filename);
   const rel = relative(contribDir, destination);
   if (rel !== filename || rel.startsWith('..') || isAbsolute(rel)) {
     throw new ToolError('filename must stay strictly inside data/contrib/');
   }
-  for (const checkPath of [contribDir, destination]) {
+  for (const checkPath of [dataDir, contribDir, destination]) {
     try {
       if (lstatSync(checkPath).isSymbolicLink()) {
         throw new ToolError('refusing to write through a symbolic link in data/contrib/');
@@ -649,7 +651,20 @@ function proposeCandidate(
 
   const yamlText = stringifyYaml(document);
   mkdirSync(contribDir, { recursive: true });
-  writeFileSync(destination, yamlText, 'utf8');
+  const realRoot = realpathSync(rootDir);
+  const realContrib = realpathSync(contribDir);
+  const relContrib = relative(realRoot, realContrib);
+  if (relContrib.startsWith('..') || isAbsolute(relContrib)) {
+    throw new ToolError('data/contrib/ must resolve inside the deployment root');
+  }
+  try {
+    writeFileSync(destination, yamlText, { encoding: 'utf8', flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new ToolError(`candidate file already exists in data/contrib/: ${filename}`);
+    }
+    throw err;
+  }
   const recordCount = Object.values(document).reduce((sum, list) => sum + list.length, 0);
   return {
     ok: true,
