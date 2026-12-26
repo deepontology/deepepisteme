@@ -29,10 +29,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync
@@ -95,6 +97,21 @@ import { buildSite } from './site/build.ts';
 import { startSiteServer } from './site/serve.ts';
 import { verifyReleaseTree } from './publish/verify.ts';
 import { compareReleaseIds, previousHashesFromTree } from './publish/publish.ts';
+import { writeDeploymentSchemas } from './ops/schema.ts';
+import {
+  exportBibtex,
+  exportCslJson,
+  exportFollowTheMoney,
+  exportJsonLd,
+  exportKindCsv,
+  exportMarkdownVault,
+  importCslJson,
+  importCsvCandidates,
+  importFollowTheMoney,
+  importMarkdownNote
+} from './interop/index.ts';
+import { runMcpStdio } from './mcp/server.ts';
+import { stringify as stringifyYaml } from 'yaml';
 
 // The first line stays byte-identical for callers that match on the
 // original check and build usage. The lines after it list the rest.
@@ -116,7 +133,11 @@ const USAGE = [
   '  deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>] [--dataset <file>] [--base-url <url>] [--previous-tree <dir>] [--no-previous] [--force]',
   '  deepepisteme release-verify <treeDir|releaseRoot>',
   '  deepepisteme agora discover <url-or-file>',
-  '  deepepisteme agora propose <endpoint-or-dir> --key <keyFile> --intent <intent> --record <kind:id> --source <url-or-id> --reason <text> [--agent-client <name>] [--actor <human|agent>] [--evidence <text>] [--locator <text>] [--difficulty <bits>] [--manifest <url-or-file>] [--dry-run]'
+  '  deepepisteme agora propose <endpoint-or-dir> --key <keyFile> --intent <intent> --record <kind:id> --source <url-or-id> --reason <text> [--agent-client <name>] [--actor <human|agent>] [--evidence <text>] [--locator <text>] [--difficulty <bits>] [--manifest <url-or-file>] [--dry-run]',
+  '  deepepisteme schema <dir> [--out <schemasDir>] [--name "<Name>"]',
+  '  deepepisteme export <dir> --format <ftm|jsonld|csv|tsv|markdown|csl|bibtex> [--kind <kind>] [--out <path>]',
+  '  deepepisteme import <dir> --format <ftm|csv|tsv|markdown|csl> --in <path> [--kind <kind>] [--out <contrib.yaml>] [--source <sourceId>]',
+  '  deepepisteme mcp <dir>'
 ].join('\n');
 
 const INIT_TEMPLATES: readonly InitTemplate[] = ['minimal', 'country', 'ai', 'finance'];
@@ -231,6 +252,32 @@ type ParsedArgs =
       dryRun: boolean;
       outFile?: string;
       markdownFile?: string;
+    }
+  | {
+      command: 'schema';
+      dir: string;
+      outDir: string;
+      name?: string;
+    }
+  | {
+      command: 'export';
+      dir: string;
+      format: 'ftm' | 'jsonld' | 'csv' | 'tsv' | 'markdown' | 'csl' | 'bibtex';
+      kind?: string;
+      out?: string;
+    }
+  | {
+      command: 'import';
+      dir: string;
+      format: 'ftm' | 'csv' | 'tsv' | 'markdown' | 'csl';
+      inPath: string;
+      kind?: string;
+      out?: string;
+      sourceId?: string;
+    }
+  | {
+      command: 'mcp';
+      dir: string;
     };
 
 interface ParsedFlags {
@@ -750,6 +797,75 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
     };
   }
 
+  if (command === 'schema') {
+    const flags = parseFlags(rest, new Set(['--out', '--name']), new Set());
+    if (!flags) return null;
+    const outDir = flags.values.get('--out') ?? join(dir, 'schemas');
+    const name = flags.values.get('--name');
+    return {
+      command: 'schema',
+      dir,
+      outDir,
+      ...(name !== undefined ? { name } : {})
+    };
+  }
+
+  if (command === 'export') {
+    const flags = parseFlags(rest, new Set(['--format', '--kind', '--out']), new Set());
+    if (!flags) return null;
+    const format = flags.values.get('--format');
+    if (
+      format !== 'ftm' &&
+      format !== 'jsonld' &&
+      format !== 'csv' &&
+      format !== 'tsv' &&
+      format !== 'markdown' &&
+      format !== 'csl' &&
+      format !== 'bibtex'
+    ) {
+      return null;
+    }
+    const kind = flags.values.get('--kind');
+    const out = flags.values.get('--out');
+    return {
+      command: 'export',
+      dir,
+      format,
+      ...(kind !== undefined ? { kind } : {}),
+      ...(out !== undefined ? { out } : {})
+    };
+  }
+
+  if (command === 'import') {
+    const flags = parseFlags(rest, new Set(['--format', '--in', '--kind', '--out', '--source']), new Set());
+    if (!flags) return null;
+    const format = flags.values.get('--format');
+    const inPath = flags.values.get('--in');
+    if (
+      !inPath ||
+      (format !== 'ftm' && format !== 'csv' && format !== 'tsv' && format !== 'markdown' && format !== 'csl')
+    ) {
+      return null;
+    }
+    const kind = flags.values.get('--kind');
+    const out = flags.values.get('--out');
+    const sourceId = flags.values.get('--source');
+    return {
+      command: 'import',
+      dir,
+      format,
+      inPath,
+      ...(kind !== undefined ? { kind } : {}),
+      ...(out !== undefined ? { out } : {}),
+      ...(sourceId !== undefined ? { sourceId } : {})
+    };
+  }
+
+  if (command === 'mcp') {
+    if (rest.length > 0) return null;
+    return { command: 'mcp', dir };
+  }
+
   return null;
 }
 
@@ -763,8 +879,11 @@ function errorMessage(err: unknown): string {
  * failure is reported on the same line shape and also exits 2.
  */
 async function tryLoadDeployment(dir: string, command: string): Promise<LoadedDeployment | null> {
-  const deploymentPath = join(resolve(dir), 'deployment.ts');
-  if (!existsSync(deploymentPath)) {
+  const resolved = resolve(dir);
+  const hasAny = ['deployment.ts', 'deployment.mjs', 'deployment.js', 'deployment.json', 'deployment.yaml', 'deployment.yml'].some(
+    (name) => existsSync(join(resolved, name))
+  );
+  if (!hasAny) {
     console.error(`${command}: ${dir}/deployment.ts not found`);
     return null;
   }
@@ -1134,7 +1253,11 @@ async function runBuild(dir: string, outDir: string): Promise<number> {
 }
 
 async function runSite(dir: string, outDir: string): Promise<number> {
-  if (!existsSync(join(resolve(dir), 'deployment.ts'))) {
+  const resolved = resolve(dir);
+  const hasAny = ['deployment.ts', 'deployment.mjs', 'deployment.js', 'deployment.json', 'deployment.yaml', 'deployment.yml'].some(
+    (name) => existsSync(join(resolved, name))
+  );
+  if (!hasAny) {
     console.error(`site: ${dir}/deployment.ts not found`);
     return 2;
   }
@@ -1551,10 +1674,18 @@ async function runReleaseTree(
   }
   let engineVersion: string | null = null;
   try {
-    const pkg = JSON.parse(
-      readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')
-    ) as { version?: string };
-    engineVersion = pkg.version ?? null;
+    let dir = dirname(fileURLToPath(import.meta.url));
+    for (let i = 0; i < 6; i++) {
+      const candidate = join(dir, 'package.json');
+      if (existsSync(candidate)) {
+        const pkg = JSON.parse(readFileSync(candidate, 'utf8')) as { version?: string };
+        engineVersion = pkg.version ?? null;
+        break;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
   } catch {
     engineVersion = null;
   }
@@ -2318,7 +2449,232 @@ async function main(): Promise<number> {
         ...(parsed.outFile !== undefined ? { outFile: parsed.outFile } : {}),
         ...(parsed.markdownFile !== undefined ? { markdownFile: parsed.markdownFile } : {})
       });
+    case 'schema':
+      return runSchema(parsed.dir, parsed.outDir, parsed.name);
+    case 'export':
+      return runExport(parsed.dir, {
+        format: parsed.format,
+        ...(parsed.kind !== undefined ? { kind: parsed.kind } : {}),
+        ...(parsed.out !== undefined ? { out: parsed.out } : {})
+      });
+    case 'import':
+      return runImport(parsed.dir, {
+        format: parsed.format,
+        inPath: parsed.inPath,
+        ...(parsed.kind !== undefined ? { kind: parsed.kind } : {}),
+        ...(parsed.out !== undefined ? { out: parsed.out } : {}),
+        ...(parsed.sourceId !== undefined ? { sourceId: parsed.sourceId } : {})
+      });
+    case 'mcp':
+      return runMcp(parsed.dir);
   }
+}
+
+async function runSchema(dir: string, outDir: string, name?: string): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'schema');
+  if (!loaded) return 2;
+  const result = writeDeploymentSchemas(loaded.engine, outDir, name !== undefined ? { deploymentName: name } : undefined);
+  console.log(`  ✓ wrote ${result.kindCount} JSON Schemas (+ index.json) to ${result.outDir}`);
+  return 0;
+}
+
+async function runExport(
+  dir: string,
+  opts: { format: 'ftm' | 'jsonld' | 'csv' | 'tsv' | 'markdown' | 'csl' | 'bibtex'; kind?: string; out?: string }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'export');
+  if (!loaded) return 2;
+  if ((opts.format === 'csv' || opts.format === 'tsv') && !opts.kind) {
+    console.error('export: --kind <kind> is required for csv and tsv formats');
+    return 2;
+  }
+  if (opts.kind && !loaded.engine.kinds.has(opts.kind)) {
+    console.error(`export: unknown kind "${opts.kind}"`);
+    return 2;
+  }
+  const parsed = loaded.engine.parse(loaded.raw, loaded.register);
+  const parseErrors = parsed.findings.filter((f) => f.severity === 'error');
+  if (parseErrors.length > 0) {
+    reportFindings('export', parseErrors);
+    return 1;
+  }
+  const resolved = loaded.engine.resolve(parsed.records, loaded.register);
+  const deploymentName = loaded.engine.deployment.name;
+
+  if (opts.format === 'markdown') {
+    const outDir = resolve(opts.out ?? join(loaded.dir, 'dist-markdown'));
+    const notes = exportMarkdownVault(resolved);
+    for (const note of notes) {
+      const target = join(outDir, note.path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, note.content, 'utf8');
+    }
+    console.log(`  ✓ exported ${notes.length} Markdown notes to ${outDir}`);
+    return 0;
+  }
+
+  let output: string;
+  if (opts.format === 'ftm') {
+    output = exportFollowTheMoney(resolved, { datasetName: deploymentName });
+  } else if (opts.format === 'jsonld') {
+    output = JSON.stringify(exportJsonLd(resolved, { datasetName: deploymentName }), null, 2) + '\n';
+  } else if (opts.format === 'csv' || opts.format === 'tsv') {
+    const records = (resolved.records[opts.kind!] ?? []) as readonly Record<string, unknown>[];
+    output = exportKindCsv(records, { delimiter: opts.format === 'tsv' ? '\t' : ',' });
+  } else if (opts.format === 'csl') {
+    const sources = (resolved.records.source ?? []) as readonly Record<string, unknown>[];
+    output = JSON.stringify(exportCslJson(sources), null, 2) + '\n';
+  } else {
+    const sources = (resolved.records.source ?? []) as readonly Record<string, unknown>[];
+    output = exportBibtex(sources);
+  }
+
+  if (opts.out) {
+    const target = resolve(opts.out);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, output, 'utf8');
+    console.log(`  ✓ exported ${opts.format} to ${target}`);
+  } else {
+    process.stdout.write(output);
+  }
+  return 0;
+}
+
+function normalizePathForCompare(p: string): string {
+  const normalized = p.replace(/\\/g, '/');
+  return process.platform === 'win32' || process.platform === 'darwin' ? normalized.toLowerCase() : normalized;
+}
+
+function isPathInside(child: string, parent: string): boolean {
+  const c = normalizePathForCompare(child);
+  const p = normalizePathForCompare(parent).replace(/\/+$/, '');
+  return c === p || c.startsWith(`${p}/`);
+}
+
+function resolveExistingAncestorRealpath(targetPath: string): string {
+  let cursor = resolve(targetPath);
+  const suffix: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync(cursor);
+      return suffix.length > 0 ? join(real, ...suffix.reverse()) : real;
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) return resolve(targetPath);
+      suffix.push(cursor.slice(parent.length).replace(/^[/\\]+/, ''));
+      cursor = parent;
+    }
+  }
+}
+
+function hasSymlinkAtPath(targetPath: string): boolean {
+  try {
+    return lstatSync(targetPath).isSymbolicLink();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+async function runImport(
+  dir: string,
+  opts: {
+    format: 'ftm' | 'csv' | 'tsv' | 'markdown' | 'csl';
+    inPath: string;
+    kind?: string;
+    out?: string;
+    sourceId?: string;
+  }
+): Promise<number> {
+  const loaded = await tryLoadDeployment(dir, 'import');
+  if (!loaded) return 2;
+  if (opts.kind && !loaded.engine.kinds.has(opts.kind)) {
+    console.error(`import: unknown kind "${opts.kind}"`);
+    return 2;
+  }
+  const srcPath = resolve(opts.inPath);
+  if (!existsSync(srcPath)) {
+    console.error(`import: input file not found: ${srcPath}`);
+    return 2;
+  }
+  const outPath = resolve(opts.out ?? join(loaded.dir, 'data', 'contrib', `import-${opts.format}.yaml`));
+  if (hasSymlinkAtPath(outPath)) {
+    console.error(`import: refusing to write through a symbolic link: ${outPath}`);
+    return 2;
+  }
+  const dataDir = resolve(loaded.dir, 'data');
+  const contribDir = resolve(dataDir, 'contrib');
+  if (hasSymlinkAtPath(contribDir)) {
+    console.error(`import: refusing to write through symlinked data/contrib/: ${contribDir}`);
+    return 2;
+  }
+  const realDataDir = existsSync(dataDir) ? realpathSync(dataDir) : dataDir;
+  const realContribDir = existsSync(contribDir) ? realpathSync(contribDir) : join(realDataDir, 'contrib');
+  const realOutPath = resolveExistingAncestorRealpath(outPath);
+  if (isPathInside(realOutPath, realDataDir) && !isPathInside(realOutPath, realContribDir)) {
+    console.error(
+      `import: refusing to write directly into canonical data/: ${outPath} (write to data/contrib/ or outside data/)`
+    );
+    return 2;
+  }
+
+  const text = readFileSync(srcPath, 'utf8');
+  let payload: Record<string, unknown[]>;
+  if (opts.format === 'ftm') {
+    const dep = loaded.engine.deployment;
+    const layers = dep.vocabulary?.layers;
+    const instTypes = dep.vocabulary?.institutionTypes;
+    const contractKinds = dep.taxonomies?.contractKinds;
+    const companyStatuses = dep.taxonomies?.companyStatuses;
+    payload = importFollowTheMoney(text, {
+      ...(opts.sourceId ? { defaultSourceId: opts.sourceId } : {}),
+      defaults: {
+        ...(layers && layers.length > 0 ? { layer: layers[0] } : {}),
+        ...(instTypes && instTypes.length > 0 ? { publicBodyType: instTypes[0], organizationType: instTypes[instTypes.length - 1] } : {}),
+        ...(companyStatuses && companyStatuses.length > 0 ? { companyStatus: companyStatuses[0] } : {}),
+        ...(contractKinds && contractKinds.length > 0 ? { contractKind: contractKinds[0] } : {}),
+        ...(dep.sourceLanguages.length > 0 ? { sourceLang: dep.defaultSourceLanguage ?? dep.sourceLanguages[0] } : {})
+      }
+    });
+  } else if (opts.format === 'csv' || opts.format === 'tsv') {
+    if (!opts.kind) {
+      console.error('import: --kind <kind> is required for csv and tsv formats');
+      return 2;
+    }
+    payload = {
+      [opts.kind]: importCsvCandidates(text, {
+        kind: opts.kind,
+        delimiter: opts.format === 'tsv' ? '\t' : ',',
+        ...(opts.sourceId ? { defaultSourceId: opts.sourceId } : {})
+      })
+    };
+  } else if (opts.format === 'markdown') {
+    const note = importMarkdownNote(text, opts.kind ? { kind: opts.kind } : undefined);
+    const kind = opts.kind ?? (typeof note.kind === 'string' && loaded.engine.kinds.has(note.kind) ? note.kind : undefined);
+    if (!kind) {
+      console.error('import: --kind <kind> is required for markdown when the note does not declare a known kind');
+      return 2;
+    }
+    payload = { [kind]: [note] };
+  } else {
+    const parsed = JSON.parse(text) as Record<string, unknown>[];
+    if (!Array.isArray(parsed)) {
+      console.error('import: csl input must be a JSON array');
+      return 2;
+    }
+    payload = { source: importCslJson(parsed) };
+  }
+
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, stringifyYaml(payload), 'utf8');
+  console.log(`  ✓ imported ${opts.format} candidates to ${outPath}`);
+  return 0;
+}
+
+async function runMcp(dir: string): Promise<number> {
+  await runMcpStdio(resolve(dir));
+  return 0;
 }
 
 main()

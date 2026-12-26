@@ -30,6 +30,9 @@ Do not edit engine source files to encode subject-specific facts, vocabularies, 
 - `src/agora/`: Opt-in public corrections register, workflow transitions, and governance primitives (`deepepisteme/agora`).
 - `src/studies/`: Opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, and kappa (`deepepisteme/studies`).
 - `src/publish/`: The citable release tree (`deepepisteme.api/1.0`): pure record projection, tree writer and offline verifier, reached as `engine.publish` and `deepepisteme/publish`. Schemas live in `schemas/api/v1/`.
+- `src/interop/`: Zero-dependency external format adapters (`deepepisteme/interop`): FollowTheMoney NDJSON, JSON-LD, CSV/TSV, Obsidian/Markdown frontmatter, and CSL-JSON/BibTeX. Importers emit candidates only and never set `verification: 'verified'`.
+- `src/mcp/`: Zero-dependency stdio JSON-RPC 2.0 MCP server (`deepepisteme/mcp`) exposing read-only corpus tools/resources plus contrib-only `propose_candidate`.
+- `bindings/python/`: Zero-dependency Python 3.10+ client package wrapping the standalone `deepepisteme-kernel` Rust CLI binary.
 - `crates/deepepisteme-kernel/`: Pure Rust epistemic core. `#![forbid(unsafe_code)]`, zero I/O, zero FFI; Aeneas-compatible pure logic under `src/core/`. Holds the `proptest` suites and the Kani proof harnesses (`src/kani_proofs.rs`).
 - `crates/deepepisteme-napi/`: N-API `cdylib` (napi-rs v3) staged as `dist/native/deepepisteme-kernel.<platform>-<arch>[-gnu|-msvc].node`, including the fast native YAML loader.
 - `crates/deepepisteme-wasm/`: Single-threaded `wasm-bindgen` build (`wasm32-unknown-unknown`) staged into `dist/wasm/`; the universal fallback shipped inside the npm package.

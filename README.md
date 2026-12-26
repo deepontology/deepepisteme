@@ -46,6 +46,8 @@ Full guides live under [docs/](docs/README.md):
 - [Architecture](docs/architecture.md): module boundaries, zero-global-state guarantees, and hash determinism.
 - [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
 - [Alignment Guide](docs/alignment-guide.md): opt-in two-stage claim-source alignment (`DecisionAdapter`, `capture`, `slots`, `align`) and blind 60-record calibration.
+- [Ecosystem Interoperability and Schema Guide](docs/interop-guide.md): compiled JS packaging, JSON/YAML deployments, Draft 2020-12 JSON Schema generation, FollowTheMoney/JSON-LD/CSV/Markdown/CSL-JSON/BibTeX interop, and Python client (`bindings/python/`).
+- [MCP Server Guide](docs/mcp-guide.md): zero-dependency stdio JSON-RPC 2.0 MCP server (`deepepisteme mcp`).
 - [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3` milestones, and `v2.4` through `Horizon / RFC`.
 
 ## The three stages
@@ -77,7 +79,9 @@ counts so the counts can be recomputed, and no finding is raised.
 | agora | Opt-in public corrections register: typed proposals, workflow transitions, hash-chained `corrections.jsonl`, trust policies, rate limits, and splicer application. `src/agora/` |
 | studies | Opt-in pre-registered survey instruments: frozen instrument hashing, digest-chained commitment ledger, deterministic exclusions, aggregation, and Cohen's / Fleiss' kappa. `src/studies/` |
 | publish | Citable file-tier release trees (`deepepisteme.api/1.0`): per-record wrappers, evidence graph exports, `SHA256SUMS`, `CITATION.cff`, and offline verification. `src/publish/` |
-| deployment | One subject: languages, primary-source vocabulary, registries, bounding box, reviewer labels, matcher word lists, custom `extraKinds` and `extraRules`. A deployment is an object, never engine code. |
+| interop | Pure external format adapters: FollowTheMoney NDJSON (OCCRP Aleph / OpenSanctions), Schema.org + PROV-O JSON-LD, CSV/TSV, Obsidian/Markdown frontmatter vaults, and CSL-JSON / BibTeX. `src/interop/` |
+| mcp | Zero-dependency stdio JSON-RPC 2.0 Model Context Protocol server for read-only corpus queries and `data/contrib/` candidate drafting. `src/mcp/` |
+| deployment | One subject: languages, primary-source vocabulary, registries, bounding box, reviewer labels, matcher word lists, custom `extraKinds` and `extraRules`. A deployment is an object (`deployment.ts`, `.mjs`, `.js`, `.json`, or `.yaml`), never engine code. |
 
 Nothing is module state. `createEngine(deployment)` returns functions closed
 over one deployment, so two engines in one process cannot see each other.
@@ -134,6 +138,10 @@ npx deepepisteme release-tree examples/ruritania --release 2026.06 --kinds event
 npx deepepisteme release-verify release
 npx deepepisteme agora discover <url-or-manifest-file>
 npx deepepisteme agora propose <endpoint-or-dir> --key key.pem --intent erratum --record kind:id --source https://example.org/doc --reason "..."
+npx deepepisteme schema examples/ruritania --out schemas
+npx deepepisteme export examples/ruritania --format ftm --out ruritania.ftm.jsonl
+npx deepepisteme import examples/ruritania --format ftm --in ruritania.ftm.jsonl
+npx deepepisteme mcp examples/ruritania
 ```
 
 - `init`: scaffolds a runnable deployment (`deployment.ts`, `site.json`, starter `data/*.yaml`, `AGENTS.md`, `agents/*.md`, `data/contrib/`, CI workflow).

@@ -13,6 +13,7 @@
   },
   "files": [
     "bin",
+    "dist/js",
     "dist/wasm",
     "src",
     "README.md",
@@ -21,9 +22,11 @@
   ],
   "scripts": {
     "build": "tsx src/cli.ts build examples/ruritania",
+    "build:pkg": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build:pkg",
     "check": "tsc --noEmit",
     "check:example": "tsx src/cli.ts check examples/ruritania && tsx src/cli.ts check examples/deepslop",
-    "test": "tsx test/layers.ts && tsx test/kinds.ts && tsx test/atlas-kinds.ts && tsx test/rules.ts && tsx test/atlas-rules.ts && tsx test/atlas-v14-consistency.ts && tsx test/kernel-utils.ts && tsx test/portability.ts && tsx test/succession.ts && tsx test/cli.ts && tsx test/publish.ts && tsx test/canonical.ts && tsx test/splicer.ts && tsx test/two-engines.ts && tsx test/time.ts && tsx test/engine.ts && tsx test/match.ts && tsx test/readme.ts && tsx test/ops-diff-precheck.ts && tsx test/capture.ts && tsx test/decision-align.ts && tsx test/ops-desk-init.ts && tsx test/figures.ts && tsx test/agora.ts && tsx test/studies.ts && tsx test/site-viz.ts && tsx test/site.ts && tsx test/alignment.ts && tsx test/origins.ts && tsx test/calibrate.ts && tsx test/agora-agent.ts && tsx test/perturb.ts && tsx test/capture-ocr-tables.ts"
+    "test": "npm run build:pkg && tsx test/layers.ts && tsx test/kinds.ts && tsx test/atlas-kinds.ts && tsx test/rules.ts && tsx test/atlas-rules.ts && tsx test/atlas-v14-consistency.ts && tsx test/kernel-utils.ts && tsx test/portability.ts && tsx test/succession.ts && tsx test/cli.ts && tsx test/publish.ts && tsx test/canonical.ts && tsx test/splicer.ts && tsx test/two-engines.ts && tsx test/time.ts && tsx test/engine.ts && tsx test/match.ts && tsx test/readme.ts && tsx test/ops-diff-precheck.ts && tsx test/capture.ts && tsx test/decision-align.ts && tsx test/ops-desk-init.ts && tsx test/figures.ts && tsx test/agora.ts && tsx test/studies.ts && tsx test/site-viz.ts && tsx test/site.ts && tsx test/alignment.ts && tsx test/origins.ts && tsx test/calibrate.ts && tsx test/agora-agent.ts && tsx test/perturb.ts && tsx test/capture-ocr-tables.ts && tsx test/schema.ts && tsx test/interop.ts && tsx test/mcp.ts && tsx test/packaging.ts"
   },
   "dependencies": {
     "tsx": "4.23.1",
@@ -38,16 +41,70 @@
     "deepepisteme": "bin/deepepisteme.js"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./kernel": "./src/kernel/index.ts",
-    "./kernel/time": "./src/kernel/time.ts",
-    "./atlas": "./src/atlas/index.ts",
-    "./atlas/vocabulary": "./src/atlas/vocabulary.ts",
-    "./match": "./src/atlas/match.ts",
-    "./ops": "./src/ops/index.ts",
-    "./site": "./src/site/index.ts",
-    "./agora": "./src/agora/index.ts",
-    "./studies": "./src/studies/index.ts",
-    "./publish": "./src/publish/index.ts"
+    ".": {
+      "types": "./dist/js/index.d.ts",
+      "import": "./dist/js/index.js",
+      "default": "./dist/js/index.js"
+    },
+    "./kernel": {
+      "types": "./dist/js/kernel/index.d.ts",
+      "import": "./dist/js/kernel/index.js",
+      "default": "./dist/js/kernel/index.js"
+    },
+    "./kernel/time": {
+      "types": "./dist/js/kernel/time.d.ts",
+      "import": "./dist/js/kernel/time.js",
+      "default": "./dist/js/kernel/time.js"
+    },
+    "./atlas": {
+      "types": "./dist/js/atlas/index.d.ts",
+      "import": "./dist/js/atlas/index.js",
+      "default": "./dist/js/atlas/index.js"
+    },
+    "./atlas/vocabulary": {
+      "types": "./dist/js/atlas/vocabulary.d.ts",
+      "import": "./dist/js/atlas/vocabulary.js",
+      "default": "./dist/js/atlas/vocabulary.js"
+    },
+    "./match": {
+      "types": "./dist/js/atlas/match.d.ts",
+      "import": "./dist/js/atlas/match.js",
+      "default": "./dist/js/atlas/match.js"
+    },
+    "./ops": {
+      "types": "./dist/js/ops/index.d.ts",
+      "import": "./dist/js/ops/index.js",
+      "default": "./dist/js/ops/index.js"
+    },
+    "./site": {
+      "types": "./dist/js/site/index.d.ts",
+      "import": "./dist/js/site/index.js",
+      "default": "./dist/js/site/index.js"
+    },
+    "./agora": {
+      "types": "./dist/js/agora/index.d.ts",
+      "import": "./dist/js/agora/index.js",
+      "default": "./dist/js/agora/index.js"
+    },
+    "./studies": {
+      "types": "./dist/js/studies/index.d.ts",
+      "import": "./dist/js/studies/index.js",
+      "default": "./dist/js/studies/index.js"
+    },
+    "./publish": {
+      "types": "./dist/js/publish/index.d.ts",
+      "import": "./dist/js/publish/index.js",
+      "default": "./dist/js/publish/index.js"
+    },
+    "./interop": {
+      "types": "./dist/js/interop/index.d.ts",
+      "import": "./dist/js/interop/index.js",
+      "default": "./dist/js/interop/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/js/mcp/index.d.ts",
+      "import": "./dist/js/mcp/index.js",
+      "default": "./dist/js/mcp/index.js"
+    }
   }
 }
