@@ -160,11 +160,20 @@ export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
       };
     } catch (nativeErr) {
       if (!deploymentPath.endsWith('.ts')) throw nativeErr;
-      // Node 20 has no native TypeScript stripping: fall back to tsx's ESM API.
+      // Node 20 has no native TypeScript stripping: register tsx's ESM hook so
+      // file:// imports inside temp-dir deployments resolve identically to tsx.
       const tsxApi = (await import('tsx/esm/api')) as {
-        tsImport: (specifier: string, parentURL: string) => Promise<{ default?: Deployment; deployment?: Deployment }>;
+        register: () => () => void;
       };
-      loaded = await tsxApi.tsImport(deploymentPath, import.meta.url);
+      const unregister = tsxApi.register();
+      try {
+        loaded = (await import(pathToFileURL(deploymentPath).href)) as {
+          default?: Deployment;
+          deployment?: Deployment;
+        };
+      } finally {
+        unregister();
+      }
     }
     deployment = (loaded.default ?? loaded.deployment) as Deployment;
   }
