@@ -10,7 +10,7 @@
  * which each caller reads as "use the TypeScript implementation".
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,6 +145,13 @@ function kernelMode(): KernelMode {
 
 function repoRootDir(): string | null {
   try {
+    let dir = dirname(fileURLToPath(import.meta.url));
+    for (let i = 0; i < 6; i++) {
+      if (existsSync(join(dir, 'package.json'))) return dir;
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
     return join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   } catch {
     return null;

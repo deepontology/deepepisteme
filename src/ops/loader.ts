@@ -126,17 +126,71 @@ export function readExceptionRegister(dir: string): ExceptionRegister | undefine
   return { sourceExceptions, basisOverrides };
 }
 
-/** Load the deployment module, exception register, and raw YAML data for one directory. */
+const DEPLOYMENT_CANDIDATES = [
+  'deployment.ts',
+  'deployment.mjs',
+  'deployment.js',
+  'deployment.json',
+  'deployment.yaml',
+  'deployment.yml'
+] as const;
+
+/** Load the deployment module (or JSON/YAML manifest), exception register, and raw YAML data for one directory. */
 export async function loadDeployment(dir: string): Promise<LoadedDeployment> {
   const resolvedDir = resolve(dir);
-  const deploymentPath = join(resolvedDir, 'deployment.ts');
-  if (!existsSync(deploymentPath)) {
-    throw new Error(`loadDeployment: ${deploymentPath} not found (no deployment.ts in ${resolvedDir})`);
+  const deploymentPath = DEPLOYMENT_CANDIDATES
+    .map((name) => join(resolvedDir, name))
+    .find((candidate) => existsSync(candidate));
+  if (!deploymentPath) {
+    throw new Error(
+      `loadDeployment: no deployment file found in ${resolvedDir} (checked ${DEPLOYMENT_CANDIDATES.join(', ')})`
+    );
   }
-  const loaded = (await import(pathToFileURL(deploymentPath).href)) as {
-    default: Deployment;
-  };
-  const engine = createEngine(loaded.default);
+  let deployment: Deployment;
+  if (deploymentPath.endsWith('.json')) {
+    deployment = JSON.parse(readFileSync(deploymentPath, 'utf8')) as Deployment;
+  } else if (deploymentPath.endsWith('.yaml') || deploymentPath.endsWith('.yml')) {
+    deployment = parseYamlFile(deploymentPath) as Deployment;
+  } else {
+    let loaded: { default?: Deployment; deployment?: Deployment };
+    try {
+      loaded = (await import(pathToFileURL(deploymentPath).href)) as {
+        default?: Deployment;
+        deployment?: Deployment;
+      };
+    } catch (nativeErr) {
+      if (!deploymentPath.endsWith('.ts')) throw nativeErr;
+      // Node 20 has no native TypeScript stripping: register tsx's ESM hook so
+      // file:// imports inside temp-dir deployments resolve identically to tsx.
+      const tsxApi = (await import('tsx/esm/api')) as {
+        register: () => () => void;
+      };
+      const unregister = tsxApi.register();
+      try {
+        loaded = (await import(pathToFileURL(deploymentPath).href)) as {
+          default?: Deployment;
+          deployment?: Deployment;
+        };
+      } finally {
+        unregister();
+      }
+    }
+    // Unwrap tsx CJS double-wrapping ({ default: { default: Deployment } } or
+    // { default: { deployment: Deployment } }) for temp/standalone .ts dirs
+    // without a package.json "type": "module".
+    const mod = loaded as Record<string, unknown>;
+    const rawDefault = mod.default as Record<string, unknown> | undefined;
+    const candidate =
+      mod.deployment ??
+      (rawDefault && typeof rawDefault === 'object' && !('time' in rawDefault)
+        ? (rawDefault.default ?? rawDefault.deployment ?? rawDefault)
+        : rawDefault);
+    deployment = candidate as Deployment;
+  }
+  if (!deployment || typeof deployment !== 'object') {
+    throw new Error(`loadDeployment: ${deploymentPath} did not export a Deployment object`);
+  }
+  const engine = createEngine(deployment);
 
   const register = readExceptionRegister(resolvedDir);
   const existing: Array<{ kind: string; path: string }> = [];
