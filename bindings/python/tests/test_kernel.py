@@ -97,9 +97,9 @@ class KernelTestCase(unittest.TestCase):
 
     def test_version(self) -> None:
         reported = self.kernel.version()
-        self.assertEqual(reported, "deepepisteme-kernel 2.3.0")
+        self.assertEqual(reported, "deepepisteme-kernel 2.4.0")
         self.assertEqual(version(), reported)
-        self.assertEqual(deepepisteme.__version__, "2.3.0")
+        self.assertEqual(deepepisteme.__version__, "2.4.0")
 
     def test_canonical_hash_key_order_invariance(self) -> None:
         first = self.kernel.canonical_hash({"b": 1, "a": 2})
