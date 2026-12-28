@@ -277,7 +277,7 @@ class DeepEpistemeKernel:
             raise KernelError(f"failed to execute {self.binary}: {exc}") from exc
 
     def version(self) -> str:
-        """Return the kernel version line, for example ``deepepisteme-kernel 2.3.0``."""
+        """Return the kernel version line, for example ``deepepisteme-kernel 2.4.0``."""
 
         proc = self._exec(["version"])
         if proc.returncode != 0:
