@@ -258,8 +258,13 @@ assert('single-token rejections are recorded', m.stats.rejectedSingletons > 0, `
 // or the loader. That needs its own subpath; the root export would pull all of it.
 {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-  assert('package.json exports ./match as the matcher module', pkg.exports['./match'] === './src/atlas/match.ts');
-  const entry = await import(join(ROOT, pkg.exports['./match']));
+  const matchExp = pkg.exports['./match'];
+  const matchTarget = typeof matchExp === 'string' ? matchExp : matchExp?.import;
+  assert(
+    'package.json exports ./match as the matcher module',
+    typeof matchExp === 'object' && matchExp !== null && matchExp.import === './dist/js/atlas/match.js' && matchExp.types === './dist/js/atlas/match.d.ts'
+  );
+  const entry = await import(join(ROOT, matchTarget));
   assert('the ./match entry exports createMatcher and normalise', typeof entry.createMatcher === 'function' && typeof entry.normalise === 'function');
 }
 

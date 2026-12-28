@@ -537,9 +537,19 @@ assert(
 
 // The ./atlas export: the kind schema factories, for a consumer that wants the record types.
 {
-  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string> };
-  assert('package.json exports ./atlas', pkg.exports['./atlas'] === './src/atlas/index.ts');
-  assert('package.json exports ./atlas/vocabulary', pkg.exports['./atlas/vocabulary'] === './src/atlas/vocabulary.ts');
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    exports: Record<string, string | { types?: string; import?: string; default?: string }>;
+  };
+  const atlasExp = pkg.exports['./atlas'];
+  const vocabExp = pkg.exports['./atlas/vocabulary'];
+  assert(
+    'package.json exports ./atlas',
+    typeof atlasExp === 'object' && atlasExp !== null && atlasExp.import === './dist/js/atlas/index.js' && atlasExp.types === './dist/js/atlas/index.d.ts'
+  );
+  assert(
+    'package.json exports ./atlas/vocabulary',
+    typeof vocabExp === 'object' && vocabExp !== null && vocabExp.import === './dist/js/atlas/vocabulary.js' && vocabExp.types === './dist/js/atlas/vocabulary.d.ts'
+  );
   const vocabulary = await import('../src/atlas/vocabulary.ts');
   assert('./atlas/vocabulary exports the atlas defaults', !!vocabulary.atlasDefaults && !!vocabulary.atlasTaxonomies);
   const atlas = await import('../src/atlas/index.ts');

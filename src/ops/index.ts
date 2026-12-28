@@ -15,3 +15,4 @@ export * from './decision.ts';
 export * from './align.ts';
 export * from './calibrate.ts';
 export * from './perturb.ts';
+export * from './schema.ts';
