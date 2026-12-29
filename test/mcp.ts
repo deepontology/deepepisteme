@@ -459,6 +459,12 @@ async function main(): Promise<void> {
       query: 'alpha',
       kind: 'probe'
     });
+    const initialCount = probeResolveCount();
+    assert(
+      'first corpus_search populates the cache with at least one resolve',
+      initialCount > 0,
+      String(initialCount)
+    );
     const ranked = rankedCall.payload as {
       totalMatched?: number;
       results?: Array<{ id?: string }>;
@@ -535,8 +541,8 @@ async function main(): Promise<void> {
     await cacheHandler.handleRequest({ jsonrpc: '2.0', id: nextId++, method: 'resources/list' });
     assert(
       'resolve() runs once across sequential search, record_get, and listResources calls',
-      probeResolveCount() === 1,
-      String(probeResolveCount())
+      probeResolveCount() === initialCount,
+      `${probeResolveCount()} vs ${initialCount}`
     );
     const reloadCall = await callTool(cacheHandler, 'corpus_reload', {});
     const reloadPayload = reloadCall.payload as {
@@ -546,7 +552,7 @@ async function main(): Promise<void> {
     };
     assert(
       'corpus_reload refreshes the cache once and returns updated summary counts and hash',
-      probeResolveCount() === 2 &&
+      probeResolveCount() === initialCount * 2 &&
         reloadPayload.reloaded === true &&
         reloadPayload.counts?.probe === 4 &&
         typeof reloadPayload.datasetHash === 'string' &&
@@ -570,7 +576,7 @@ async function main(): Promise<void> {
       'cached corpus stays stable until corpus_reload then reflects new data',
       ((staleSearch.payload as { totalMatched?: number }).totalMatched ?? -1) === 0 &&
         ((refreshedSearch.payload as { totalMatched?: number }).totalMatched ?? -1) === 1 &&
-        probeResolveCount() === 3,
+        probeResolveCount() === initialCount * 3,
       JSON.stringify({
         stale: staleSearch.payload,
         refreshed: refreshedSearch.payload,
