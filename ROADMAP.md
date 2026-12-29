@@ -85,6 +85,29 @@ verification (`V33`).
   bound `> 0.95`)
   ([#60](https://github.com/deepontology/deepepisteme/issues/60)).
 
+### `v2.5`: Epistemic Graph Integrity, Bounded Traversal & Bolt-On Interop (Shipped)
+- Global referential integrity (`V36` kernel source and dispute-source refs with
+  Rust/WASM/TS parity, `V37` atlas structural entity refs) and full 30-type
+  relation `domain`/`range` typing on `V14` with deployment `edgeEndpoints`
+  overrides ([#83](https://github.com/deepontology/deepepisteme/issues/83),
+  [PR #88](https://github.com/deepontology/deepepisteme/pull/88)).
+- Stateless, bounded, time-aware (`asOf` / `certainlyActive` / `possiblyActive`)
+  and basis-aware (`basisFloor`) multi-hop traversal via `engine.graph(resolved)`
+  and MCP `graph_neighbors`, `graph_paths`, and `graph_subgraph`
+  ([#84](https://github.com/deepontology/deepepisteme/issues/84),
+  [PR #89](https://github.com/deepontology/deepepisteme/pull/89)).
+- MCP server closure-scoped corpus caching (`corpus_reload`), progressive
+  disclosure (`includeSources`, `fields`), deterministic `corpus_search`
+  ranking and `offset` pagination, and O(log N) `maxResponseChars` context
+  budgets ([#85](https://github.com/deepontology/deepepisteme/issues/85),
+  [PR #87](https://github.com/deepontology/deepepisteme/pull/87)).
+- Machine-readable ontology (`deepepisteme.ontology/1.0`) and JSON-LD SHACL
+  (`deepepisteme.shacl/1.0`) contract export (`deepepisteme schema --format
+  ontology|shacl`) plus the bolt-on KG integration guide
+  (`docs/kg-integration.md`)
+  ([#86](https://github.com/deepontology/deepepisteme/issues/86),
+  [PR #91](https://github.com/deepontology/deepepisteme/pull/91)).
+
 ### `Horizon / RFC` (Parked Until Empirical Bars Pass)
 - Incremental Rust delta engine (`validate_delta < 1 ms`) and PyO3 Python
   bindings (`pip install deepepisteme`)

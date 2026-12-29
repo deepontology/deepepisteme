@@ -46,7 +46,7 @@ from deepepisteme import DeepEpistemeKernel
 kernel = DeepEpistemeKernel()
 
 print(kernel.version())
-# deepepisteme-kernel 2.4.0
+# deepepisteme-kernel 2.5.0
 
 digest = kernel.canonical_hash({"b": 1, "a": 2})
 projected = kernel.canonical_project({"b": 1, "a": 2}, drops=["b"])
