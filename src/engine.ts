@@ -15,6 +15,7 @@
 
 import type { z } from 'zod';
 import { deriveSuccessions, type Succession, type SuccessionThresholds } from './atlas/succession.ts';
+import { createGraphView, type GraphView } from './atlas/graph.ts';
 import {
   createTime,
   type ResolvedInterval,
@@ -111,6 +112,26 @@ export type { BasisValue, ConfidenceValue, VerificationValue };
 export type { EnvelopeExceptions, ExceptionRegister, ExceptionSource };
 export type { KindDefinition } from './kernel/kinds.ts';
 export type { Succession, SuccessionGap, SuccessionOverlap, SuccessionThresholds } from './atlas/succession.ts';
+export type {
+  GraphActiveMode,
+  GraphBuildInput,
+  GraphEdge,
+  GraphEdgeDirection,
+  GraphEdgeKind,
+  GraphFilterOptions,
+  GraphNeighborEntry,
+  GraphNeighborsOptions,
+  GraphNeighborsResult,
+  GraphNode,
+  GraphPath,
+  GraphPathsOptions,
+  GraphPathsResult,
+  GraphSubgraphOptions,
+  GraphSubgraphResult,
+  GraphTraversalDirection,
+  GraphView
+} from './atlas/graph.ts';
+export { GRAPH_DEFAULTS } from './atlas/graph.ts';
 export type { Finding, Rule, RuleContext } from './kernel/rules.ts';
 export type {
   Match,
@@ -408,6 +429,11 @@ export interface Engine {
    * not a rule: it raises no finding.
    */
   successions(resolved: ResolvedDataset, thresholds: SuccessionThresholds): Succession;
+  /**
+   * Build an immutable, bounded, time-aware and basis-aware multi-hop graph
+   * view over a resolved dataset using this deployment's `vocabulary.edgeDirection`.
+   */
+  graph(resolved: ResolvedDataset): GraphView;
   /**
    * The deterministic name matcher, built from this deployment's word lists
    * over the entities a caller passes in. Two engines with different lists
@@ -1310,6 +1336,15 @@ export function createEngine(deployment: Deployment): Engine {
     },
     successions(resolved: ResolvedDataset, thresholds: SuccessionThresholds) {
       return deriveSuccessions({ records: resolved.records, intervals: resolved.intervals, cutoff: time.cutoff }, thresholds);
+    },
+    graph(resolved: ResolvedDataset): GraphView {
+      return createGraphView({
+        records: resolved.records,
+        intervals: resolved.intervals,
+        basis: resolved.basis,
+        time,
+        edgeDirection: deployment.vocabulary?.edgeDirection
+      });
     },
     match,
     slots(kind: string, record: Readonly<Record<string, unknown>>): AlignmentSlot[] {

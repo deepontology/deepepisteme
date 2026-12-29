@@ -45,3 +45,4 @@ export { DATED_KINDS } from './resolve.ts';
 export type { DatedKind } from './resolve.ts';
 export { atlasDefaults, atlasTaxonomies, DEFAULT_MONEY_YEAR_RANGE } from './vocabulary.ts';
 export * from './consistency.ts';
+export * from './graph.ts';

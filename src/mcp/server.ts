@@ -14,9 +14,19 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'n
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { stringify as stringifyYaml } from 'yaml';
+import type { BasisValue } from '../kernel/basis.ts';
 import { CANONICAL_GENERATED } from '../kernel/canonical.ts';
 import type { Finding } from '../kernel/rules.ts';
-import type { Engine, ParsedDataset, ResolvedDataset } from '../engine.ts';
+import {
+  GRAPH_DEFAULTS,
+  type Engine,
+  type GraphActiveMode,
+  type GraphFilterOptions,
+  type GraphTraversalDirection,
+  type GraphView,
+  type ParsedDataset,
+  type ResolvedDataset
+} from '../engine.ts';
 import { loadDeployment, type LoadedDeployment } from '../ops/loader.ts';
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
@@ -358,6 +368,176 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
       required: ['filename'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'graph_neighbors',
+    description:
+      'Return bounded, deterministically ordered neighbor handles and typed edges around one node key (canonical kind:id or uniquely resolvable bare id). Supports direction, relationTypes, asOf/activeMode temporal filtering, basisFloor filtering, and optional provenance edges.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodeKey: {
+          type: 'string',
+          minLength: 1,
+          description: 'Canonical node key (kind:id) or uniquely resolvable bare id.'
+        },
+        direction: {
+          type: 'string',
+          enum: ['out', 'in', 'both'],
+          description: 'Traversal direction relative to nodeKey (default both).'
+        },
+        relationTypes: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description: 'Restrict traversal to these edge relation types.'
+        },
+        asOf: {
+          type: 'string',
+          minLength: 1,
+          description: 'Optional date token parsed by engine.time to filter dated edges.'
+        },
+        activeMode: {
+          type: 'string',
+          enum: ['certainly', 'possibly'],
+          description: 'Temporal predicate used with asOf (default possibly).'
+        },
+        basisFloor: {
+          type: 'string',
+          enum: ['documented', 'reported', 'inferred', 'unsubstantiated'],
+          description: 'Keep only edges whose basis is at or above this floor.'
+        },
+        includeProvenance: {
+          type: 'boolean',
+          description: 'Include record->source (cites) and dispute source (disputes) edges (default false).'
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: GRAPH_DEFAULTS.neighborsMaxLimit,
+          description: `Maximum number of neighbor entries to return (default ${GRAPH_DEFAULTS.neighborsLimit}, max ${GRAPH_DEFAULTS.neighborsMaxLimit}).`
+        }
+      },
+      required: ['nodeKey'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'graph_paths',
+    description:
+      'Find bounded, cycle-safe shortest-first directed paths between two node keys (symmetric relationship edges are traversable in both directions). Returns compact node handles and typed edges.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fromKey: {
+          type: 'string',
+          minLength: 1,
+          description: 'Start node key (canonical kind:id or uniquely resolvable bare id).'
+        },
+        toKey: {
+          type: 'string',
+          minLength: 1,
+          description: 'Target node key (canonical kind:id or uniquely resolvable bare id).'
+        },
+        maxHops: {
+          type: 'integer',
+          minimum: 0,
+          maximum: GRAPH_DEFAULTS.pathsMaxHopsCap,
+          description: `Maximum path length in hops (default ${GRAPH_DEFAULTS.pathsMaxHops}, max ${GRAPH_DEFAULTS.pathsMaxHopsCap}).`
+        },
+        relationTypes: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description: 'Restrict traversal to these edge relation types.'
+        },
+        asOf: {
+          type: 'string',
+          minLength: 1,
+          description: 'Optional date token parsed by engine.time to filter dated edges.'
+        },
+        activeMode: {
+          type: 'string',
+          enum: ['certainly', 'possibly'],
+          description: 'Temporal predicate used with asOf (default possibly).'
+        },
+        basisFloor: {
+          type: 'string',
+          enum: ['documented', 'reported', 'inferred', 'unsubstantiated'],
+          description: 'Keep only edges whose basis is at or above this floor.'
+        },
+        includeProvenance: {
+          type: 'boolean',
+          description: 'Include record->source (cites) and dispute source (disputes) edges (default false).'
+        },
+        maxPaths: {
+          type: 'integer',
+          minimum: 1,
+          maximum: GRAPH_DEFAULTS.pathsMaxPathsCap,
+          description: `Maximum number of paths to return (default ${GRAPH_DEFAULTS.pathsMaxPaths}, max ${GRAPH_DEFAULTS.pathsMaxPathsCap}).`
+        }
+      },
+      required: ['fromKey', 'toKey'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'graph_subgraph',
+    description:
+      'Extract a bounded k-hop ego subgraph around one or more seed node keys. Returns compact node handles and typed edges sorted deterministically.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        seedKeys: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          minItems: 1,
+          description: 'Seed node keys (canonical kind:id or uniquely resolvable bare id).'
+        },
+        hops: {
+          type: 'integer',
+          minimum: 0,
+          maximum: GRAPH_DEFAULTS.subgraphMaxHopsCap,
+          description: `Expansion radius in hops (default ${GRAPH_DEFAULTS.subgraphHops}, max ${GRAPH_DEFAULTS.subgraphMaxHopsCap}).`
+        },
+        relationTypes: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description: 'Restrict traversal to these edge relation types.'
+        },
+        asOf: {
+          type: 'string',
+          minLength: 1,
+          description: 'Optional date token parsed by engine.time to filter dated edges.'
+        },
+        activeMode: {
+          type: 'string',
+          enum: ['certainly', 'possibly'],
+          description: 'Temporal predicate used with asOf (default possibly).'
+        },
+        basisFloor: {
+          type: 'string',
+          enum: ['documented', 'reported', 'inferred', 'unsubstantiated'],
+          description: 'Keep only edges whose basis is at or above this floor.'
+        },
+        includeProvenance: {
+          type: 'boolean',
+          description: 'Include record->source (cites) and dispute source (disputes) edges (default false).'
+        },
+        maxNodes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: GRAPH_DEFAULTS.subgraphMaxNodesCap,
+          description: `Maximum number of nodes to return (default ${GRAPH_DEFAULTS.subgraphMaxNodes}, max ${GRAPH_DEFAULTS.subgraphMaxNodesCap}).`
+        },
+        maxEdges: {
+          type: 'integer',
+          minimum: 0,
+          maximum: GRAPH_DEFAULTS.subgraphMaxEdgesCap,
+          description: `Maximum number of edges to return (default ${GRAPH_DEFAULTS.subgraphMaxEdges}, max ${GRAPH_DEFAULTS.subgraphMaxEdgesCap}).`
+        }
+      },
+      required: ['seedKeys'],
+      additionalProperties: false
+    }
   }
 ]);
 
@@ -400,6 +580,14 @@ interface CorpusCache {
   resolved: ResolvedDataset;
   sourceById: ReadonlyMap<string, Record<string, unknown>>;
   check?: { ok: boolean; findings: Finding[]; resolved?: ResolvedDataset };
+  graph?: GraphView;
+}
+
+function graphCache(cache: CorpusCache): GraphView {
+  if (cache.graph === undefined) {
+    cache.graph = cache.loaded.engine.graph(cache.resolved);
+  }
+  return cache.graph;
 }
 
 function buildCorpusCache(loaded: LoadedDeployment): CorpusCache {
@@ -813,6 +1001,98 @@ function proposeCandidate(
   };
 }
 
+function parseGraphFilterArgs(args: Record<string, unknown>): GraphFilterOptions {
+  const relationTypes = optionalStringArray(args, 'relationTypes');
+  const asOf = optionalString(args, 'asOf');
+  if (asOf !== undefined && asOf.length === 0) {
+    throw new ToolError('argument "asOf" must be a non-empty date token when present');
+  }
+  const activeModeRaw = optionalString(args, 'activeMode');
+  if (activeModeRaw !== undefined && activeModeRaw !== 'certainly' && activeModeRaw !== 'possibly') {
+    throw new ToolError('argument "activeMode" must be "certainly" or "possibly"');
+  }
+  const basisFloorRaw = optionalString(args, 'basisFloor');
+  if (
+    basisFloorRaw !== undefined &&
+    !['documented', 'reported', 'inferred', 'unsubstantiated'].includes(basisFloorRaw)
+  ) {
+    throw new ToolError(
+      'argument "basisFloor" must be documented, reported, inferred, or unsubstantiated'
+    );
+  }
+  const includeProvenance = optionalBoolean(args, 'includeProvenance');
+  return {
+    ...(relationTypes !== undefined ? { relationTypes } : {}),
+    ...(asOf !== undefined ? { asOf } : {}),
+    ...(activeModeRaw !== undefined ? { activeMode: activeModeRaw as GraphActiveMode } : {}),
+    ...(basisFloorRaw !== undefined ? { basisFloor: basisFloorRaw as BasisValue } : {}),
+    ...(includeProvenance !== undefined ? { includeProvenance } : {})
+  };
+}
+
+function runGraphCall<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof ToolError) throw err;
+    throw new ToolError(errorMessage(err));
+  }
+}
+
+function graphNeighbors(cache: CorpusCache, args: Record<string, unknown>): Record<string, unknown> {
+  const nodeKey = requireString(args, 'nodeKey');
+  const directionRaw = optionalString(args, 'direction');
+  if (directionRaw !== undefined && directionRaw !== 'out' && directionRaw !== 'in' && directionRaw !== 'both') {
+    throw new ToolError('argument "direction" must be "out", "in", or "both"');
+  }
+  const limit = optionalPositiveInteger(args, 'limit');
+  const filter = parseGraphFilterArgs(args);
+  const graph = graphCache(cache);
+  return runGraphCall(() =>
+    graph.neighbors(nodeKey, {
+      ...filter,
+      ...(directionRaw !== undefined ? { direction: directionRaw as GraphTraversalDirection } : {}),
+      ...(limit !== undefined ? { limit } : {})
+    })
+  ) as unknown as Record<string, unknown>;
+}
+
+function graphPaths(cache: CorpusCache, args: Record<string, unknown>): Record<string, unknown> {
+  const fromKey = requireString(args, 'fromKey');
+  const toKey = requireString(args, 'toKey');
+  const maxHops = optionalNonNegativeInteger(args, 'maxHops');
+  const maxPaths = optionalPositiveInteger(args, 'maxPaths');
+  const filter = parseGraphFilterArgs(args);
+  const graph = graphCache(cache);
+  return runGraphCall(() =>
+    graph.paths(fromKey, toKey, {
+      ...filter,
+      ...(maxHops !== undefined ? { maxHops } : {}),
+      ...(maxPaths !== undefined ? { maxPaths } : {})
+    })
+  ) as unknown as Record<string, unknown>;
+}
+
+function graphSubgraph(cache: CorpusCache, args: Record<string, unknown>): Record<string, unknown> {
+  const seedKeys = optionalStringArray(args, 'seedKeys');
+  if (!seedKeys || seedKeys.length === 0) {
+    throw new ToolError('argument "seedKeys" must be a non-empty array of non-empty strings');
+  }
+  const hops = optionalNonNegativeInteger(args, 'hops');
+  const maxNodes = optionalPositiveInteger(args, 'maxNodes');
+  const maxEdges = optionalNonNegativeInteger(args, 'maxEdges');
+  const filter = parseGraphFilterArgs(args);
+  const graph = graphCache(cache);
+  return runGraphCall(() =>
+    graph.subgraph(seedKeys, {
+      ...filter,
+      ...(hops !== undefined ? { hops } : {}),
+      ...(maxNodes !== undefined ? { maxNodes } : {}),
+      ...(maxEdges !== undefined ? { maxEdges } : {})
+    })
+  ) as unknown as Record<string, unknown>;
+}
+
 interface ToolContext {
   rootDir: string;
   getCache(): Promise<CorpusCache>;
@@ -853,6 +1133,12 @@ async function callTool(
       );
     case 'propose_candidate':
       return proposeCandidate((await context.getCache()).loaded, context.rootDir, args);
+    case 'graph_neighbors':
+      return graphNeighbors(await context.getCache(), args);
+    case 'graph_paths':
+      return graphPaths(await context.getCache(), args);
+    case 'graph_subgraph':
+      return graphSubgraph(await context.getCache(), args);
     default:
       throw new ToolError(`unknown tool "${name}"`);
   }
@@ -1021,6 +1307,27 @@ function boundRecordResponse(
   return boundGenericObject(essential, budget, guidance);
 }
 
+function boundSubgraphResponse(
+  payload: Record<string, unknown>,
+  budget: number
+): Record<string, unknown> {
+  if (jsonChars(payload) <= budget) return payload;
+  const guidance =
+    'Response exceeded maxResponseChars; reduce hops, maxNodes, maxEdges, or filter by relationTypes/basisFloor.';
+  const edges = Array.isArray(payload.edges) ? payload.edges : [];
+  const boundedEdges = largestFittingPrefix(edges.length, (n) =>
+    addTruncation({ ...payload, edges: edges.slice(0, n) }, budget, guidance)
+  );
+  if (boundedEdges !== undefined) return boundedEdges;
+  const nodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+  const withoutEdges: Record<string, unknown> = { ...payload, edges: [] };
+  const boundedNodes = largestFittingPrefix(nodes.length, (n) =>
+    addTruncation({ ...withoutEdges, nodes: nodes.slice(0, n) }, budget, guidance)
+  );
+  if (boundedNodes !== undefined) return boundedNodes;
+  return boundGenericObject({ ...withoutEdges, nodes: [] }, budget, guidance);
+}
+
 function applyResponseBudget(toolName: string, value: unknown, maxChars: number): unknown {
   if (jsonChars(value) <= maxChars) return value;
   if (!isPlainObject(value)) return value;
@@ -1045,6 +1352,24 @@ function applyResponseBudget(toolName: string, value: unknown, maxChars: number)
         maxChars,
         'Response exceeded maxResponseChars; narrow the record or use record_get with fields.'
       );
+    case 'graph_neighbors':
+      return boundArrayResponse(
+        value,
+        'neighbors',
+        undefined,
+        maxChars,
+        'Response exceeded maxResponseChars; reduce limit or filter by direction/relationTypes/basisFloor.'
+      );
+    case 'graph_paths':
+      return boundArrayResponse(
+        value,
+        'paths',
+        undefined,
+        maxChars,
+        'Response exceeded maxResponseChars; reduce maxHops/maxPaths or filter by relationTypes/basisFloor.'
+      );
+    case 'graph_subgraph':
+      return boundSubgraphResponse(value, maxChars);
     case 'resources/list':
       return boundArrayResponse(
         value,

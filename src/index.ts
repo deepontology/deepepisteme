@@ -6,7 +6,7 @@
  * exported separately because a browser bundle needs dates and nothing else.
  */
 
-export { createEngine } from './engine.ts';
+export { createEngine, GRAPH_DEFAULTS } from './engine.ts';
 export { createTime } from './kernel/time.ts';
 export { atlasDefaults, atlasTaxonomies, DEFAULT_MONEY_YEAR_RANGE } from './atlas/vocabulary.ts';
 export { createMatcher, normalise } from './atlas/match.ts';
@@ -24,6 +24,23 @@ export type {
   Envelope,
   Finding,
   GazetteVocabulary,
+  GraphActiveMode,
+  GraphBuildInput,
+  GraphEdge,
+  GraphEdgeDirection,
+  GraphEdgeKind,
+  GraphFilterOptions,
+  GraphNeighborEntry,
+  GraphNeighborsOptions,
+  GraphNeighborsResult,
+  GraphNode,
+  GraphPath,
+  GraphPathsOptions,
+  GraphPathsResult,
+  GraphSubgraphOptions,
+  GraphSubgraphResult,
+  GraphTraversalDirection,
+  GraphView,
   KindDefinition,
   Match,
   MatchEntity,
