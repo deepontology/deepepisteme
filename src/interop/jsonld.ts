@@ -13,7 +13,7 @@ import type { ParsedDataset, ResolvedDataset } from '../engine.ts';
 type DatasetInput = ResolvedDataset | ParsedDataset;
 type RecordRow = Record<string, unknown>;
 
-const CONTEXT: Readonly<Record<string, string>> = Object.freeze({
+export const JSONLD_CONTEXT: Readonly<Record<string, string>> = Object.freeze({
   '@vocab': 'https://schema.org/',
   schema: 'https://schema.org/',
   prov: 'http://www.w3.org/ns/prov#',
@@ -21,7 +21,7 @@ const CONTEXT: Readonly<Record<string, string>> = Object.freeze({
   xsd: 'http://www.w3.org/2001/XMLSchema#'
 });
 
-const SCHEMA_TYPES: Readonly<Record<string, string>> = Object.freeze({
+export const SCHEMA_TYPES: Readonly<Record<string, string>> = Object.freeze({
   source: 'schema:CreativeWork',
   person: 'schema:Person',
   institution: 'schema:Organization',
@@ -226,7 +226,7 @@ export function exportJsonLd(
   }
 
   const document: Record<string, unknown> = {
-    '@context': { ...CONTEXT },
+    '@context': { ...JSONLD_CONTEXT },
     '@graph': graph
   };
   const datasetName = asString(options.datasetName);

@@ -43,6 +43,12 @@ export {
 export type { AtlasLiterals } from './kinds/index.ts';
 export { DATED_KINDS } from './resolve.ts';
 export type { DatedKind } from './resolve.ts';
-export { atlasDefaults, atlasTaxonomies, DEFAULT_MONEY_YEAR_RANGE } from './vocabulary.ts';
+export {
+  atlasDefaults,
+  atlasTaxonomies,
+  DEFAULT_MONEY_YEAR_RANGE,
+  relationshipEndpoints
+} from './vocabulary.ts';
+export type { RelationshipEndpointKind, RelationshipEndpointRule } from './vocabulary.ts';
 export * from './consistency.ts';
 export * from './graph.ts';

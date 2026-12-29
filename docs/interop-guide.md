@@ -29,10 +29,22 @@ deepepisteme schema ./my-corpus --out ./my-corpus/schemas
 
 This writes `<kind>.schema.json` per kind plus `index.json` containing a ready-to-use `vscodeYamlSchemas` map for `.vscode/settings.json` (`yaml.schemas`).
 
+`--format ontology` and `--format shacl` emit the deployment's deterministic ontology contract and JSON-LD SHACL shapes graph (to stdout, or to `--out <path>`):
+
+```bash
+deepepisteme schema ./my-corpus --format ontology --out ontology.json
+deepepisteme schema ./my-corpus --format shacl --out shapes.jsonld
+```
+
 Programmatic API (`deepepisteme/ops`):
 
 ```js
-import { generateDeploymentSchemas, writeDeploymentSchemas } from 'deepepisteme/ops';
+import {
+  exportOntology,
+  exportShacl,
+  generateDeploymentSchemas,
+  writeDeploymentSchemas
+} from 'deepepisteme/ops';
 ```
 
 ## Exporting Corpora
