@@ -50,7 +50,7 @@ assert('parse is built', engine.parse({}, undefined).findings.length === 0);
   assert('check of an empty dataset is ok and carries the resolved dataset', checked.ok && checked.findings.length === 0 && !!checked.resolved);
 }
 assert('kinds is built', engine.kinds.size === 21);
-assert('rules is built', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14');
+assert('rules is built', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V37,V14');
 
 // resolve: the interval of every dated record kind, settled the way the
 // consumer's build settles it before emitting.
@@ -179,7 +179,25 @@ assert('rules is built', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V2
     const checked = engine.check(raw);
     assert('check fails on the V15 error and reports it', !checked.ok && checked.findings.some((f) => f.rule === 'V15'));
     assert('check also reports the resolve warnings', checked.findings.some((f) => f.rule === 'V22' && f.record?.id === 'pos-stale'));
-    const clean = engine.check({ ...raw, position: raw.position!.filter((p) => (p as { id: string }).id !== 'pos-inverted') });
+    const clean = engine.check({
+      ...raw,
+      position: raw.position!.filter((p) => (p as { id: string }).id !== 'pos-inverted'),
+      person: [
+        { id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-recent'] },
+        { id: 'marco-tell', name_en: 'Marco Tell', layers: ['political'], confidence: 'B', sources: ['s-recent'] },
+        { id: 'sofia-kern', name_en: 'Sofia Kern', layers: ['political'], confidence: 'B', sources: ['s-recent'] }
+      ],
+      institution: [
+        ...(raw.institution ?? []),
+        { id: 'ministry-infrastructure', name_en: 'Ministry of Infrastructure', type: 'ministry', layer: 'political', parent: null, order: 10, summary: 'Infrastructure ministry.', confidence: 'B', sources: ['s-recent'] }
+      ],
+      role: [
+        ...(raw.role ?? []),
+        { id: 'role-infra-minister', title_en: 'Minister of Infrastructure', institution: 'ministry-infrastructure', authority: 80, sources: ['s-recent'] },
+        { id: 'role-infra-deputy', title_en: 'Deputy Minister of Infrastructure', institution: 'ministry-infrastructure', authority: 60, sources: ['s-recent'] },
+        { id: 'role-union-leader', title_en: 'Union Party Leader', institution: 'ministry-infrastructure', authority: 70, sources: ['s-recent'] }
+      ]
+    });
     assert('the same data minus the broken record is ok with only warnings left', clean.ok && clean.findings.every((f) => f.severity === 'warning'), JSON.stringify(clean.findings.map((f) => f.rule)));
   }
 }

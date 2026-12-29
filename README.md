@@ -47,6 +47,7 @@ Full guides live under [docs/](docs/README.md):
 - [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
 - [Alignment Guide](docs/alignment-guide.md): opt-in two-stage claim-source alignment (`DecisionAdapter`, `capture`, `slots`, `align`) and blind 60-record calibration.
 - [Ecosystem Interoperability and Schema Guide](docs/interop-guide.md): compiled JS packaging, JSON/YAML deployments, Draft 2020-12 JSON Schema generation, FollowTheMoney/JSON-LD/CSV/Markdown/CSL-JSON/BibTeX interop, and Python client (`bindings/python/`).
+- [Knowledge Graph Integration Guide](docs/kg-integration.md): bolting DeepEpisteme onto existing Neo4j/RDF/investigative stacks via ontology and SHACL contracts, JSON-LD/PROV-O and evidence-graph exports, and safe MCP access for agents.
 - [MCP Server Guide](docs/mcp-guide.md): zero-dependency stdio JSON-RPC 2.0 MCP server (`deepepisteme mcp`).
 - [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3` milestones, and `v2.4` through `Horizon / RFC`.
 
@@ -139,6 +140,8 @@ npx deepepisteme release-verify release
 npx deepepisteme agora discover <url-or-manifest-file>
 npx deepepisteme agora propose <endpoint-or-dir> --key key.pem --intent erratum --record kind:id --source https://example.org/doc --reason "..."
 npx deepepisteme schema examples/ruritania --out schemas
+npx deepepisteme schema examples/ruritania --format ontology --out ontology.json
+npx deepepisteme schema examples/ruritania --format shacl --out shapes.jsonld
 npx deepepisteme export examples/ruritania --format ftm --out ruritania.ftm.jsonl
 npx deepepisteme import examples/ruritania --format ftm --in ruritania.ftm.jsonl
 npx deepepisteme mcp examples/ruritania
@@ -187,6 +190,7 @@ this table does not run in the engine.
 | V26 | Multi-source corroboration matches computed independent origin count from evidence lineage |
 | V34 | Alignment spans match the captured source bytes |
 | V35 | Contradicted alignment findings are flagged for human review |
+| V36 | Every cited source id resolves to a source record |
 | V4 / V5 | A contract award value is attributed or backed by a tier-1 or tier-2 source |
 | V10 | A place has a parent region, a real owner if it names one, and coordinates for the map |
 | V16 | Duplicate relationships on the same key with overlapping intervals fail |
@@ -200,6 +204,7 @@ this table does not run in the engine.
 | V32 | A vacancy names a known, non-seated office and overlaps no titular holder or other vacancy |
 | V22 | A clamped interval is published with its record |
 | V9 | An influence edge is attached to a position or a documented edge |
+| V37 | Structural entity references resolve to existing records of the matching kinds |
 | V14 | Directed edge endpoints have the kinds fixed by the ontology |
 
 ## The claim envelope

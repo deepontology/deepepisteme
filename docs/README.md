@@ -19,6 +19,7 @@ Everything about a specific subject (a country, an industry, a newsroom beat, or
 | [Architecture](architecture.md) | Technical reviewers and contributors | Module boundaries (`kernel`, `atlas`, `ops`, `site`, `agora`, `studies`, `deployment`), zero-global-state invariants, hash determinism, and how `test/layers.ts` enforces them. |
 | [Agent-Ready Guide](agent-guide.md) | AI coding agents and automation | Exact schema contracts, epistemic invariants, and safe edit workflows for agents assisting with a deployment. |
 | [Ecosystem Interoperability and Schema Guide](interop-guide.md) | Newsrooms, OSINT, academic, and multi-language teams | Compiled JS packaging, JSON/YAML deployments, Draft 2020-12 JSON Schema generation, FollowTheMoney/JSON-LD/CSV/Markdown/CSL-JSON/BibTeX interop, and the Python client. |
+| [Knowledge Graph Integration Guide](kg-integration.md) | Graph engineers and platform teams | Bolt DeepEpisteme onto existing Neo4j/RDF/investigative stacks with ontology and SHACL contracts, JSON-LD/PROV-O and evidence-graph exports, and safe MCP access. |
 | [MCP Server Guide](mcp-guide.md) | AI agent and IDE users | Run the zero-dependency stdio MCP server (`deepepisteme mcp`) for read-only corpus inspection and `data/contrib/` candidate drafting. |
 | [Subagent Blueprints](agents/README.md) | Teams using multi-agent harnesses | Ready-to-use `researcher`, `editor`, `auditor`, and `site-builder` role definitions plus the `data/contrib/` outbox pattern, automatically scaffolded by `deepepisteme init`. |
 

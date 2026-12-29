@@ -5,7 +5,10 @@
 
 import { NO_EXCEPTIONS } from '../src/kernel/exceptions.ts';
 import type { RuleContext } from '../src/kernel/rules.ts';
-import { ATLAS_RULES, DEFAULT_DIRECTION_ENDPOINTS, V14 } from '../src/atlas/rules/index.ts';
+import { ATLAS_RULES, DEFAULT_DIRECTION_ENDPOINTS, V14, V37 } from '../src/atlas/rules/index.ts';
+import { relationshipTypes } from '../src/atlas/vocabulary.ts';
+import { createEngine } from '../src/engine.ts';
+import { ruritania } from '../examples/ruritania/deployment.ts';
 import {
   checkNarrative,
   unreferencedCount,
@@ -41,19 +44,34 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
 
 {
   assert('V14 metadata is registered as a parsed atlas error', V14.id === 'V14' && V14.layer === 'atlas' && V14.severity === 'error' && V14.needs === 'parsed');
-  assert('V14 is appended to ATLAS_RULES', ATLAS_RULES[ATLAS_RULES.length - 1]?.id === 'V14');
+  assert('V37 metadata is registered as a parsed atlas error', V37.id === 'V37' && V37.layer === 'atlas' && V37.severity === 'error' && V37.needs === 'parsed');
+  assert('V37 precedes V14 at the end of ATLAS_RULES', ATLAS_RULES[ATLAS_RULES.length - 2]?.id === 'V37' && ATLAS_RULES[ATLAS_RULES.length - 1]?.id === 'V14');
   assert(
-    'DEFAULT_DIRECTION_ENDPOINTS carries the six fixed types',
-    Object.keys(DEFAULT_DIRECTION_ENDPOINTS).join(',') ===
-      'prosecution,board,ownership,shareholder,oversight,regulatory-authority'
+    'DEFAULT_DIRECTION_ENDPOINTS covers all 30 default relationshipTypes',
+    relationshipTypes.length === 30 &&
+      Object.keys(DEFAULT_DIRECTION_ENDPOINTS).length === relationshipTypes.length &&
+      relationshipTypes.every((t) => Object.hasOwn(DEFAULT_DIRECTION_ENDPOINTS, t))
   );
 
   const people = [{ id: 'p-alice' }, { id: 'p-bob' }];
   const institutions = [{ id: 'i-bank' }, { id: 'i-court' }];
-  const runV14 = (relationships: unknown[]) =>
-    V14.run(ruleContext({ person: people, institution: institutions, relationship: relationships }));
+  const companies = [{ id: 'c-acme' }];
+  const places = [{ id: 'pl-port' }];
+  const roles = [{ id: 'r-minister' }];
+  const runV14 = (relationships: unknown[], directionEndpoints?: RuleContext['directionEndpoints']) =>
+    V14.run({
+      ...ruleContext({
+        person: people,
+        institution: institutions,
+        company: companies,
+        place: places,
+        role: roles,
+        relationship: relationships
+      }),
+      ...(directionEndpoints ? { directionEndpoints } : {})
+    });
 
-  // board: from must be person
+  // board: from must be person, to must be institution or company
   const badBoard = runV14([{ id: 'rel-board-bad', type: 'board', from: 'i-bank', to: 'i-court' }]);
   assert(
     'V14: reversed board (institution -> institution) fails with exact message',
@@ -68,6 +86,10 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
   assert(
     'V14: board (person -> institution) passes',
     runV14([{ id: 'rel-board-ok', type: 'board', from: 'p-alice', to: 'i-bank' }]).length === 0
+  );
+  assert(
+    'V14: board (person -> company) passes',
+    runV14([{ id: 'rel-board-co', type: 'board', from: 'p-alice', to: 'c-acme' }]).length === 0
   );
 
   // prosecution: from must be institution, to must be person
@@ -84,27 +106,30 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
     runV14([{ id: 'rel-pros-ok', type: 'prosecution', from: 'i-court', to: 'p-alice' }]).length === 0
   );
 
-  // ownership / shareholder: to must be institution
+  // ownership / shareholder: to must be institution or company
   const badOwnership = runV14([{ id: 'rel-own-bad', type: 'ownership', from: 'p-alice', to: 'p-bob' }]);
   assert(
     'V14: ownership to person fails with exact message',
     badOwnership.length === 1 &&
-      badOwnership[0].message === 'ownership is directed: "to" must be an institution, got "p-bob" (V14)',
+      badOwnership[0].message === 'ownership is directed: "to" must be an institution or company, got "p-bob" (V14)',
     JSON.stringify(badOwnership)
   );
   assert(
-    'V14: ownership to institution passes',
-    runV14([{ id: 'rel-own-ok', type: 'ownership', from: 'p-alice', to: 'i-bank' }]).length === 0
+    'V14: ownership to institution and company pass',
+    runV14([
+      { id: 'rel-own-ok', type: 'ownership', from: 'p-alice', to: 'i-bank' },
+      { id: 'rel-own-co', type: 'ownership', from: 'i-bank', to: 'c-acme' }
+    ]).length === 0
   );
   const badShareholder = runV14([{ id: 'rel-sh-bad', type: 'shareholder', from: 'i-bank', to: 'p-bob' }]);
   assert(
     'V14: shareholder to person fails',
     badShareholder.length === 1 &&
-      badShareholder[0].message === 'shareholder is directed: "to" must be an institution, got "p-bob" (V14)',
+      badShareholder[0].message === 'shareholder is directed: "to" must be an institution or company, got "p-bob" (V14)',
     JSON.stringify(badShareholder)
   );
 
-  // oversight / regulatory-authority: from institution, to institution
+  // oversight / regulatory-authority: from institution, to institution or company
   const badOversight = runV14([{ id: 'rel-over-bad', type: 'oversight', from: 'p-alice', to: 'i-bank' }]);
   assert(
     'V14: oversight from person fails with exact message',
@@ -116,7 +141,7 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
   assert(
     'V14: regulatory-authority to person fails',
     badRegAuth.length === 1 &&
-      badRegAuth[0].message === 'regulatory-authority is directed: "to" must be an institution, got "p-alice" (V14)',
+      badRegAuth[0].message === 'regulatory-authority is directed: "to" must be an institution or company, got "p-alice" (V14)',
     JSON.stringify(badRegAuth)
   );
   assert(
@@ -124,7 +149,51 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
     runV14([{ id: 'rel-over-ok', type: 'oversight', from: 'i-court', to: 'i-bank' }]).length === 0
   );
 
-  // appointment: unconstrained, passes either way
+  // Non-shortcut checks: dangling IDs and wrong non-person kinds (place, role) MUST fail!
+  const danglingOversight = runV14([{ id: 'rel-over-ghost', type: 'oversight', from: 'ghost-a', to: 'ghost-b' }]);
+  assert(
+    'V14: oversight with dangling IDs fails both endpoints (no !personIds shortcut)',
+    danglingOversight.length === 2,
+    JSON.stringify(danglingOversight)
+  );
+  const placeOversight = runV14([{ id: 'rel-over-place', type: 'oversight', from: 'pl-port', to: 'r-minister' }]);
+  assert(
+    'V14: oversight with place/role endpoints fails both endpoints',
+    placeOversight.length === 2,
+    JSON.stringify(placeOversight)
+  );
+
+  // Newly typed types beyond the old 6: family, franchise, licence, sanction, candidate-campaign
+  const badFamily = runV14([{ id: 'rel-fam-bad', type: 'family', from: 'i-bank', to: 'p-alice' }]);
+  assert('V14: family from institution fails', badFamily.length === 1 && badFamily[0].message.includes('must be a person'), JSON.stringify(badFamily));
+  assert('V14: family person -> person passes', runV14([{ id: 'rel-fam-ok', type: 'family', from: 'p-alice', to: 'p-bob' }]).length === 0);
+
+  const badFranchise = runV14([{ id: 'rel-fran-bad', type: 'franchise', from: 'p-alice', to: 'c-acme' }]);
+  assert('V14: franchise from person fails', badFranchise.length === 1, JSON.stringify(badFranchise));
+  assert('V14: franchise company -> company passes', runV14([{ id: 'rel-fran-ok', type: 'franchise', from: 'i-bank', to: 'c-acme' }]).length === 0);
+
+  const badLicence = runV14([{ id: 'rel-lic-bad', type: 'licence', from: 'p-alice', to: 'c-acme' }]);
+  assert('V14: licence from person fails', badLicence.length === 1, JSON.stringify(badLicence));
+  assert('V14: licence institution -> company passes', runV14([{ id: 'rel-lic-ok', type: 'licence', from: 'i-court', to: 'c-acme' }]).length === 0);
+
+  const badSanction = runV14([{ id: 'rel-san-bad', type: 'sanction', from: 'c-acme', to: 'p-alice' }]);
+  assert('V14: sanction from company fails', badSanction.length === 1, JSON.stringify(badSanction));
+
+  const badCampaign = runV14([{ id: 'rel-camp-bad', type: 'candidate-campaign', from: 'i-bank', to: 'i-court' }]);
+  assert('V14: candidate-campaign from institution fails', badCampaign.length === 1, JSON.stringify(badCampaign));
+
+  // Deployment override via directionEndpoints
+  const overridden = runV14(
+    [{ id: 'rel-override', type: 'advisory', from: 'i-bank', to: 'p-alice' }],
+    { advisory: { fromKinds: ['person'], toKinds: ['institution'] } }
+  );
+  assert(
+    'V14: deployment directionEndpoints override rejects mistyped advisory',
+    overridden.length === 2,
+    JSON.stringify(overridden)
+  );
+
+  // appointment: unconstrained among actors, passes either way
   assert(
     'V14: appointment passes in every direction',
     runV14([
@@ -133,6 +202,63 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
       { id: 'rel-app-3', type: 'appointment', from: 'i-court', to: 'i-bank' },
       { id: 'rel-app-4', type: 'appointment', from: 'p-alice', to: 'p-bob' }
     ]).length === 0
+  );
+
+  // V37: global structural entity referential integrity
+  const v37Findings = V37.run(
+    ruleContext({
+      person: people,
+      institution: institutions,
+      company: companies,
+      place: places,
+      role: [{ id: 'r-ok', institution: 'i-bank' }, { id: 'r-bad', institution: 'p-alice' }],
+      source: [{ id: 's-1' }],
+      'model-release': [{ id: 'mr-gpt' }],
+      relationship: [
+        { id: 'rel-ok-extra', type: 'custom', from: 'p-alice', to: 'mr-gpt' },
+        { id: 'rel-dangling', type: 'appointment', from: 'ghost-from', to: 'ghost-to' },
+        { id: 'rel-to-source', type: 'appointment', from: 'p-alice', to: 's-1' }
+      ],
+      position: [
+        { id: 'pos-ok', holder: 'p-alice', role: 'r-ok' },
+        { id: 'pos-bad', holder: 'i-bank', role: 'missing-role' }
+      ],
+      event: [
+        { id: 'ev-ok', actors: ['p-alice'], institutions: ['i-bank', 'c-acme'], causes: [], consequences: [] },
+        { id: 'ev-bad', actors: ['ghost-actor'], institutions: ['p-alice'], causes: ['ev-missing'], consequences: ['ev-missing-2'] }
+      ]
+    })
+  );
+  assert(
+    'V37: catches dangling/mistyped relationship, position, role, and event refs while allowing extraKinds',
+    v37Findings.length === 10 && v37Findings.every((f) => f.rule === 'V37' && f.severity === 'error'),
+    `${v37Findings.length}: ${JSON.stringify(v37Findings)}`
+  );
+
+  // Engine integration: vocabulary.edgeEndpoints reaches V14 via createEngine
+  const overrideEngine = createEngine({
+    ...ruritania,
+    vocabulary: {
+      ...ruritania.vocabulary!,
+      edgeEndpoints: {
+        appointment: { fromKinds: ['institution'], toKinds: ['person'] }
+      }
+    }
+  });
+  const checkedOverride = overrideEngine.check({
+    source: [{ id: 's-1', title: 'Test source', publisher: 'Press', date: '2024-01-01', url: 'https://example.invalid/s1', tier: 2 }],
+    person: [
+      { id: 'p-a', name_en: 'Alice Varn', layers: ['political'], confidence: 'B', sources: ['s-1'] },
+      { id: 'p-b', name_en: 'Bob Tell', layers: ['political'], confidence: 'B', sources: ['s-1'] }
+    ],
+    relationship: [
+      { id: 'rel-ov', from: 'p-a', to: 'p-b', type: 'appointment', description: 'Person appoints person', confidence: 'B', sources: ['s-1'] }
+    ]
+  });
+  assert(
+    'engine.check: vocabulary.edgeEndpoints override enforces custom domain/range',
+    !checkedOverride.ok && checkedOverride.findings.some((f) => f.rule === 'V14' && f.record?.id === 'rel-ov'),
+    JSON.stringify(checkedOverride.findings)
   );
 }
 

@@ -435,7 +435,7 @@ function context(
       V33.severity === 'error' &&
       V33.needs === 'parsed'
   );
-  assert('KERNEL_RULES: the kernel register carries the seven rules', KERNEL_RULES.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35');
+  assert('KERNEL_RULES: the kernel register carries the eight rules', KERNEL_RULES.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36');
 
   assert(
     'V33: an unflagged record passes',
