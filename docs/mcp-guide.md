@@ -41,12 +41,15 @@ The MCP server enforces the Researcher role boundary by construction:
 | `record_get` | Fetches one record by `{ kind, id }`, including resolved basis, resolved time interval, linked `sources` (stubs by default), and optional field projection. |
 | `claim_slots` | Runs deterministic `engine.slots(kind, record)` claim slot decomposition. |
 | `propose_candidate` | Writes candidate records to `data/contrib/<filename>` (where `filename` is a basename ending in `.yaml`) with path-safety and V33 guards. |
+| `graph_neighbors` | Bounded, deterministically ordered neighbor handles and typed edges around one `nodeKey` with direction, `relationTypes`, `asOf`/`activeMode`, `basisFloor`, and `includeProvenance` filters. |
+| `graph_paths` | Bounded, cycle-safe shortest-first paths between `fromKey` and `toKey` (symmetric relationship edges are traversable in both directions) with temporal, epistemic, and provenance filters. |
+| `graph_subgraph` | Bounded k-hop ego subgraph around `seedKeys` with `hops`, `maxNodes`, `maxEdges`, temporal, epistemic, and provenance filters. |
 
 ### Caching and Reload
 
-`createMcpHandler` caches the loaded deployment together with its parsed and resolved corpus inside the handler closure. Repeated `corpus_search`, `record_get`, `claim_slots`, `corpus_summary`, `corpus_check`, `resources/list`, and `resources/read` calls reuse that cache instead of re-running `engine.parse()` and `engine.resolve()` on every request. The cache has no module-level state.
+`createMcpHandler` caches the loaded deployment together with its parsed and resolved corpus inside the handler closure, and builds the typed graph index (`engine.graph(resolved)`) lazily on the first graph tool call. Repeated `corpus_search`, `record_get`, `claim_slots`, `corpus_summary`, `corpus_check`, `graph_neighbors`, `graph_paths`, `graph_subgraph`, `resources/list`, and `resources/read` calls reuse that cache instead of re-running `engine.parse()`, `engine.resolve()`, or graph indexing on every request. The cache has no module-level state.
 
-Call `corpus_reload` after canonical data files change. It clears the cache, reloads `<deployment>/data/`, rebuilds the parsed and resolved corpus once, and returns the refreshed summary counts and `datasetHash`.
+Call `corpus_reload` after canonical data files change. It clears the cache (including the lazy graph view), reloads `<deployment>/data/`, rebuilds the parsed and resolved corpus once, and returns the refreshed summary counts and `datasetHash`.
 
 ### Search Ranking and Pagination
 
@@ -63,11 +66,26 @@ Pass `offset` (a non-negative integer, default `0`) with `limit` (default `25`, 
 - `includeSources` defaults to `false`, returning compact source stubs `{ id, tier, title }` instead of full source records. Pass `includeSources: true` to receive full cited source objects.
 - `fields?: string[]` projects only the requested top-level fields of the returned `record`. `id` and `kind` are always preserved.
 
+### Graph Traversal Tools
+
+The three graph tools expose `engine.graph(resolved)` using compact node handles (`{ key, kind, id, label }`) and typed edges (`{ edgeId, edgeKind, relationType, from, to, direction, basis, confidence, interval, sourceIds }`) — never full raw YAML records. Node keys accept canonical `kind:id` keys or uniquely resolvable bare ids.
+
+- `graph_neighbors`: `direction` (`out` | `in` | `both`, default `both`), `limit` (default `50`, max `200`).
+- `graph_paths`: `maxHops` (default `3`, max `5`), `maxPaths` (default `10`, max `50`). Traverses forward along directed/contextual edges and in both directions along `symmetric` relationship edges.
+- `graph_subgraph`: `hops` (default `2`, max `4`), `maxNodes` (default `100`, max `500`), `maxEdges` (default `250`, max `1000`).
+
+All three tools accept:
+
+- `relationTypes?: string[]` to restrict traversal to named relation types (for example `holds`, `of_role`, `actor_in`, `institution_in`, `causes`, `appointment`, `political-alliance`, `cites`, `disputes`).
+- `asOf?: string` with `activeMode?: 'certainly' | 'possibly'` (default `possibly`) to filter dated edges via `engine.time`. Undated edges pass through.
+- `basisFloor?: 'documented' | 'reported' | 'inferred' | 'unsubstantiated'` to keep only edges at or above the requested basis floor (`documented > reported > inferred > unsubstantiated`).
+- `includeProvenance?: boolean` (default `false`) to include `record -> source` (`cites`) and `record -> dispute.source` (`disputes`) edges.
+
 ### Response Context Budgets
 
 Tool payloads are serialized as compact JSON. Every handler enforces a character budget configured by `maxResponseChars` on `McpHandlerOptions` (and forwarded by `McpStdioOptions`); the default is `24000` characters.
 
-When a response exceeds the budget, the handler trims search results, source items, record fields, findings, or slots deterministically and adds `truncated: true` plus a `guidance` string explaining how to narrow the request (for example, lowering `limit`, using `offset`, setting `includeSources: false`, or projecting fewer `fields`). The returned text is always valid JSON within the configured budget.
+When a response exceeds the budget, the handler trims search results, source items, record fields, findings, slots, or graph neighbors/paths/edges/nodes deterministically and adds `truncated: true` plus a `guidance` string explaining how to narrow the request (for example, lowering `limit`, using `offset`, setting `includeSources: false`, projecting fewer `fields`, or reducing `hops`/`maxNodes`/`maxEdges`/`maxPaths`). The returned text is always valid JSON within the configured budget.
 
 ## Resources
 

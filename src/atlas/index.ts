@@ -51,3 +51,4 @@ export {
 } from './vocabulary.ts';
 export type { RelationshipEndpointKind, RelationshipEndpointRule } from './vocabulary.ts';
 export * from './consistency.ts';
+export * from './graph.ts';

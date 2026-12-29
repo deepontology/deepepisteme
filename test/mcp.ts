@@ -1,7 +1,7 @@
 /**
  * test/mcp.ts: the MCP stdio JSON-RPC server.
  *
- * Every MCP method and all seven tools run against examples/ruritania. The one
+ * Every MCP method and all ten tools run against examples/ruritania. The one
  * write tool, propose_candidate, runs against a temp copy so the example
  * deployment is never dirtied. Security rejections (path traversal and
  * verification: verified), cache reuse and reload, progressive disclosure,
@@ -222,14 +222,14 @@ async function main(): Promise<void> {
       ?.tools ?? []);
     const toolNames = tools.map((tool) => tool.name).sort().join(',');
     assert(
-      'tools/list exposes all seven tools',
+      'tools/list exposes all ten tools',
       toolNames ===
-        'claim_slots,corpus_check,corpus_reload,corpus_search,corpus_summary,propose_candidate,record_get',
+        'claim_slots,corpus_check,corpus_reload,corpus_search,corpus_summary,graph_neighbors,graph_paths,graph_subgraph,propose_candidate,record_get',
       toolNames
     );
     assert(
       'every tool has an object JSON Schema inputSchema',
-      tools.length === 7 && tools.every((tool) => tool.inputSchema?.type === 'object')
+      tools.length === 10 && tools.every((tool) => tool.inputSchema?.type === 'object')
     );
 
     // unknown method
@@ -659,6 +659,119 @@ async function main(): Promise<void> {
     assert(
       'claim_slots is deterministic across calls',
       JSON.stringify(slotsAgain.payload) === JSON.stringify(slotsCall.payload)
+    );
+
+    // graph_neighbors, graph_paths, graph_subgraph against examples/ruritania
+    const gnCall = await callTool(handler, 'graph_neighbors', {
+      nodeKey: 'elena-varn',
+      direction: 'out',
+      basisFloor: 'reported'
+    });
+    const gnPayload = gnCall.payload as {
+      origin?: { key?: string; kind?: string; id?: string; label?: string };
+      neighbors?: Array<{
+        node?: { key?: string; kind?: string; id?: string; label?: string };
+        edge?: { edgeId?: string; relationType?: string; basis?: string | null };
+      }>;
+    };
+    assert(
+      'graph_neighbors returns compact node handles and respects direction and basisFloor',
+      !gnCall.isError &&
+        gnPayload.origin?.key === 'person:elena-varn' &&
+        Array.isArray(gnPayload.neighbors) &&
+        gnPayload.neighbors.length > 0 &&
+        gnPayload.neighbors.every(
+          (entry) =>
+            entry.node !== undefined &&
+            Object.keys(entry.node).sort().join(',') === 'id,key,kind,label' &&
+            (entry.edge?.basis === 'documented' || entry.edge?.basis === 'reported')
+        ) &&
+        gnPayload.neighbors.some((entry) => entry.node?.key === 'person:sofia-kern'),
+      JSON.stringify(gnPayload)
+    );
+
+    const gnProvCall = await callTool(handler, 'graph_neighbors', {
+      nodeKey: 'event:ev-transport-concession-2024',
+      includeProvenance: true
+    });
+    const gnProvPayload = gnProvCall.payload as {
+      neighbors?: Array<{ node?: { key?: string }; edge?: { relationType?: string } }>;
+    };
+    assert(
+      'graph_neighbors includeProvenance returns cites edges',
+      !gnProvCall.isError &&
+        gnProvPayload.neighbors?.some(
+          (entry) =>
+            entry.edge?.relationType === 'cites' &&
+            entry.node?.key === 'source:gazette-2024-decree-11'
+        ) === true,
+      JSON.stringify(gnProvPayload)
+    );
+
+    const gnBadDate = await callTool(handler, 'graph_neighbors', {
+      nodeKey: 'person:elena-varn',
+      asOf: 'invalid-date'
+    });
+    assert('graph_neighbors rejects invalid asOf token', gnBadDate.isError === true, gnBadDate.text);
+
+    const gpCall = await callTool(handler, 'graph_paths', {
+      fromKey: 'person:iren-voss',
+      toKey: 'event:ev-cabinet-reshuffle-2024',
+      maxHops: 3
+    });
+    const gpPayload = gpCall.payload as {
+      paths?: Array<{
+        hops?: number;
+        nodes?: Array<{ key?: string }>;
+        edges?: Array<{ relationType?: string }>;
+      }>;
+    };
+    assert(
+      'graph_paths finds multi-hop causal path in ruritania',
+      !gpCall.isError &&
+        Array.isArray(gpPayload.paths) &&
+        gpPayload.paths.some(
+          (path) =>
+            path.hops === 2 &&
+            path.edges?.map((e) => e.relationType).join(',') === 'actor_in,causes'
+        ),
+      JSON.stringify(gpPayload)
+    );
+
+    const gsCall = await callTool(handler, 'graph_subgraph', {
+      seedKeys: ['person:elena-varn'],
+      hops: 2
+    });
+    const gsPayload = gsCall.payload as {
+      nodes?: Array<{ key?: string }>;
+      edges?: Array<{ edgeId?: string; from?: string; to?: string }>;
+      truncated?: boolean;
+    };
+    assert(
+      'graph_subgraph extracts compact k-hop ego subgraph',
+      !gsCall.isError &&
+        Array.isArray(gsPayload.nodes) &&
+        Array.isArray(gsPayload.edges) &&
+        gsPayload.nodes.some((n) => n.key === 'institution:ministry-infrastructure') &&
+        gsPayload.nodes.every((n) => Object.keys(n).sort().join(',') === 'id,key,kind,label'),
+      JSON.stringify(gsPayload)
+    );
+
+    const budgetedGraph = await callTool(budgetHandler, 'graph_subgraph', {
+      seedKeys: ['person:elena-varn'],
+      hops: 2
+    });
+    const budgetedGraphPayload = budgetedGraph.payload as {
+      truncated?: boolean;
+      guidance?: string;
+    };
+    assert(
+      'graph_subgraph enforces maxResponseChars with valid JSON and truncated metadata',
+      budgetedGraph.text.length <= 500 &&
+        !budgetedGraph.isError &&
+        budgetedGraphPayload.truncated === true &&
+        typeof budgetedGraphPayload.guidance === 'string',
+      `${budgetedGraph.text.length}: ${budgetedGraph.text.slice(0, 200)}`
     );
 
     // resources/list and resources/read
