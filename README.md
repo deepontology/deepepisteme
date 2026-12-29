@@ -47,6 +47,7 @@ Full guides live under [docs/](docs/README.md):
 - [Agent-Ready Guide](docs/agent-guide.md) and [Subagent Blueprints](docs/agents/README.md): epistemic invariants and portable `researcher`, `editor`, `auditor`, and `site-builder` role definitions.
 - [Alignment Guide](docs/alignment-guide.md): opt-in two-stage claim-source alignment (`DecisionAdapter`, `capture`, `slots`, `align`) and blind 60-record calibration.
 - [Ecosystem Interoperability and Schema Guide](docs/interop-guide.md): compiled JS packaging, JSON/YAML deployments, Draft 2020-12 JSON Schema generation, FollowTheMoney/JSON-LD/CSV/Markdown/CSL-JSON/BibTeX interop, and Python client (`bindings/python/`).
+- [Knowledge Graph Integration Guide](docs/kg-integration.md): bolting DeepEpisteme onto existing Neo4j/RDF/investigative stacks via ontology and SHACL contracts, JSON-LD/PROV-O and evidence-graph exports, and safe MCP access for agents.
 - [MCP Server Guide](docs/mcp-guide.md): zero-dependency stdio JSON-RPC 2.0 MCP server (`deepepisteme mcp`).
 - [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3` milestones, and `v2.4` through `Horizon / RFC`.
 
@@ -139,6 +140,8 @@ npx deepepisteme release-verify release
 npx deepepisteme agora discover <url-or-manifest-file>
 npx deepepisteme agora propose <endpoint-or-dir> --key key.pem --intent erratum --record kind:id --source https://example.org/doc --reason "..."
 npx deepepisteme schema examples/ruritania --out schemas
+npx deepepisteme schema examples/ruritania --format ontology --out ontology.json
+npx deepepisteme schema examples/ruritania --format shacl --out shapes.jsonld
 npx deepepisteme export examples/ruritania --format ftm --out ruritania.ftm.jsonl
 npx deepepisteme import examples/ruritania --format ftm --in ruritania.ftm.jsonl
 npx deepepisteme mcp examples/ruritania
