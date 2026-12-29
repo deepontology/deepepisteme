@@ -398,13 +398,18 @@ interface CorpusCache {
   loaded: LoadedDeployment;
   parsed: { records: ParsedDataset; findings: Finding[] };
   resolved: ResolvedDataset;
+  sourceById: ReadonlyMap<string, Record<string, unknown>>;
   check?: { ok: boolean; findings: Finding[]; resolved?: ResolvedDataset };
 }
 
 function buildCorpusCache(loaded: LoadedDeployment): CorpusCache {
   const parsed = loaded.engine.parse(loaded.raw, loaded.register);
   const resolved = loaded.engine.resolve(parsed.records, loaded.register);
-  return { loaded, parsed, resolved };
+  const sourceById = new Map<string, Record<string, unknown>>();
+  for (const source of (resolved.records.source ?? []) as unknown as Array<Record<string, unknown>>) {
+    if (typeof source.id === 'string') sourceById.set(source.id, source);
+  }
+  return { loaded, parsed, resolved, sourceById };
 }
 
 function checkCache(cache: CorpusCache): { ok: boolean; findings: Finding[]; resolved?: ResolvedDataset } {
@@ -639,16 +644,11 @@ function recordDetails(
   const basis = resolved.basis.get(key);
   const interval = resolved.intervals.get(key);
   const rawSources = Array.isArray(record.sources) ? record.sources : [];
-  const sourceRecords = (records.source ?? []) as unknown as Array<Record<string, unknown>>;
-  const byId = new Map<string, Record<string, unknown>>();
-  for (const source of sourceRecords) {
-    if (typeof source.id === 'string') byId.set(source.id, source);
-  }
   const includeSources = options.includeSources ?? false;
   const sources: Record<string, unknown>[] = [];
   for (const sourceId of rawSources) {
     if (typeof sourceId !== 'string') continue;
-    const source = byId.get(sourceId);
+    const source = cache.sourceById.get(sourceId);
     if (source === undefined) continue;
     sources.push(includeSources ? source : sourceStub(source, sourceId));
   }
@@ -883,6 +883,26 @@ function addTruncation(
   return undefined;
 }
 
+function largestFittingPrefix(
+  length: number,
+  attempt: (count: number) => Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  let low = 0;
+  let high = length - 1;
+  let best: Record<string, unknown> | undefined;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = attempt(mid);
+    if (candidate !== undefined) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
 function minimalTruncated(budget: number): Record<string, unknown> {
   const withGuidance = { truncated: true, guidance: 'Narrow query.' };
   if (jsonChars(withGuidance) <= budget) return withGuidance;
@@ -916,12 +936,12 @@ function boundArrayResponse(
 ): Record<string, unknown> {
   const original = payload[arrayKey];
   if (!Array.isArray(original)) return boundGenericObject(payload, budget, guidance);
-  for (let n = original.length - 1; n >= 0; n--) {
+  const bounded = largestFittingPrefix(original.length, (n) => {
     const candidate: Record<string, unknown> = { ...payload, [arrayKey]: original.slice(0, n) };
     if (countKey !== undefined) candidate[countKey] = n;
-    const bounded = addTruncation(candidate, budget, guidance);
-    if (bounded !== undefined) return bounded;
-  }
+    return addTruncation(candidate, budget, guidance);
+  });
+  if (bounded !== undefined) return bounded;
   return boundGenericObject({ ...payload, [arrayKey]: [] }, budget, guidance);
 }
 
@@ -935,7 +955,7 @@ function boundSearchResponse(
   const results = Array.isArray(payload.results) ? payload.results : [];
   const totalMatched = typeof payload.totalMatched === 'number' ? payload.totalMatched : results.length;
   const offset = typeof payload.offset === 'number' ? payload.offset : 0;
-  for (let n = results.length - 1; n >= 0; n--) {
+  const bounded = largestFittingPrefix(results.length, (n) => {
     const page = results.slice(0, n);
     const candidate = {
       ...payload,
@@ -943,9 +963,9 @@ function boundSearchResponse(
       count: n,
       hasMore: totalMatched > offset + n
     };
-    const bounded = addTruncation(candidate, budget, guidance);
-    if (bounded !== undefined) return bounded;
-  }
+    return addTruncation(candidate, budget, guidance);
+  });
+  if (bounded !== undefined) return bounded;
   return boundGenericObject({ ...payload, results: [], count: 0 }, budget, guidance);
 }
 
@@ -957,11 +977,10 @@ function boundRecordResponse(
   const guidance =
     'Response exceeded maxResponseChars; request fewer fields, set includeSources: false, or narrow the record.';
   const originalSources = Array.isArray(payload.sources) ? payload.sources : [];
-  for (let n = originalSources.length - 1; n >= 0; n--) {
-    const candidate = { ...payload, sources: originalSources.slice(0, n) };
-    const bounded = addTruncation(candidate, budget, guidance);
-    if (bounded !== undefined) return bounded;
-  }
+  const boundedSources = largestFittingPrefix(originalSources.length, (n) =>
+    addTruncation({ ...payload, sources: originalSources.slice(0, n) }, budget, guidance)
+  );
+  if (boundedSources !== undefined) return boundedSources;
   let working: Record<string, unknown> = { ...payload, sources: [] };
   if (isPlainObject(payload.record)) {
     const shrunk: Record<string, unknown> = { ...payload.record };
