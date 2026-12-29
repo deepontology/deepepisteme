@@ -130,6 +130,70 @@ export const edgeDirection: Record<(typeof relationshipTypes)[number], EdgeDirec
   advisory: 'directed'
 };
 
+/** Record kinds that may appear as relationship endpoints (`from`/`to`). */
+export type RelationshipEndpointKind =
+  | 'person'
+  | 'institution'
+  | 'company'
+  | 'role'
+  | 'place'
+  | (string & {});
+
+/** Declarative domain (`fromKinds`) and range (`toKinds`) for one relationship type. */
+export interface RelationshipEndpointRule {
+  readonly fromKinds: readonly RelationshipEndpointKind[];
+  readonly toKinds: readonly RelationshipEndpointKind[];
+}
+
+const PERSON_KINDS: readonly RelationshipEndpointKind[] = Object.freeze(['person']);
+const INSTITUTION_KINDS: readonly RelationshipEndpointKind[] = Object.freeze(['institution']);
+const ORG_KINDS: readonly RelationshipEndpointKind[] = Object.freeze(['institution', 'company']);
+const ACTOR_KINDS: readonly RelationshipEndpointKind[] = Object.freeze([
+  'person',
+  'institution',
+  'company'
+]);
+
+/**
+ * Domain/range typing per relationship type (V14). Every default relationship
+ * type declares the record kinds accepted at `from` and `to`. Deployments may
+ * override or extend entries via `vocabulary.edgeEndpoints`.
+ */
+export const relationshipEndpoints: Readonly<
+  Record<(typeof relationshipTypes)[number], RelationshipEndpointRule>
+> = Object.freeze({
+  institutional: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  appointment: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  succession: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  family: Object.freeze({ fromKinds: PERSON_KINDS, toKinds: PERSON_KINDS }),
+  business: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  party: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  security: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  funding: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  diplomatic: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  'political-alliance': Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  'political-conflict': Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  prosecution: Object.freeze({ fromKinds: INSTITUTION_KINDS, toKinds: PERSON_KINDS }),
+  'reported-influence': Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  allegation: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  dismissal: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  ownership: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ORG_KINDS }),
+  board: Object.freeze({ fromKinds: PERSON_KINDS, toKinds: ORG_KINDS }),
+  shareholder: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ORG_KINDS }),
+  sponsorship: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  partnership: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  franchise: Object.freeze({ fromKinds: ORG_KINDS, toKinds: ORG_KINDS }),
+  oversight: Object.freeze({ fromKinds: INSTITUTION_KINDS, toKinds: ORG_KINDS }),
+  'regulatory-authority': Object.freeze({ fromKinds: INSTITUTION_KINDS, toKinds: ORG_KINDS }),
+  licence: Object.freeze({ fromKinds: INSTITUTION_KINDS, toKinds: ACTOR_KINDS }),
+  sanction: Object.freeze({ fromKinds: INSTITUTION_KINDS, toKinds: ACTOR_KINDS }),
+  coalition: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  endorsement: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  'candidate-campaign': Object.freeze({ fromKinds: PERSON_KINDS, toKinds: ACTOR_KINDS }),
+  influence: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS }),
+  advisory: Object.freeze({ fromKinds: ACTOR_KINDS, toKinds: ACTOR_KINDS })
+});
+
 /** The empty string is a stated absence: the edge exists, its channel is unknown. */
 export const influenceChannels = [
   'appointment',

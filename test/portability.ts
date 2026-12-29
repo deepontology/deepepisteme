@@ -177,8 +177,8 @@ const FINANCE_DEPLOYMENT: Deployment = {
 
   assert('kernel-only: four kernel kinds plus the custom kind', engine.kinds.size === 5, `${engine.kinds.size}`);
   assert(
-    'kernel-only: the register carries the seven kernel rules',
-    engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35',
+    'kernel-only: the register carries the eight kernel rules',
+    engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36',
     engine.rules.map((r) => r.id).join(',')
   );
   assert(
@@ -281,6 +281,16 @@ const FINANCE_DEPLOYMENT: Deployment = {
     assert('kernel-only: V33 passes when verifiedExceptions names its id', !hasRule(excepted, 'V33'), ruleIds(excepted));
 
     const reviewed = engine.check({
+      source: [
+        {
+          id: 's-1',
+          title: 'Release note',
+          publisher: 'Lab',
+          date: '2024-01-01',
+          url: 'https://example.invalid/s1',
+          tier: 2
+        }
+      ],
       'model-release': [
         {
           id: 'mr-reviewed',
@@ -643,10 +653,10 @@ const FINANCE_DEPLOYMENT: Deployment = {
 
   // The engines are four different register shapes, and building the later
   // ones did not move the first one.
-  assert('isolation: the kernel-only engine keeps seven rules', kernelEngine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35');
-  assert('isolation: the Ruritania engine keeps its twenty-one rules', ruritaniaEngine.rules.length === 21, `${ruritaniaEngine.rules.length}`);
-  assert('isolation: the AI engine keeps twenty-one rules', aiEngine.rules.length === 21, `${aiEngine.rules.length}`);
-  assert('isolation: the Finance engine keeps twenty-one rules', financeEngine.rules.length === 21, `${financeEngine.rules.length}`);
+  assert('isolation: the kernel-only engine keeps eight rules', kernelEngine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36');
+  assert('isolation: the Ruritania engine keeps its twenty-three rules', ruritaniaEngine.rules.length === 23, `${ruritaniaEngine.rules.length}`);
+  assert('isolation: the AI engine keeps twenty-three rules', aiEngine.rules.length === 23, `${aiEngine.rules.length}`);
+  assert('isolation: the Finance engine keeps twenty-three rules', financeEngine.rules.length === 23, `${financeEngine.rules.length}`);
   assert('isolation: the kernel-only engine has no atlas rule', !kernelEngine.rules.some((r) => r.id === 'V3'));
   assert(
     'isolation: every atlas engine keeps V3',

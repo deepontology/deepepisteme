@@ -271,6 +271,18 @@ export interface Deployment {
     institutionTypes: readonly string[];
     relationshipTypes: readonly string[];
     edgeDirection: Readonly<Record<string, 'directed' | 'symmetric' | 'contextual'>>;
+    /** Optional per-relationship-type domain/range endpoint overrides (V14). */
+    edgeEndpoints?: Readonly<
+      Record<
+        string,
+        {
+          readonly from?: string;
+          readonly to?: string;
+          readonly fromKinds?: readonly string[];
+          readonly toKinds?: readonly string[];
+        }
+      >
+    >;
     influenceChannels?: readonly string[];
     agreementKinds?: readonly string[];
     placeKinds?: readonly string[];
@@ -554,6 +566,27 @@ function validateDeployment(d: Deployment): void {
     for (const key of directed) {
       if (!types.has(key)) {
         throw new Error(`deployment: edgeDirection names "${key}", which is not a relationship type`);
+      }
+    }
+    if (vocab.edgeEndpoints !== undefined) {
+      if (typeof vocab.edgeEndpoints !== 'object' || vocab.edgeEndpoints === null || Array.isArray(vocab.edgeEndpoints)) {
+        throw new Error('deployment: vocabulary.edgeEndpoints must be an object');
+      }
+      for (const [type, rule] of Object.entries(vocab.edgeEndpoints)) {
+        if (!types.has(type)) {
+          throw new Error(`deployment: edgeEndpoints names "${type}", which is not a relationship type`);
+        }
+        if (typeof rule !== 'object' || rule === null || Array.isArray(rule)) {
+          throw new Error(`deployment: edgeEndpoints["${type}"] must be an object`);
+        }
+        for (const key of ['fromKinds', 'toKinds'] as const) {
+          if (rule[key] !== undefined) checkList(`vocabulary.edgeEndpoints["${type}"].${key}`, rule[key]);
+        }
+        for (const key of ['from', 'to'] as const) {
+          if (rule[key] !== undefined && (typeof rule[key] !== 'string' || !nonBlank(rule[key]))) {
+            throw new Error(`deployment: edgeEndpoints["${type}"].${key} must be a non-blank string`);
+          }
+        }
       }
     }
   } else if (v !== undefined) {
@@ -1178,6 +1211,9 @@ export function createEngine(deployment: Deployment): Engine {
       registries,
       sourceRequiredKinds,
       verifiedExceptions: options?.verifiedExceptions,
+      ...(deployment.vocabulary?.edgeEndpoints !== undefined
+        ? { directionEndpoints: deployment.vocabulary.edgeEndpoints }
+        : {}),
       resolved: {
         index: resolved.index,
         basis: resolved.basis,

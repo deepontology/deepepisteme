@@ -533,6 +533,24 @@ function assertionRecord(id: string, extra: Record<string, unknown> = {}): Recor
     ].join('\n');
     writeFileSync(join(dir, 'deployment.ts'), deploymentSource);
     writeFileSync(
+      join(dir, 'data', 'sources.yaml'),
+      [
+        '- id: s-1',
+        '  title: Wire story',
+        '  publisher: Wire News Service',
+        '  date: 2026-01-10',
+        '  url: https://wire.example/story',
+        '  tier: 3',
+        '- id: s-2',
+        '  title: Secondary report',
+        '  publisher: Daily Example',
+        '  date: 2026-01-11',
+        '  url: https://daily.example/report',
+        '  tier: 3',
+        ''
+      ].join('\n')
+    );
+    writeFileSync(
       join(dir, 'data', 'assertions.yaml'),
       [
         '- id: with-lineage',

@@ -65,12 +65,12 @@ pub struct KernelRuleMeta {
     pub needs: &'static str,
 }
 
-/// Register order of the seven kernel rules (`V12`, `V25`, `V27`, `V33`,
-/// `V26`, `V34`, `V35`).
-pub const KERNEL_RULE_IDS: [&str; 7] = ["V12", "V25", "V27", "V33", "V26", "V34", "V35"];
+/// Register order of the eight kernel rules (`V12`, `V25`, `V27`, `V33`,
+/// `V26`, `V34`, `V35`, `V36`).
+pub const KERNEL_RULE_IDS: [&str; 8] = ["V12", "V25", "V27", "V33", "V26", "V34", "V35", "V36"];
 
 /// The kernel rules in register order, with exact TS metadata.
-pub const KERNEL_RULES: [KernelRuleMeta; 7] = [
+pub const KERNEL_RULES: [KernelRuleMeta; 8] = [
     KernelRuleMeta {
         id: "V12",
         title: "Every claim record cites at least one source, or is a live exception",
@@ -118,6 +118,13 @@ pub const KERNEL_RULES: [KernelRuleMeta; 7] = [
         title: "Contradicted alignment findings are flagged for human review",
         layer: "kernel",
         severity: Severity::Warning,
+        needs: "parsed",
+    },
+    KernelRuleMeta {
+        id: "V36",
+        title: "Every cited source id resolves to a source record",
+        layer: "kernel",
+        severity: Severity::Error,
         needs: "parsed",
     },
 ];
@@ -918,7 +925,105 @@ pub fn run_v35(ctx: &RuleContextInput) -> Vec<Finding> {
     ctx.alignments.iter().filter_map(check_v35_alignment).collect()
 }
 
-/// Run kernel rules `[V12, V25, V27, V33, V26, V34, V35]` in register order,
+fn source_id_set(ctx: &RuleContextInput) -> BTreeSet<&str> {
+    let mut ids = BTreeSet::new();
+    for source in rows_of(&ctx.records, "source") {
+        let id = id_of(source);
+        if !id.is_empty() {
+            ids.insert(id);
+        }
+    }
+    ids
+}
+
+/// Pure single-record V36 check over a record's cited `sources[]` and `disputes[].source`.
+pub fn check_v36_record(
+    kind: &str,
+    id: &str,
+    sources: &[&str],
+    dispute_sources: &[&str],
+    known_sources: &BTreeSet<&str>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for &source_id in sources {
+        if !known_sources.contains(source_id) {
+            findings.push(Finding {
+                rule: "V36".to_string(),
+                severity: Severity::Error,
+                record: Some(RecordRef {
+                    kind: kind.to_string(),
+                    id: id.to_string(),
+                }),
+                message: format!("source \"{source_id}\" does not resolve to a source record (V36)"),
+            });
+        }
+    }
+    for &source_id in dispute_sources {
+        if !source_id.is_empty() && !known_sources.contains(source_id) {
+            findings.push(Finding {
+                rule: "V36".to_string(),
+                severity: Severity::Error,
+                record: Some(RecordRef {
+                    kind: kind.to_string(),
+                    id: id.to_string(),
+                }),
+                message: format!(
+                    "dispute source \"{source_id}\" does not resolve to a source record (V36)"
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// V36: every source ID in `sources[]` and `disputes[].source` on a claim-bearing
+/// record resolves to a parsed `source` record.
+pub fn run_v36(ctx: &RuleContextInput) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let known_sources = source_id_set(ctx);
+    for (kind, value) in &ctx.records {
+        if kind == "source" || !ctx.claim_kinds.contains(kind) {
+            continue;
+        }
+        let Some(rows) = value.as_array() else {
+            continue;
+        };
+        for record in rows {
+            let id = id_of(record);
+            let sources: Vec<&str> = record
+                .as_object()
+                .and_then(|obj| obj.get("sources"))
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let dispute_sources: Vec<&str> = record
+                .as_object()
+                .and_then(|obj| obj.get("disputes"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            item.as_object()
+                                .and_then(|obj| obj.get("source"))
+                                .and_then(Value::as_str)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            findings.extend(check_v36_record(
+                kind,
+                id,
+                &sources,
+                &dispute_sources,
+                &known_sources,
+            ));
+        }
+    }
+    findings
+}
+
+/// Run kernel rules `[V12, V25, V27, V33, V26, V34, V35, V36]` in register order,
 /// optionally filtered to rule IDs present in `only`.
 pub fn run_kernel_rules(ctx: &RuleContextInput, only: Option<&[String]>) -> Vec<Finding> {
     let should_run = |rule_id: &str| -> bool {
@@ -949,6 +1054,9 @@ pub fn run_kernel_rules(ctx: &RuleContextInput, only: Option<&[String]>) -> Vec<
     }
     if should_run("V35") {
         findings.extend(run_v35(ctx));
+    }
+    if should_run("V36") {
+        findings.extend(run_v36(ctx));
     }
     findings
 }
@@ -1019,11 +1127,11 @@ mod tests {
         let ids: Vec<&str> = KERNEL_RULES.iter().map(|r| r.id).collect();
         assert_eq!(
             ids,
-            vec!["V12", "V25", "V27", "V33", "V26", "V34", "V35"]
+            vec!["V12", "V25", "V27", "V33", "V26", "V34", "V35", "V36"]
         );
         assert_eq!(
             KERNEL_RULE_IDS,
-            ["V12", "V25", "V27", "V33", "V26", "V34", "V35"]
+            ["V12", "V25", "V27", "V33", "V26", "V34", "V35", "V36"]
         );
         assert!(KERNEL_RULES.iter().all(|r| r.layer == "kernel"));
         for rule in &KERNEL_RULES[..4] {
@@ -1048,6 +1156,12 @@ mod tests {
         assert_eq!(
             KERNEL_RULES[6].title,
             "Contradicted alignment findings are flagged for human review"
+        );
+        assert_eq!(KERNEL_RULES[7].severity, Severity::Error);
+        assert_eq!(KERNEL_RULES[7].needs, "parsed");
+        assert_eq!(
+            KERNEL_RULES[7].title,
+            "Every cited source id resolves to a source record"
         );
     }
 
@@ -2391,6 +2505,43 @@ mod tests {
     }
 
     #[test]
+    fn v36_source_and_dispute_source_referential_integrity() {
+        let mut ctx = make_context(
+            vec![
+                ("source", json!([{ "id": "s-known", "tier": 1 }])),
+                (
+                    "position",
+                    json!([
+                        { "id": "p-ok", "confidence": "B", "sources": ["s-known"], "disputes": [{ "claim": "alt", "held_by": "someone", "source": "s-known" }] },
+                        { "id": "p-bad-src", "confidence": "B", "sources": ["s-known", "s-missing"] },
+                        { "id": "p-bad-disp", "confidence": "C", "sources": ["s-known"], "disputes": [{ "claim": "alt", "held_by": "someone", "source": "s-ghost" }, { "claim": "no-src", "held_by": "someone" }] }
+                    ]),
+                ),
+                (
+                    "role",
+                    json!([{ "id": "r-nonclaim", "sources": ["s-ignored-nonclaim"] }]),
+                ),
+            ],
+            None,
+        );
+        ctx.claim_kinds.insert("event".to_string());
+        ctx.records.insert(
+            "event".to_string(),
+            json!([{ "id": "ev-b", "confidence": "B", "sources": ["s-missing-ev"] }]),
+        );
+
+        let findings = run_v36(&ctx);
+        assert_eq!(findings.len(), 3, "{findings:?}");
+        assert!(findings.iter().all(|f| f.rule == "V36" && f.severity == Severity::Error));
+        assert_eq!(findings[0].record, Some(RecordRef { kind: "position".to_string(), id: "p-bad-src".to_string() }));
+        assert_eq!(findings[0].message, "source \"s-missing\" does not resolve to a source record (V36)");
+        assert_eq!(findings[1].record, Some(RecordRef { kind: "position".to_string(), id: "p-bad-disp".to_string() }));
+        assert_eq!(findings[1].message, "dispute source \"s-ghost\" does not resolve to a source record (V36)");
+        assert_eq!(findings[2].record, Some(RecordRef { kind: "event".to_string(), id: "ev-b".to_string() }));
+        assert_eq!(findings[2].message, "source \"s-missing-ev\" does not resolve to a source record (V36)");
+    }
+
+    #[test]
     fn run_kernel_rules_includes_new_rules_in_register_order() {
         let mut ctx = make_context(
             vec![(
@@ -2412,12 +2563,12 @@ mod tests {
         )];
         let all = run_kernel_rules(&ctx, None);
         let rules: Vec<&str> = all.iter().map(|f| f.rule.as_str()).collect();
-        assert_eq!(rules, vec!["V26", "V34", "V35"]);
+        assert_eq!(rules, vec!["V26", "V34", "V35", "V36"]);
 
-        let only = vec!["V35".to_string(), "V26".to_string()];
+        let only = vec!["V36".to_string(), "V35".to_string(), "V26".to_string()];
         let filtered = run_kernel_rules(&ctx, Some(&only));
         let filtered_rules: Vec<&str> = filtered.iter().map(|f| f.rule.as_str()).collect();
-        assert_eq!(filtered_rules, vec!["V26", "V35"]);
+        assert_eq!(filtered_rules, vec!["V26", "V35", "V36"]);
     }
 
     proptest! {

@@ -187,6 +187,7 @@ this table does not run in the engine.
 | V26 | Multi-source corroboration matches computed independent origin count from evidence lineage |
 | V34 | Alignment spans match the captured source bytes |
 | V35 | Contradicted alignment findings are flagged for human review |
+| V36 | Every cited source id resolves to a source record |
 | V4 / V5 | A contract award value is attributed or backed by a tier-1 or tier-2 source |
 | V10 | A place has a parent region, a real owner if it names one, and coordinates for the map |
 | V16 | Duplicate relationships on the same key with overlapping intervals fail |
@@ -200,6 +201,7 @@ this table does not run in the engine.
 | V32 | A vacancy names a known, non-seated office and overlaps no titular holder or other vacancy |
 | V22 | A clamped interval is published with its record |
 | V9 | An influence edge is attached to a position or a documented edge |
+| V37 | Structural entity references resolve to existing records of the matching kinds |
 | V14 | Directed edge endpoints have the kinds fixed by the ontology |
 
 ## The claim envelope

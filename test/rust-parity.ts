@@ -2978,6 +2978,51 @@ function kernelRuleFixtures(): RuleContextSpec[] {
     ]
   });
 
+  // -- V36 ---------------------------------------------------------------
+  specs.push({
+    label: 'v36 dangling sources and dispute sources across grades',
+    records: {
+      source: SOURCE_REGISTER_ROWS,
+      position: [
+        {
+          id: 'pos-ok',
+          confidence: 'B',
+          sources: ['s-journalism'],
+          disputes: [{ claim: 'alt', held_by: 'critic', source: 's-regional' }]
+        },
+        {
+          id: 'pos-dangling',
+          confidence: 'B',
+          sources: ['s-primary', 's-missing-a'],
+          disputes: [
+            { claim: 'alt', held_by: 'critic', source: 's-missing-dispute' },
+            { claim: 'no-src', held_by: 'critic' }
+          ]
+        }
+      ],
+      event: [
+        { id: 'ev-grade-d', confidence: 'D', sources: ['s-missing-ev'] },
+        { id: 'ev-grade-a', confidence: 'A', sources: ['s-missing-a-ev'] }
+      ],
+      role: [{ id: 'r-nonclaim', sources: ['s-ignored'] }]
+    },
+    claimKinds: ALL_CLAIMS
+  });
+  specs.push({
+    label: 'v36 empty source register catches all cited sources',
+    records: {
+      event: [{ id: 'ev-1', confidence: 'C', sources: ['s-1', 's-2'] }]
+    },
+    claimKinds: ALL_CLAIMS
+  });
+  specs.push({
+    label: 'v36 skips source kind even if listed in claimKinds',
+    records: {
+      source: [{ id: 's-self', tier: 1, sources: ['s-other'] }]
+    },
+    claimKinds: new Set(['source'])
+  });
+
   // -- only filters -------------------------------------------------------
   const mixed = {
     position: [{ id: 'pos-mixed', sources: [], confidence: 'A', basis: 'documented', verification: 'verified' }],
@@ -2987,7 +3032,7 @@ function kernelRuleFixtures(): RuleContextSpec[] {
   specs.push({ label: 'only V25 and V33', records: mixed, claimKinds, only: ['V25', 'V33'] });
   specs.push({ label: 'only empty runs nothing', records: mixed, claimKinds, only: [] });
   specs.push({ label: 'only unknown runs nothing', records: mixed, claimKinds, only: ['V99'] });
-  specs.push({ label: 'only all four in order', records: mixed, claimKinds, only: ['V33', 'V12', 'V27', 'V25'] });
+  specs.push({ label: 'only all five in order', records: mixed, claimKinds, only: ['V36', 'V33', 'V12', 'V27', 'V25'] });
 
   return specs;
 }
