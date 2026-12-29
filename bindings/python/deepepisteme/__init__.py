@@ -14,7 +14,7 @@ from .kernel import (
     version,
 )
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 __all__ = [
     "CheckResult",
