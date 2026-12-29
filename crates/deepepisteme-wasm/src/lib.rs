@@ -680,6 +680,7 @@ mod tests {
     fn kernel_rules_accept_alignment_evidence_context() {
         let ctx = json!({
             "records": {
+                "source": [{ "id": "s-1", "tier": 2 }],
                 "position": [{
                     "id": "p-1",
                     "sources": ["s-1"],
@@ -748,6 +749,7 @@ mod tests {
     fn run_kernel_rules_json_flags_missing_sources_and_honours_filter() {
         let ctx = json!({
             "records": {
+                "source": [{ "id": "s-1", "tier": 2 }],
                 "person": [
                     { "id": "p-1", "confidence": "B", "verification": "unflagged", "sources": [] },
                     { "id": "p-2", "confidence": "B", "verification": "unflagged", "sources": ["s-1"] }

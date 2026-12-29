@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { createEngine, type Deployment } from '../src/engine.ts';
 import { ruritania } from '../examples/ruritania/deployment.ts';
 import { NO_EXCEPTIONS, convertRegister, type ExceptionRegister } from '../src/kernel/exceptions.ts';
-import { V12, V25, V27, type RuleContext } from '../src/kernel/rules.ts';
+import { V12, V25, V27, V36, type RuleContext } from '../src/kernel/rules.ts';
 
 let failures = 0;
 let passes = 0;
@@ -51,7 +51,7 @@ const sources = [
 // The register
 // ---------------------------------------------------------------------------------------------
 
-assert('engine.rules carries the seven kernel rules', engine.rules.slice(0, 7).map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35');
+assert('engine.rules carries the eight kernel rules', engine.rules.slice(0, 8).map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36');
 assert(
   'every kernel rule declares its layer, severity and stage',
   engine.rules.slice(0, 4).every((r) => r.layer === 'kernel' && r.severity === 'error' && r.needs === 'parsed') &&
@@ -62,14 +62,18 @@ assert(
           r.layer === 'kernel' &&
           r.severity === 'warning' &&
           r.needs === (r.id === 'V26' ? 'resolved' : 'parsed')
-      )
+      ) &&
+    engine.rules[7].id === 'V36' &&
+    engine.rules[7].layer === 'kernel' &&
+    engine.rules[7].severity === 'error' &&
+    engine.rules[7].needs === 'parsed'
 );
 assert(
   'a deployment rule joins the register after the atlas rules',
   (() => {
     const extra = { ...engine.rules[0], id: 'V90' };
     const withExtra: Deployment = { ...ruritania, extraRules: [extra] };
-    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14,V90';
+    return createEngine(withExtra).rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V37,V14,V90';
   })()
 );
 
@@ -316,6 +320,64 @@ assert(
   assert('parse accepts a record the envelope does not reject', parsed.findings.length === 0);
   const findings = V25.run(context({ source: sources, position: [record] }));
   assert('the rule still reports what the schema cannot see (source tiers)', findings.length === 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// V36: global source referential integrity (all grades A-D + disputes[].source)
+// ---------------------------------------------------------------------------------------------
+
+{
+  const ctxWithEvent: RuleContext = {
+    records: {
+      source: sources,
+      position: [
+        {
+          id: 'pos-ok',
+          confidence: 'B',
+          sources: ['s-journalism'],
+          disputes: [{ claim: 'alt claim', held_by: 'critic', source: 's-regional' }]
+        },
+        {
+          id: 'pos-bad-dispute',
+          confidence: 'C',
+          sources: ['s-journalism'],
+          disputes: [
+            { claim: 'alt claim', held_by: 'critic', source: 's-nonexistent-dispute' },
+            { claim: 'unsourced dispute', held_by: 'critic' }
+          ]
+        }
+      ],
+      event: [
+        { id: 'ev-bad-grade-b', confidence: 'B', sources: ['s-primary', 's-missing-event'] }
+      ],
+      role: [
+        { id: 'role-nonclaim', sources: ['s-ignored-on-nonclaim'] }
+      ]
+    } as unknown as RuleContext['records'],
+    exceptions: NO_EXCEPTIONS,
+    claimKinds: new Set(['position', 'event']),
+    registries: new Set<string>()
+  };
+  const v36Findings = V36.run(ctxWithEvent);
+  assert('V36: catches dangling dispute.source and grade-B event source, skips valid and non-claim records', v36Findings.length === 2, JSON.stringify(v36Findings));
+  assert(
+    'V36: flags disputes[].source with exact message',
+    v36Findings[0]?.rule === 'V36' &&
+      v36Findings[0]?.severity === 'error' &&
+      v36Findings[0]?.record?.kind === 'position' &&
+      v36Findings[0]?.record?.id === 'pos-bad-dispute' &&
+      v36Findings[0]?.message === 'dispute source "s-nonexistent-dispute" does not resolve to a source record (V36)',
+    JSON.stringify(v36Findings[0])
+  );
+  assert(
+    'V36: flags grade-B event dangling sources[] entry with exact message',
+    v36Findings[1]?.rule === 'V36' &&
+      v36Findings[1]?.severity === 'error' &&
+      v36Findings[1]?.record?.kind === 'event' &&
+      v36Findings[1]?.record?.id === 'ev-bad-grade-b' &&
+      v36Findings[1]?.message === 'source "s-missing-event" does not resolve to a source record (V36)',
+    JSON.stringify(v36Findings[1])
+  );
 }
 
 assert('NO_EXCEPTIONS is empty', NO_EXCEPTIONS.expired.length === 0 && NO_EXCEPTIONS.emptySources.size === 0);

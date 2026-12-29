@@ -63,7 +63,7 @@ const sources = [
 // The register
 // ---------------------------------------------------------------------------------------------
 
-assert('the atlas rules follow the kernel rules in the register', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V14');
+assert('the atlas rules follow the kernel rules in the register', engine.rules.map((r) => r.id).join(',') === 'V12,V25,V27,V33,V26,V34,V35,V36,V4,V10,V16,V17,V8,V3,V11,V1,V7,V31,V32,V22,V9,V37,V14');
 assert('V3 is an atlas rule that errors', V3.layer === 'atlas' && V3.severity === 'error');
 assert('V4 is an atlas rule that also covers V5', V4.layer === 'atlas' && V4.covers?.join(',') === 'V5');
 assert(
@@ -173,7 +173,13 @@ assert(
     JSON.stringify(toNothing)
   );
 
-  const base: RawDataset = { source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }] };
+  const base: RawDataset = {
+    source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }],
+    person: [
+      { id: 'iren-voss', name_en: 'Iren Voss', layers: ['political'], confidence: 'B', sources: ['s-journalism'] },
+      { id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-journalism'] }
+    ]
+  };
   const checked = engine.check({ ...base, relationship: [a, b] });
   const named = checked.findings.filter((f) => f.rule === 'V16');
   assert(
@@ -221,7 +227,7 @@ assert(
   );
 
   const base: RawDataset = { source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }] };
-  const checked = engine.check({ ...base, event: [floating, linked] });
+  const checked = engine.check({ ...base, event: [floating, linked, event('ev-ruria-reshuffle', { rupture: false })] });
   const named = checked.findings.filter((f) => f.rule === 'V17');
   assert(
     'through check, the floating rupture is warned about and the run stays ok',
@@ -284,7 +290,10 @@ assert(
   assert('V8: the control differs by the one edge removed', run([cycleA, { ...cycleB, causes: [] }]).length === 0);
   assert('V8: an event that causes itself is not a cycle of two', run([event('ev-ruria-self', { causes: ['ev-ruria-self'] })]).length === 0);
 
-  const base: RawDataset = { source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }] };
+  const base: RawDataset = {
+    source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }],
+    person: [{ id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-journalism'] }]
+  };
   const checked = engine.check({ ...base, event: [consequence, lateCause] });
   const named = checked.findings.filter((f) => f.rule === 'V8');
   assert(
@@ -609,7 +618,8 @@ assert(
   const base: RawDataset = {
     source: [
       { id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }
-    ]
+    ],
+    person: [{ id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-journalism'] }]
   };
   const registration = { registry: 'company-register', number: 'CRN-1001', date: '1962-09-01' };
   const railways = { id: 'co-railways', legal_name_en: 'Ruritanian Railways Company', registration, sources: ['s-journalism'] };
@@ -634,7 +644,8 @@ assert(
   const base: RawDataset = {
     source: [
       { id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2024-03-10', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }
-    ]
+    ],
+    person: [{ id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-journalism'] }]
   };
   const event = {
     id: 'ev-orphan',
@@ -750,7 +761,10 @@ assert(
   // A dataset with no resolved view has nothing to report.
   assert('V22: with no resolved view the rule finds nothing', V22.run(context({ event: [event('ev-ruria-long', { date_end: '2028-01-01' })] })).length === 0);
 
-  const valid: RawDataset = { source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2026-05-01', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }] };
+  const valid: RawDataset = {
+    source: [{ id: 's-journalism', title: 'A news report', publisher: 'The Herald', date: '2026-05-01', url: 'https://example.invalid/herald', tier: 3, lang: 'en' }],
+    person: [{ id: 'elena-varn', name_en: 'Elena Varn', layers: ['political'], confidence: 'B', sources: ['s-journalism'] }]
+  };
   const checked = engine.check({ ...valid, event: [event('ev-ruria-long', { date_end: '2028-01-01' })] });
   assert('V22: a clamp is a warning, so the check stays ok', checked.ok && checked.findings.some((f) => f.rule === 'V22' && f.record?.id === 'ev-ruria-long'), JSON.stringify(checked.findings.map((f) => `${f.rule} ${f.message}`)));
 }

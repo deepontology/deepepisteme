@@ -94,6 +94,21 @@ export interface RuleContext {
    * verified without a human source-check review, by name.
    */
   readonly verifiedExceptions?: ReadonlySet<string>;
+  /**
+   * Optional per-relationship-type domain/range endpoint kind rules for V14,
+   * overriding or extending the atlas defaults when supplied by a deployment.
+   */
+  readonly directionEndpoints?: Readonly<
+    Record<
+      string,
+      {
+        readonly from?: string;
+        readonly to?: string;
+        readonly fromKinds?: readonly string[];
+        readonly toKinds?: readonly string[];
+      }
+    >
+  >;
   /** Alignment records to check against captured sources, when the caller supplies them. */
   readonly alignments?: readonly AlignmentRecord[];
   /** Capture bytes by capture hash, used by the span check rule. */
@@ -135,6 +150,7 @@ type LooseRecord = {
   evidence?: unknown;
   source_relation?: unknown;
   independence?: unknown;
+  disputes?: unknown;
 };
 
 function rows(ctx: RuleContext, kind: string): LooseRecord[] {
@@ -525,5 +541,70 @@ export const V35: Rule = Object.freeze({
   }
 });
 
+// ---------------------------------------------------------------------------------------------
+// V36: every cited source id resolves to a source record
+// ---------------------------------------------------------------------------------------------
+
+/** Known source ids from the parsed source register. */
+function sourceIdSet(ctx: RuleContext): Set<string> {
+  const ids = new Set<string>();
+  for (const source of rows(ctx, 'source')) {
+    const id = idOf(source);
+    if (id.length > 0) ids.add(id);
+  }
+  return ids;
+}
+
+function runV36Ts(ctx: RuleContext): Finding[] {
+  const findings: Finding[] = [];
+  const knownSources = sourceIdSet(ctx);
+  for (const kind of kinds(ctx)) {
+    if (kind === 'source' || !ctx.claimKinds.has(kind)) continue;
+    for (const record of rows(ctx, kind)) {
+      const id = idOf(record);
+      if (Array.isArray(record.sources)) {
+        for (const sourceId of record.sources) {
+          if (typeof sourceId !== 'string') continue;
+          if (!knownSources.has(sourceId)) {
+            findings.push({
+              rule: 'V36',
+              severity: 'error',
+              record: { kind, id },
+              message: `source "${sourceId}" does not resolve to a source record (V36)`
+            });
+          }
+        }
+      }
+      if (Array.isArray(record.disputes)) {
+        for (const dispute of record.disputes) {
+          if (typeof dispute !== 'object' || dispute === null || Array.isArray(dispute)) continue;
+          const sourceId = (dispute as { source?: unknown }).source;
+          if (typeof sourceId !== 'string' || sourceId.length === 0) continue;
+          if (!knownSources.has(sourceId)) {
+            findings.push({
+              rule: 'V36',
+              severity: 'error',
+              record: { kind, id },
+              message: `dispute source "${sourceId}" does not resolve to a source record (V36)`
+            });
+          }
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+export const V36: Rule = Object.freeze({
+  id: 'V36',
+  title: 'Every cited source id resolves to a source record',
+  layer: 'kernel',
+  severity: 'error',
+  needs: 'parsed',
+  run(ctx: RuleContext): Finding[] {
+    return runKernelRuleWithRust('V36', ctx, runV36Ts);
+  }
+});
+
 /** The kernel rules, in register order. */
-export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27, V33, V26, V34, V35]);
+export const KERNEL_RULES: readonly Rule[] = Object.freeze([V12, V25, V27, V33, V26, V34, V35, V36]);
