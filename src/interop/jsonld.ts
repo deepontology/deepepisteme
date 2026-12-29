@@ -8,6 +8,7 @@
  * needs no loader.
  */
 
+import { isEntityKind } from '../atlas/rules/referential-integrity.ts';
 import type { ParsedDataset, ResolvedDataset } from '../engine.ts';
 
 type DatasetInput = ResolvedDataset | ParsedDataset;
@@ -87,16 +88,40 @@ function encodeSegment(value: string): string {
   return encodeURIComponent(value).replace(/%2F/gi, '/');
 }
 
+function nodeIri(kind: string, id: string, base: string): string {
+  return `${base}/${encodeSegment(kind)}/${encodeSegment(id)}`;
+}
+
+/**
+ * Map each entity id that resolves to exactly one exported entity node to that
+ * node's IRI. Duplicate ids across or within entity kinds stay ambiguous.
+ */
+function entityNodeIndex(
+  records: Record<string, readonly RecordRow[]>,
+  base: string
+): ReadonlyMap<string, string | null> {
+  const index = new Map<string, string | null>();
+  for (const [kind, list] of Object.entries(records)) {
+    if (!isEntityKind(kind)) continue;
+    for (const record of list) {
+      const id = asString(record.id);
+      if (id) index.set(id, index.has(id) ? null : nodeIri(kind, id, base));
+    }
+  }
+  return index;
+}
+
 function nodeFor(
   kind: string,
   record: RecordRow,
   base: string,
   urlBySource: ReadonlyMap<string, string>,
-  fallbackId: string
+  fallbackId: string,
+  entityIndex: ReadonlyMap<string, string | null>
 ): Record<string, unknown> {
   const id = asString(record.id) ?? asString(record.layer) ?? fallbackId;
   const node: Record<string, unknown> = {
-    '@id': `${base}/${encodeSegment(kind)}/${encodeSegment(id)}`,
+    '@id': nodeIri(kind, id, base),
     '@type': SCHEMA_TYPES[kind] ?? 'prov:Entity',
     'de:id': id,
     'de:kind': kind
@@ -163,6 +188,20 @@ function nodeFor(
   const notes = stringList(record.notes);
   if (notes.length > 0) node['de:notes'] = notes;
 
+  if (kind === 'relationship') {
+    if (typeof record.from === 'string') {
+      node['de:from'] = record.from;
+      const fromIri = entityIndex.get(record.from);
+      if (fromIri) node['de:fromEntity'] = { '@id': fromIri };
+    }
+    if (typeof record.to === 'string') {
+      node['de:to'] = record.to;
+      const toIri = entityIndex.get(record.to);
+      if (toIri) node['de:toEntity'] = { '@id': toIri };
+    }
+    if (typeof record.type === 'string') node['de:type'] = record.type;
+  }
+
   const date = asString(record.date);
   if (date) {
     node['de:date'] = date;
@@ -217,11 +256,12 @@ export function exportJsonLd(
     const url = asString(source.url);
     if (id && url) urlBySource.set(id, url);
   }
+  const entityIndex = entityNodeIndex(records, base);
 
   const graph: Record<string, unknown>[] = [];
   for (const [kind, list] of Object.entries(records)) {
     list.forEach((record, index) => {
-      graph.push(nodeFor(kind, record, base, urlBySource, `${kind}-${index + 1}`));
+      graph.push(nodeFor(kind, record, base, urlBySource, `${kind}-${index + 1}`, entityIndex));
     });
   }
 

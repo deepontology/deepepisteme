@@ -909,9 +909,13 @@ function formatFinding(f: Finding): string {
   return `${f.rule} ${where && !f.message.startsWith(where) ? where : ''}${f.message}`;
 }
 
-function reportFindings(command: string, findings: readonly Finding[]): boolean {
+function reportFindings(
+  command: string,
+  findings: readonly Finding[],
+  writeWarning: (line: string) => void = (line) => console.log(line)
+): boolean {
   const warnings = findings.filter((f) => f.severity !== 'error');
-  for (const f of warnings) console.log(`  ⚠ ${formatFinding(f)}`);
+  for (const f of warnings) writeWarning(`  ⚠ ${formatFinding(f)}`);
 
   const errors = findings.filter((f) => f.severity === 'error');
   if (errors.length > 0) {
@@ -2531,13 +2535,9 @@ async function runExport(
     console.error(`export: unknown kind "${opts.kind}"`);
     return 2;
   }
-  const parsed = loaded.engine.parse(loaded.raw, loaded.register);
-  const parseErrors = parsed.findings.filter((f) => f.severity === 'error');
-  if (parseErrors.length > 0) {
-    reportFindings('export', parseErrors);
-    return 1;
-  }
-  const resolved = loaded.engine.resolve(parsed.records, loaded.register);
+  const checked = loaded.engine.check(loaded.raw, loaded.register);
+  if (!reportFindings('export', checked.findings, console.error) || !checked.resolved) return 1;
+  const resolved = checked.resolved;
   const deploymentName = loaded.engine.deployment.name;
 
   if (opts.format === 'markdown') {

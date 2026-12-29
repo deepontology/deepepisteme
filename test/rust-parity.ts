@@ -3281,16 +3281,16 @@ function claimInputsOf(
 ): Array<{
   kind: string;
   id: string;
-  confidence: ConfidenceValue;
-  verification: VerificationValue;
+  confidence?: ConfidenceValue;
+  verification?: VerificationValue;
   basis?: BasisValue;
   evidence?: unknown[];
 }> {
   const out: Array<{
     kind: string;
     id: string;
-    confidence: ConfidenceValue;
-    verification: VerificationValue;
+    confidence?: ConfidenceValue;
+    verification?: VerificationValue;
     basis?: BasisValue;
     evidence?: unknown[];
   }> = [];
@@ -3305,15 +3305,17 @@ function claimInputsOf(
       if (typeof row.id !== 'string') continue;
       const confidence = row.confidence;
       const verification = row.verification;
-      if (typeof confidence !== 'string' || !confidences.has(confidence)) continue;
-      if (typeof verification !== 'string' || !verifications.has(verification)) continue;
+      // Mirror the engine's batch input. Lineage still contributes origins
+      // when the record lacks the pair needed to derive a basis.
       const basis = typeof row.basis === 'string' && bases.has(row.basis) ? (row.basis as BasisValue) : undefined;
       const evidence = evidenceInputOf(row);
       out.push({
         kind,
         id: row.id,
-        confidence: confidence as ConfidenceValue,
-        verification: verification as VerificationValue,
+        confidence: typeof confidence === 'string' && confidences.has(confidence)
+          ? (confidence as ConfidenceValue) : undefined,
+        verification: typeof verification === 'string' && verifications.has(verification)
+          ? (verification as VerificationValue) : undefined,
         ...(basis === undefined ? {} : { basis }),
         ...(evidence === undefined ? {} : { evidence })
       });
@@ -3507,7 +3509,7 @@ async function pipelineCases(): Promise<ParityCase[]> {
     const datedCount = datedInputsOf(CORPUS_ENGINE, LIVE.records).length;
     const claimCount = claimInputsOf(CORPUS_ENGINE, LIVE.records).length;
     console.log(
-      `  · live deeptunisia pipeline: ${liveRecordCount()} records, ${datedCount} dated projections, ${claimCount} derived-basis claims`
+      `  · live deeptunisia pipeline: ${liveRecordCount()} records, ${datedCount} dated projections, ${claimCount} claim inputs`
     );
     addPipelineCase(cases, {
       label: `live deeptunisia corpus (${liveRecordCount()} records)`,
@@ -3558,6 +3560,12 @@ async function pipelineCases(): Promise<ParityCase[]> {
   const wireRepublishedRaw: Record<string, unknown[]> = {
     source: [{ id: 's-wire', date: '2026-05-01' }],
     'wire-claim': [
+      {
+        id: 'wc-without-verification',
+        confidence: 'B',
+        sources: ['s-wire'],
+        evidence: [{ lineage: [{ publisher: 'Wire News Service' }] }]
+      },
       {
         id: 'wc-wire',
         confidence: 'B',

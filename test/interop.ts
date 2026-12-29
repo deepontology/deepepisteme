@@ -326,6 +326,151 @@ for (const [name, loaded] of Object.entries(datasets)) {
   assert('ruritania: JSON-LD event node carries startDate', !!event && event['schema:startDate'] === '2024-03-10');
 }
 
+{
+  const base = 'https://data.example/custom';
+  const jsonld = exportJsonLd(datasets.ruritania.resolved, {
+    baseUrl: `${base}/`,
+    datasetName: 'Ruritania'
+  });
+  const graph = jsonld['@graph'] as Record<string, unknown>[];
+  const nodeIds = new Set(graph.map((node) => node['@id']));
+  const expectedEdges = [
+    {
+      id: 'rel-varn-appoints-tell',
+      from: 'elena-varn',
+      to: 'marco-tell',
+      type: 'appointment',
+      source: 'herald-ruritania-2024-03-10',
+      sourceUrl: 'https://example.invalid/herald/2024-03-10/reshuffle'
+    },
+    {
+      id: 'rel-kern-alliance-varn',
+      from: 'sofia-kern',
+      to: 'elena-varn',
+      type: 'political-alliance',
+      source: 'herald-ruritania-2024-03-10',
+      sourceUrl: 'https://example.invalid/herald/2024-03-10/reshuffle'
+    },
+    {
+      id: 'rel-voss-advises-varn',
+      from: 'iren-voss',
+      to: 'elena-varn',
+      type: 'reported-influence',
+      source: 'valley-observer-2023-11-02',
+      sourceUrl: 'https://example.invalid/valley-observer/2023-11-02/rector'
+    },
+    {
+      id: 'rel-allegation-voss-contract',
+      from: 'iren-voss',
+      to: 'marco-tell',
+      type: 'allegation',
+      source: 'valley-observer-2023-11-02',
+      sourceUrl: 'https://example.invalid/valley-observer/2023-11-02/rector'
+    }
+  ];
+  const relationshipNodes = graph.filter(
+    (node) => typeof node['@id'] === 'string' && node['@id'].startsWith(`${base}/relationship/`)
+  );
+  assert(
+    'ruritania: JSON-LD exports all four relationship edges with preserved @type',
+    relationshipNodes.length === expectedEdges.length &&
+      relationshipNodes.every((node) => node['@type'] === 'de:Relationship'),
+    `${relationshipNodes.length} vs ${expectedEdges.length}`
+  );
+  for (const edge of expectedEdges) {
+    const rel = relationshipNodes.find((node) => node['@id'] === `${base}/relationship/${edge.id}`);
+    const fromIri = `${base}/person/${edge.from}`;
+    const toIri = `${base}/person/${edge.to}`;
+    const citations = rel?.['prov:wasDerivedFrom'];
+    const citation = Array.isArray(citations)
+      ? (citations.find(
+          (link) => (link as Record<string, unknown>)['@id'] === `${base}/source/${edge.source}`
+        ) as Record<string, unknown> | undefined)
+      : undefined;
+    const fromEntity = rel?.['de:fromEntity'] as Record<string, unknown> | undefined;
+    const toEntity = rel?.['de:toEntity'] as Record<string, unknown> | undefined;
+    assert(
+      `ruritania: JSON-LD relationship ${edge.id} carries endpoints, type, entity refs and citation`,
+      !!rel &&
+        rel['@type'] === 'de:Relationship' &&
+        rel['de:from'] === edge.from &&
+        rel['de:to'] === edge.to &&
+        rel['de:type'] === edge.type &&
+        fromEntity?.['@id'] === fromIri &&
+        toEntity?.['@id'] === toIri &&
+        nodeIds.has(fromIri) &&
+        nodeIds.has(toIri) &&
+        citation?.['@id'] === `${base}/source/${edge.source}` &&
+        citation?.['schema:url'] === edge.sourceUrl
+    );
+  }
+}
+
+{
+  const base = 'https://negative.example/base';
+  const records = {
+    source: [{ id: 'src-1', title: 'Source one', url: 'https://example.invalid/src-1' }],
+    person: [
+      { id: 'unique-person', name_en: 'Unique Person' },
+      { id: 'dup-within', name_en: 'First Twin' },
+      { id: 'dup-within', name_en: 'Second Twin' }
+    ],
+    institution: [{ id: 'ambiguous-org', name_en: 'Ambiguous Institution' }],
+    company: [{ id: 'ambiguous-org', name_en: 'Ambiguous Company' }],
+    relationship: [
+      { id: 'rel-missing', from: 'ghost-from', to: 'src-1', type: 'appointment', sources: ['src-1'] },
+      {
+        id: 'rel-ambiguous-cross',
+        from: 'ambiguous-org',
+        to: 'unique-person',
+        type: 'political-alliance',
+        sources: ['src-1']
+      },
+      {
+        id: 'rel-ambiguous-within',
+        from: 'unique-person',
+        to: 'dup-within',
+        type: 'reported-influence',
+        sources: ['src-1']
+      }
+    ]
+  };
+  const jsonld = exportJsonLd(records as unknown as ParsedDataset, { baseUrl: base });
+  const graph = jsonld['@graph'] as Record<string, unknown>[];
+  const relOf = (id: string): Record<string, unknown> | undefined =>
+    graph.find((node) => node['@id'] === `${base}/relationship/${id}`);
+  const missing = relOf('rel-missing');
+  assert(
+    'jsonld negative: unresolved and non-entity endpoints keep strings but omit entity refs',
+    !!missing &&
+      missing['de:from'] === 'ghost-from' &&
+      missing['de:to'] === 'src-1' &&
+      missing['de:type'] === 'appointment' &&
+      !('de:fromEntity' in missing) &&
+      !('de:toEntity' in missing)
+  );
+  const ambiguousCross = relOf('rel-ambiguous-cross');
+  assert(
+    'jsonld negative: cross-kind ambiguity omits only the ambiguous entity ref',
+    !!ambiguousCross &&
+      ambiguousCross['de:from'] === 'ambiguous-org' &&
+      ambiguousCross['de:to'] === 'unique-person' &&
+      !('de:fromEntity' in ambiguousCross) &&
+      (ambiguousCross['de:toEntity'] as Record<string, unknown> | undefined)?.['@id'] ===
+        `${base}/person/unique-person`
+  );
+  const ambiguousWithin = relOf('rel-ambiguous-within');
+  assert(
+    'jsonld negative: duplicate entity ids stay unresolved',
+    !!ambiguousWithin &&
+      ambiguousWithin['de:from'] === 'unique-person' &&
+      ambiguousWithin['de:to'] === 'dup-within' &&
+      (ambiguousWithin['de:fromEntity'] as Record<string, unknown> | undefined)?.['@id'] ===
+        `${base}/person/unique-person` &&
+      !('de:toEntity' in ambiguousWithin)
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // CSV / TSV
 // ---------------------------------------------------------------------------------------------
