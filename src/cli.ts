@@ -15,6 +15,7 @@
  *   deepepisteme release-tree <dir> [--release YYYY.MM] [--kinds a,b] [--out <treeDir>]
  *     [--dataset <file.json>] [--base-url <url>] [--force]
  *   deepepisteme release-verify <treeDir|releaseRoot>
+ *   deepepisteme schema <dir> [--format json-schema|ontology|shacl] [--out <path>] [--name "<Name>"]
  *
  * `<dir>` is a deployment directory: a `deployment.ts` that default-exports
  * a Deployment, and a `data/` folder with one YAML list per registered kind
@@ -97,7 +98,7 @@ import { buildSite } from './site/build.ts';
 import { startSiteServer } from './site/serve.ts';
 import { verifyReleaseTree } from './publish/verify.ts';
 import { compareReleaseIds, previousHashesFromTree } from './publish/publish.ts';
-import { writeDeploymentSchemas } from './ops/schema.ts';
+import { exportOntology, exportShacl, writeDeploymentSchemas } from './ops/schema.ts';
 import {
   exportBibtex,
   exportCslJson,
@@ -135,7 +136,7 @@ const USAGE = [
   '  deepepisteme release-verify <treeDir|releaseRoot>',
   '  deepepisteme agora discover <url-or-file>',
   '  deepepisteme agora propose <endpoint-or-dir> --key <keyFile> --intent <intent> --record <kind:id> --source <url-or-id> --reason <text> [--agent-client <name>] [--actor <human|agent>] [--evidence <text>] [--locator <text>] [--difficulty <bits>] [--manifest <url-or-file>] [--dry-run]',
-  '  deepepisteme schema <dir> [--out <schemasDir>] [--name "<Name>"]',
+  '  deepepisteme schema <dir> [--format json-schema|ontology|shacl] [--out <path>] [--name "<Name>"]',
   '  deepepisteme export <dir> --format <ftm|jsonld|csv|tsv|markdown|csl|bibtex> [--kind <kind>] [--out <path>]',
   '  deepepisteme import <dir> --format <ftm|csv|tsv|markdown|csl> --in <path> [--kind <kind>] [--out <contrib.yaml>] [--source <sourceId>]',
   '  deepepisteme mcp <dir>'
@@ -257,7 +258,8 @@ type ParsedArgs =
   | {
       command: 'schema';
       dir: string;
-      outDir: string;
+      format: 'json-schema' | 'ontology' | 'shacl';
+      out?: string;
       name?: string;
     }
   | {
@@ -799,14 +801,19 @@ function parseArgs(argv: readonly string[]): ParsedArgs | null {
   }
 
   if (command === 'schema') {
-    const flags = parseFlags(rest, new Set(['--out', '--name']), new Set());
+    const flags = parseFlags(rest, new Set(['--format', '--out', '--name']), new Set());
     if (!flags) return null;
-    const outDir = flags.values.get('--out') ?? join(dir, 'schemas');
+    const formatText = flags.values.get('--format') ?? 'json-schema';
+    if (formatText !== 'json-schema' && formatText !== 'ontology' && formatText !== 'shacl') {
+      return null;
+    }
+    const out = flags.values.get('--out');
     const name = flags.values.get('--name');
     return {
       command: 'schema',
       dir,
-      outDir,
+      format: formatText,
+      ...(out !== undefined ? { out } : {}),
       ...(name !== undefined ? { name } : {})
     };
   }
@@ -2451,7 +2458,11 @@ async function main(): Promise<number> {
         ...(parsed.markdownFile !== undefined ? { markdownFile: parsed.markdownFile } : {})
       });
     case 'schema':
-      return runSchema(parsed.dir, parsed.outDir, parsed.name);
+      return runSchema(parsed.dir, {
+        format: parsed.format,
+        ...(parsed.out !== undefined ? { out: parsed.out } : {}),
+        ...(parsed.name !== undefined ? { name: parsed.name } : {})
+      });
     case 'export':
       return runExport(parsed.dir, {
         format: parsed.format,
@@ -2471,10 +2482,37 @@ async function main(): Promise<number> {
   }
 }
 
-async function runSchema(dir: string, outDir: string, name?: string): Promise<number> {
+async function runSchema(
+  dir: string,
+  opts: { format: 'json-schema' | 'ontology' | 'shacl'; out?: string; name?: string }
+): Promise<number> {
   const loaded = await tryLoadDeployment(dir, 'schema');
   if (!loaded) return 2;
-  const result = writeDeploymentSchemas(loaded.engine, outDir, name !== undefined ? { deploymentName: name } : undefined);
+
+  if (opts.format === 'ontology' || opts.format === 'shacl') {
+    const payload =
+      opts.format === 'ontology' ? exportOntology(loaded.engine) : exportShacl(loaded.engine);
+    const output = JSON.stringify(payload, null, 2) + '\n';
+    if (opts.out !== undefined) {
+      const target = resolve(opts.out);
+      const filePath = isExistingDirectory(target)
+        ? join(target, opts.format === 'ontology' ? 'ontology.json' : 'shacl.json')
+        : target;
+      mkdirSync(dirname(filePath), { recursive: true });
+      writeFileSync(filePath, output, 'utf8');
+      console.log(`  ✓ wrote ${opts.format} contract to ${filePath}`);
+    } else {
+      process.stdout.write(output);
+    }
+    return 0;
+  }
+
+  const outDir = opts.out ?? join(dir, 'schemas');
+  const result = writeDeploymentSchemas(
+    loaded.engine,
+    outDir,
+    opts.name !== undefined ? { deploymentName: opts.name } : undefined
+  );
   console.log(`  ✓ wrote ${result.kindCount} JSON Schemas (+ index.json) to ${result.outDir}`);
   return 0;
 }
