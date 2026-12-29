@@ -1,10 +1,12 @@
 /**
  * test/mcp.ts: the MCP stdio JSON-RPC server.
  *
- * Every MCP method and all six tools run against examples/ruritania. The one
+ * Every MCP method and all seven tools run against examples/ruritania. The one
  * write tool, propose_candidate, runs against a temp copy so the example
  * deployment is never dirtied. Security rejections (path traversal and
- * verification: verified) and newline-delimited stdio framing are checked too.
+ * verification: verified), cache reuse and reload, progressive disclosure,
+ * ranking/pagination, response budgets, and newline-delimited stdio framing
+ * are checked too.
  */
 
 import { PassThrough } from 'node:stream';
@@ -79,6 +81,77 @@ function makeTempCopy(tempDirs: string[]): string {
   return copy;
 }
 
+interface ResolveProbeGlobal {
+  __deepepistemeMcpProbeResolve?: number;
+}
+
+const PROBE_RECORDS = [
+  '- id: alpha',
+  '  title: "Exact identifier"',
+  '  summary: "Body text"',
+  '  start: "2024-01-01"',
+  '- id: alpha-title',
+  '  title: "Alpha in title"',
+  '  summary: "Body text"',
+  '  start: "2024-01-02"',
+  '- id: a-summary',
+  '  title: "No"',
+  '  summary: "alpha in summary"',
+  '  start: "2024-01-03"',
+  '- id: z-summary',
+  '  title: "No"',
+  '  summary: "alpha in summary"',
+  '  start: "2024-01-04"',
+  ''
+].join('\n');
+
+function makeInstrumentedCopy(tempDirs: string[]): { dir: string; probePath: string } {
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-mcp-probe-'));
+  tempDirs.push(work);
+  const copy = join(work, 'ruritania');
+  cpSync(EXAMPLE, copy, { recursive: true });
+  const zodUrl = pathToFileURL(join(ROOT, 'node_modules', 'zod', 'index.js')).href;
+  const engineUrl = pathToFileURL(join(ROOT, 'src', 'engine.ts')).href;
+  const ruritaniaUrl = pathToFileURL(join(ROOT, 'examples', 'ruritania', 'deployment.ts')).href;
+  const deploymentSource = `import { z } from ${JSON.stringify(zodUrl)};
+import type { KindDefinition } from ${JSON.stringify(engineUrl)};
+import { ruritania } from ${JSON.stringify(ruritaniaUrl)};
+
+const state = globalThis as unknown as { __deepepistemeMcpProbeResolve?: number };
+const probeKind: KindDefinition = {
+  kind: 'probe',
+  file: 'probe.yaml',
+  schema: z.strictObject({
+    id: z.string(),
+    start: z.string().optional(),
+    title: z.string().optional(),
+    summary: z.string().optional()
+  }),
+  bearsClaims: false,
+  layer: 'deployment',
+  dated: {
+    settled: false,
+    spec(record) {
+      if (record.id === 'alpha') {
+        state.__deepepistemeMcpProbeResolve = (state.__deepepistemeMcpProbeResolve ?? 0) + 1;
+      }
+      return { start: typeof record.start === 'string' ? record.start : undefined };
+    }
+  }
+};
+
+export default { ...ruritania, extraKinds: [probeKind] };
+`;
+  writeFileSync(join(copy, 'deployment.ts'), deploymentSource);
+  const probePath = join(copy, 'data', 'probe.yaml');
+  writeFileSync(probePath, PROBE_RECORDS);
+  return { dir: copy, probePath };
+}
+
+function probeResolveCount(): number {
+  return (globalThis as ResolveProbeGlobal).__deepepistemeMcpProbeResolve ?? 0;
+}
+
 async function main(): Promise<void> {
   const tempDirs: string[] = [];
   const hadExampleContrib = existsSync(join(EXAMPLE, 'data', 'contrib'));
@@ -149,14 +222,14 @@ async function main(): Promise<void> {
       ?.tools ?? []);
     const toolNames = tools.map((tool) => tool.name).sort().join(',');
     assert(
-      'tools/list exposes all six tools',
+      'tools/list exposes all seven tools',
       toolNames ===
-        'claim_slots,corpus_check,corpus_search,corpus_summary,propose_candidate,record_get',
+        'claim_slots,corpus_check,corpus_reload,corpus_search,corpus_summary,propose_candidate,record_get',
       toolNames
     );
     assert(
       'every tool has an object JSON Schema inputSchema',
-      tools.length === 6 && tools.every((tool) => tool.inputSchema?.type === 'object')
+      tools.length === 7 && tools.every((tool) => tool.inputSchema?.type === 'object')
     );
 
     // unknown method
@@ -261,6 +334,11 @@ async function main(): Promise<void> {
         search.results.some((result) => result.id === 'ev-transport-concession-2024'),
       JSON.stringify(search)
     );
+    assert(
+      'tool responses are compact JSON',
+      !searchCall.text.includes('\n') && !searchCall.text.includes('": "'),
+      searchCall.text.slice(0, 120)
+    );
     const filteredSearch = await callTool(handler, 'corpus_search', {
       query: 'concession',
       kind: 'event',
@@ -327,6 +405,225 @@ async function main(): Promise<void> {
       id: 'ev-does-not-exist'
     });
     assert('record_get rejects a missing record', missingRecord.isError === true, missingRecord.text);
+
+    // record_get progressive disclosure: includeSources and fields
+    const defaultSource = (eventRecord.sources ?? [])[0] as Record<string, unknown> | undefined;
+    assert(
+      'record_get returns compact source stubs by default',
+      defaultSource !== undefined &&
+        Object.keys(defaultSource).sort().join(',') === 'id,tier,title',
+      JSON.stringify(defaultSource)
+    );
+    const fullSourceCall = await callTool(handler, 'record_get', {
+      kind: 'event',
+      id: 'ev-cabinet-reshuffle-2024',
+      includeSources: true
+    });
+    const fullSourcePayload = fullSourceCall.payload as {
+      sources?: Array<Record<string, unknown>>;
+    };
+    const fullSource = fullSourcePayload.sources?.[0];
+    assert(
+      'record_get includeSources true returns full source records',
+      fullSource !== undefined &&
+        typeof fullSource.url === 'string' &&
+        typeof fullSource.publisher === 'string' &&
+        Object.keys(fullSource).length > 3,
+      JSON.stringify(fullSource)
+    );
+    const projectedCall = await callTool(handler, 'record_get', {
+      kind: 'event',
+      id: 'ev-cabinet-reshuffle-2024',
+      fields: ['title_en']
+    });
+    const projected = projectedCall.payload as {
+      kind?: string;
+      id?: string;
+      record?: Record<string, unknown>;
+    };
+    const projectedKeys = Object.keys(projected.record ?? {}).sort().join(',');
+    assert(
+      'record_get fields projects record fields while preserving id and kind',
+      projected.kind === 'event' &&
+        projected.id === 'ev-cabinet-reshuffle-2024' &&
+        projectedKeys === 'id,title_en' &&
+        projected.record?.title_en === 'Cabinet reshuffle at the Ministry of Infrastructure',
+      `${projected.kind}/${projected.id}: ${projectedKeys}`
+    );
+
+    // instrumented temp deployment: resolve caching, reload, ranking, pagination
+    (globalThis as ResolveProbeGlobal).__deepepistemeMcpProbeResolve = 0;
+    const instrumented = makeInstrumentedCopy(tempDirs);
+    const cacheHandler = createMcpHandler(instrumented.dir);
+    const rankedCall = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha',
+      kind: 'probe'
+    });
+    const ranked = rankedCall.payload as {
+      totalMatched?: number;
+      results?: Array<{ id?: string }>;
+      offset?: number;
+      limit?: number;
+      hasMore?: boolean;
+    };
+    assert(
+      'corpus_search ranks exact id > title > summary with deterministic kind:id tie-break',
+      ranked.results?.map((entry) => entry.id).join(',') ===
+        'alpha,alpha-title,a-summary,z-summary',
+      JSON.stringify(ranked.results?.map((entry) => entry.id))
+    );
+    assert(
+      'corpus_search returns totalMatched, offset, limit, and hasMore',
+      ranked.totalMatched === 4 &&
+        ranked.offset === 0 &&
+        typeof ranked.limit === 'number' &&
+        ranked.hasMore === false,
+      JSON.stringify({ totalMatched: ranked.totalMatched, offset: ranked.offset, limit: ranked.limit, hasMore: ranked.hasMore })
+    );
+    const pageOne = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha',
+      kind: 'probe',
+      limit: 2,
+      offset: 0
+    });
+    const pageTwo = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha',
+      kind: 'probe',
+      limit: 2,
+      offset: 2
+    });
+    const pastEnd = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha',
+      kind: 'probe',
+      limit: 2,
+      offset: 10
+    });
+    const pageOnePayload = pageOne.payload as {
+      results?: Array<{ id?: string }>;
+      count?: number;
+      totalMatched?: number;
+      hasMore?: boolean;
+      offset?: number;
+      limit?: number;
+    };
+    const pageTwoPayload = pageTwo.payload as {
+      results?: Array<{ id?: string }>;
+      count?: number;
+      hasMore?: boolean;
+    };
+    const pastEndPayload = pastEnd.payload as {
+      results?: Array<{ id?: string }>;
+      hasMore?: boolean;
+    };
+    assert(
+      'corpus_search offset paginates deterministically and reports hasMore',
+      pageOnePayload.results?.map((entry) => entry.id).join(',') === 'alpha,alpha-title' &&
+        pageOnePayload.count === 2 &&
+        pageOnePayload.totalMatched === 4 &&
+        pageOnePayload.offset === 0 &&
+        pageOnePayload.limit === 2 &&
+        pageOnePayload.hasMore === true &&
+        pageTwoPayload.results?.map((entry) => entry.id).join(',') === 'a-summary,z-summary' &&
+        pageTwoPayload.count === 2 &&
+        pageTwoPayload.hasMore === false &&
+        (pastEndPayload.results?.length ?? -1) === 0 &&
+        pastEndPayload.hasMore === false,
+      JSON.stringify({ one: pageOnePayload, two: pageTwoPayload, past: pastEndPayload })
+    );
+    await callTool(cacheHandler, 'record_get', { kind: 'probe', id: 'alpha' });
+    await callTool(cacheHandler, 'corpus_search', { query: 'alpha', kind: 'probe', offset: 1 });
+    await cacheHandler.handleRequest({ jsonrpc: '2.0', id: nextId++, method: 'resources/list' });
+    assert(
+      'resolve() runs once across sequential search, record_get, and listResources calls',
+      probeResolveCount() === 1,
+      String(probeResolveCount())
+    );
+    const reloadCall = await callTool(cacheHandler, 'corpus_reload', {});
+    const reloadPayload = reloadCall.payload as {
+      reloaded?: boolean;
+      counts?: Record<string, number>;
+      datasetHash?: string;
+    };
+    assert(
+      'corpus_reload refreshes the cache once and returns updated summary counts and hash',
+      probeResolveCount() === 2 &&
+        reloadPayload.reloaded === true &&
+        reloadPayload.counts?.probe === 4 &&
+        typeof reloadPayload.datasetHash === 'string' &&
+        /^[0-9a-f]{64}$/.test(reloadPayload.datasetHash),
+      JSON.stringify({ count: probeResolveCount(), payload: reloadPayload })
+    );
+    writeFileSync(
+      instrumented.probePath,
+      `${PROBE_RECORDS}- id: alpha-new\n  title: "Fresh after reload"\n  summary: "alpha-new"\n  start: "2024-01-05"\n`
+    );
+    const staleSearch = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha-new',
+      kind: 'probe'
+    });
+    await callTool(cacheHandler, 'corpus_reload', {});
+    const refreshedSearch = await callTool(cacheHandler, 'corpus_search', {
+      query: 'alpha-new',
+      kind: 'probe'
+    });
+    assert(
+      'cached corpus stays stable until corpus_reload then reflects new data',
+      ((staleSearch.payload as { totalMatched?: number }).totalMatched ?? -1) === 0 &&
+        ((refreshedSearch.payload as { totalMatched?: number }).totalMatched ?? -1) === 1 &&
+        probeResolveCount() === 3,
+      JSON.stringify({
+        stale: staleSearch.payload,
+        refreshed: refreshedSearch.payload,
+        count: probeResolveCount()
+      })
+    );
+
+    // response budget truncation
+    const budgetHandler = createMcpHandler(EXAMPLE, { maxResponseChars: 500 });
+    const budgetedSearch = await callTool(budgetHandler, 'corpus_search', {
+      query: 'concession',
+      limit: 25
+    });
+    const budgetedSearchPayload = budgetedSearch.payload as {
+      truncated?: boolean;
+      guidance?: string;
+      results?: unknown[];
+      count?: number;
+    };
+    const budgetedSearchAgain = await callTool(budgetHandler, 'corpus_search', {
+      query: 'concession',
+      limit: 25
+    });
+    const budgetedRecord = await callTool(budgetHandler, 'record_get', {
+      kind: 'event',
+      id: 'ev-cabinet-reshuffle-2024',
+      includeSources: true
+    });
+    const budgetedRecordPayload = budgetedRecord.payload as {
+      truncated?: boolean;
+      guidance?: string;
+      record?: Record<string, unknown>;
+    };
+    assert(
+      'corpus_search enforces maxResponseChars with valid JSON and truncated metadata',
+      budgetedSearch.text.length <= 500 &&
+        !budgetedSearch.isError &&
+        budgetedSearchPayload.truncated === true &&
+        typeof budgetedSearchPayload.guidance === 'string' &&
+        /narrow|reduce|limit|fields/i.test(budgetedSearchPayload.guidance) &&
+        budgetedSearch.text === budgetedSearchAgain.text &&
+        (budgetedSearchPayload.results?.length ?? 1) < 25,
+      `${budgetedSearch.text.length}: ${budgetedSearch.text.slice(0, 200)}`
+    );
+    assert(
+      'record_get enforces maxResponseChars with valid JSON and truncated metadata',
+      budgetedRecord.text.length <= 500 &&
+        !budgetedRecord.isError &&
+        budgetedRecordPayload.truncated === true &&
+        typeof budgetedRecordPayload.guidance === 'string' &&
+        /narrow|reduce|limit|fields|includeSources/i.test(budgetedRecordPayload.guidance),
+      `${budgetedRecord.text.length}: ${budgetedRecord.text.slice(0, 200)}`
+    );
 
     // claim_slots
     const slotsCall = await callTool(handler, 'claim_slots', {

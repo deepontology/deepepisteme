@@ -25,6 +25,7 @@ const DEFAULT_SERVER_NAME = 'deepepisteme';
 const DEFAULT_SERVER_VERSION = '1.0.0';
 const DEFAULT_SEARCH_LIMIT = 25;
 const MAX_SEARCH_LIMIT = 100;
+const DEFAULT_MAX_RESPONSE_CHARS = 24000;
 const SEARCH_FIELDS: readonly string[] = [
   'id',
   'title',
@@ -35,6 +36,8 @@ const SEARCH_FIELDS: readonly string[] = [
   'description',
   'excerpt'
 ];
+const SEARCH_TITLE_FIELDS: readonly string[] = ['title', 'name', 'name_en'];
+const SEARCH_SUMMARY_FIELDS: readonly string[] = ['summary', 'notes', 'description', 'excerpt'];
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -59,6 +62,7 @@ export interface JsonRpcResponse {
 export interface McpHandlerOptions {
   serverName?: string;
   serverVersion?: string;
+  maxResponseChars?: number;
 }
 
 export interface McpHandler {
@@ -70,6 +74,7 @@ export interface McpStdioOptions {
   output?: Writable;
   serverName?: string;
   serverVersion?: string;
+  maxResponseChars?: number;
 }
 
 export interface McpToolDefinition {
@@ -113,7 +118,7 @@ function toolTextResult(text: string, isError = false): Record<string, unknown> 
 }
 
 function toolSuccessResult(value: unknown): Record<string, unknown> {
-  return toolTextResult(JSON.stringify(value, null, 2));
+  return toolTextResult(JSON.stringify(value));
 }
 
 function toolErrorResult(message: string): Record<string, unknown> {
@@ -150,6 +155,33 @@ function optionalPositiveInteger(args: Record<string, unknown>, field: string): 
     throw new ToolError(`argument "${field}" must be a positive integer when present`);
   }
   return value;
+}
+
+function optionalNonNegativeInteger(args: Record<string, unknown>, field: string): number | undefined {
+  const value = args[field];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new ToolError(`argument "${field}" must be a non-negative integer when present`);
+  }
+  return value;
+}
+
+function optionalBoolean(args: Record<string, unknown>, field: string): boolean | undefined {
+  const value = args[field];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'boolean') {
+    throw new ToolError(`argument "${field}" must be a boolean when present`);
+  }
+  return value;
+}
+
+function optionalStringArray(args: Record<string, unknown>, field: string): string[] | undefined {
+  const value = args[field];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.length === 0)) {
+    throw new ToolError(`argument "${field}" must be an array of non-empty strings when present`);
+  }
+  return [...new Set(value as string[])];
 }
 
 export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
@@ -190,9 +222,19 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
     }
   },
   {
+    name: 'corpus_reload',
+    description:
+      'Clear and refresh the cached corpus (reload deployment data, then parse and resolve it) and return the updated summary counts and dataset hash.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
+    }
+  },
+  {
     name: 'corpus_search',
     description:
-      'Search parsed records across all kinds or one kind by case-insensitive substring match on id, title, name, name_en, summary, notes, description, and excerpt. Optionally filter by confidence or basis and limit results.',
+      'Search parsed records across all kinds or one kind by case-insensitive substring match on id, title, name, name_en, summary, notes, description, and excerpt. Results are ranked deterministically (exact id match > title/name/name_en match > summary/notes/description/excerpt match, ties by kind:id) and support offset pagination. Optionally filter by confidence or basis and limit results.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -219,6 +261,11 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
           minimum: 1,
           maximum: MAX_SEARCH_LIMIT,
           description: 'Maximum number of results to return (default 25, max 100).'
+        },
+        offset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Number of ranked matches to skip before returning results (default 0).'
         }
       },
       required: ['query'],
@@ -228,7 +275,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
   {
     name: 'record_get',
     description:
-      'Fetch one record by kind and id with its resolved basis and interval (when present) and its linked source records.',
+      'Fetch one record by kind and id with its resolved basis and interval (when present) and its linked source records. Returns compact source stubs by default; set includeSources to true for full source records, and optionally project record fields with fields.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -239,6 +286,17 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = Object.freeze([
         id: {
           type: 'string',
           description: 'Record id.'
+        },
+        includeSources: {
+          type: 'boolean',
+          description:
+            'Return full cited source objects when true; when false or omitted return compact { id, tier, title } stubs.'
+        },
+        fields: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description:
+            'Project only these top-level record fields. id and kind are always preserved.'
         }
       },
       required: ['kind', 'id'],
@@ -336,12 +394,42 @@ function assembleDataset(
   return dataset;
 }
 
-function summaryFor(loaded: LoadedDeployment): Record<string, unknown> {
-  const engine = loaded.engine;
-  const checked = engine.check(loaded.raw, loaded.register);
-  const records = checked.resolved
-    ? checked.resolved.records
-    : engine.parse(loaded.raw, loaded.register).records;
+interface CorpusCache {
+  loaded: LoadedDeployment;
+  parsed: { records: ParsedDataset; findings: Finding[] };
+  resolved: ResolvedDataset;
+  check?: { ok: boolean; findings: Finding[]; resolved?: ResolvedDataset };
+}
+
+function buildCorpusCache(loaded: LoadedDeployment): CorpusCache {
+  const parsed = loaded.engine.parse(loaded.raw, loaded.register);
+  const resolved = loaded.engine.resolve(parsed.records, loaded.register);
+  return { loaded, parsed, resolved };
+}
+
+function checkCache(cache: CorpusCache): { ok: boolean; findings: Finding[]; resolved?: ResolvedDataset } {
+  if (cache.check !== undefined) return cache.check;
+  if (cache.parsed.findings.some((finding) => finding.severity === 'error')) {
+    cache.check = { ok: false, findings: cache.parsed.findings };
+    return cache.check;
+  }
+  const findings = [
+    ...cache.parsed.findings,
+    ...cache.resolved.findings,
+    ...cache.loaded.engine.validate(cache.resolved)
+  ];
+  cache.check = {
+    ok: !findings.some((finding) => finding.severity === 'error'),
+    findings,
+    resolved: cache.resolved
+  };
+  return cache.check;
+}
+
+function summaryFor(cache: CorpusCache): Record<string, unknown> {
+  const engine = cache.loaded.engine;
+  const checked = checkCache(cache);
+  const records = checked.resolved ? checked.resolved.records : cache.parsed.records;
   const dataset = assembleDataset(engine, records, checked.resolved);
   const meta = dataset.meta as { counts: Record<string, number>; datasetHash: string };
   const totalRecords = Object.values(meta.counts).reduce((sum, count) => sum + count, 0);
@@ -359,16 +447,7 @@ function summaryFor(loaded: LoadedDeployment): Record<string, unknown> {
   };
 }
 
-function resolveDataset(loaded: LoadedDeployment): {
-  records: ParsedDataset;
-  resolved: ResolvedDataset;
-} {
-  const parsed = loaded.engine.parse(loaded.raw, loaded.register);
-  const resolved = loaded.engine.resolve(parsed.records, loaded.register);
-  return { records: resolved.records, resolved };
-}
-
-function checkCorpus(loaded: LoadedDeployment, args: Record<string, unknown>): Record<string, unknown> {
+function checkCorpus(cache: CorpusCache, args: Record<string, unknown>): Record<string, unknown> {
   const severity = optionalString(args, 'severity');
   if (severity !== undefined && severity !== 'error' && severity !== 'warning') {
     throw new ToolError('argument "severity" must be "error" or "warning"');
@@ -379,7 +458,7 @@ function checkCorpus(loaded: LoadedDeployment, args: Record<string, unknown>): R
   }
   const limit = optionalPositiveInteger(args, 'limit');
 
-  const checked = loaded.engine.check(loaded.raw, loaded.register);
+  const checked = checkCache(cache);
   const errorCount = checked.findings.filter((finding) => finding.severity === 'error').length;
   const warningCount = checked.findings.filter((finding) => finding.severity === 'warning').length;
   let findings: Finding[] = [...checked.findings];
@@ -425,7 +504,18 @@ function firstString(record: Record<string, unknown>, fields: readonly string[])
   return null;
 }
 
-function searchCorpus(loaded: LoadedDeployment, args: Record<string, unknown>): Record<string, unknown> {
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function searchRank(id: string, needle: string, matchedFields: readonly string[]): number {
+  if (id.toLowerCase() === needle) return 0;
+  if (matchedFields.some((field) => SEARCH_TITLE_FIELDS.includes(field))) return 1;
+  if (matchedFields.some((field) => SEARCH_SUMMARY_FIELDS.includes(field))) return 2;
+  return 1;
+}
+
+function searchCorpus(cache: CorpusCache, args: Record<string, unknown>): Record<string, unknown> {
   const query = requireString(args, 'query');
   const needle = query.toLowerCase();
   const kind = optionalString(args, 'kind');
@@ -442,13 +532,15 @@ function searchCorpus(loaded: LoadedDeployment, args: Record<string, unknown>): 
   }
   const requestedLimit = optionalPositiveInteger(args, 'limit');
   const limit = Math.min(requestedLimit ?? DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT);
+  const offset = optionalNonNegativeInteger(args, 'offset') ?? 0;
 
-  if (kind !== undefined && !loaded.engine.kinds.has(kind)) {
+  if (kind !== undefined && !cache.loaded.engine.kinds.has(kind)) {
     throw new ToolError(`unknown kind "${kind}"`);
   }
-  const { records, resolved } = resolveDataset(loaded);
-  const kinds = kind !== undefined ? [kind] : [...loaded.engine.kinds.keys()];
-  const matches: Record<string, unknown>[] = [];
+  const records = cache.resolved.records;
+  const resolved = cache.resolved;
+  const kinds = kind !== undefined ? [kind] : [...cache.loaded.engine.kinds.keys()];
+  const matches: Array<{ tier: number; sortKey: string; result: Record<string, unknown> }> = [];
 
   for (const currentKind of kinds) {
     for (const entry of records[currentKind] ?? []) {
@@ -465,24 +557,35 @@ function searchCorpus(loaded: LoadedDeployment, args: Record<string, unknown>): 
       if (confidence !== undefined && entryConfidence !== confidence) continue;
       if (basisFilter !== undefined && basis !== basisFilter) continue;
       matches.push({
-        kind: currentKind,
-        id,
-        title: firstString(record, ['title', 'title_en', 'name', 'name_en']),
-        summary: firstString(record, ['summary', 'description', 'excerpt', 'notes']),
-        confidence: entryConfidence,
-        verification,
-        basis,
-        matchedFields
+        tier: searchRank(id, needle, matchedFields),
+        sortKey: key,
+        result: {
+          kind: currentKind,
+          id,
+          title: firstString(record, ['title', 'title_en', 'name', 'name_en']),
+          summary: firstString(record, ['summary', 'description', 'excerpt', 'notes']),
+          confidence: entryConfidence,
+          verification,
+          basis,
+          matchedFields
+        }
       });
     }
   }
 
+  matches.sort((a, b) => a.tier - b.tier || compareText(a.sortKey, b.sortKey));
+  const totalMatched = matches.length;
+  const page = matches.slice(offset, offset + limit).map((entry) => entry.result);
   return {
     query,
     kind: kind ?? null,
-    total: matches.length,
-    count: Math.min(matches.length, limit),
-    results: matches.slice(0, limit)
+    offset,
+    limit,
+    total: totalMatched,
+    totalMatched,
+    count: page.length,
+    hasMore: offset + page.length < totalMatched,
+    results: page
   };
 }
 
@@ -496,9 +599,41 @@ function findRecord(
   return entry as unknown as Record<string, unknown>;
 }
 
-function recordDetails(loaded: LoadedDeployment, kind: string, id: string): Record<string, unknown> {
-  if (!loaded.engine.kinds.has(kind)) throw new ToolError(`unknown kind "${kind}"`);
-  const { records, resolved } = resolveDataset(loaded);
+function projectRecordFields(
+  record: Record<string, unknown>,
+  fields: readonly string[] | undefined
+): Record<string, unknown> {
+  if (fields === undefined) return record;
+  const wanted = new Set(fields);
+  wanted.add('id');
+  wanted.add('kind');
+  const projected: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (wanted.has(key)) projected[key] = value;
+  }
+  if (!Object.prototype.hasOwnProperty.call(projected, 'id') && record.id !== undefined) {
+    projected.id = record.id;
+  }
+  return projected;
+}
+
+function sourceStub(source: Record<string, unknown>, fallbackId: string): Record<string, unknown> {
+  return {
+    id: typeof source.id === 'string' ? source.id : fallbackId,
+    tier: source.tier ?? null,
+    title: typeof source.title === 'string' ? source.title : null
+  };
+}
+
+function recordDetails(
+  cache: CorpusCache,
+  kind: string,
+  id: string,
+  options: { includeSources?: boolean; fields?: string[] } = {}
+): Record<string, unknown> {
+  if (!cache.loaded.engine.kinds.has(kind)) throw new ToolError(`unknown kind "${kind}"`);
+  const records = cache.resolved.records;
+  const resolved = cache.resolved;
   const record = findRecord(records, kind, id);
   const key = `${kind}:${id}`;
   const basis = resolved.basis.get(key);
@@ -509,27 +644,28 @@ function recordDetails(loaded: LoadedDeployment, kind: string, id: string): Reco
   for (const source of sourceRecords) {
     if (typeof source.id === 'string') byId.set(source.id, source);
   }
+  const includeSources = options.includeSources ?? false;
   const sources: Record<string, unknown>[] = [];
   for (const sourceId of rawSources) {
     if (typeof sourceId !== 'string') continue;
     const source = byId.get(sourceId);
-    if (source !== undefined) sources.push(source);
+    if (source === undefined) continue;
+    sources.push(includeSources ? source : sourceStub(source, sourceId));
   }
   return {
     kind,
     id,
-    record,
+    record: projectRecordFields(record, options.fields),
     basis: basis ?? null,
     interval: interval ?? null,
     sources
   };
 }
 
-function slotsFor(loaded: LoadedDeployment, kind: string, id: string): Record<string, unknown> {
-  if (!loaded.engine.kinds.has(kind)) throw new ToolError(`unknown kind "${kind}"`);
-  const parsed = loaded.engine.parse(loaded.raw, loaded.register);
-  const record = findRecord(parsed.records, kind, id);
-  const slots = loaded.engine.slots(kind, record);
+function slotsFor(cache: CorpusCache, kind: string, id: string): Record<string, unknown> {
+  if (!cache.loaded.engine.kinds.has(kind)) throw new ToolError(`unknown kind "${kind}"`);
+  const record = findRecord(cache.parsed.records, kind, id);
+  const slots = cache.loaded.engine.slots(kind, record);
   return {
     kind,
     id,
@@ -677,27 +813,233 @@ function proposeCandidate(
   };
 }
 
-function callTool(
-  loaded: LoadedDeployment,
-  rootDir: string,
+interface ToolContext {
+  rootDir: string;
+  getCache(): Promise<CorpusCache>;
+  reload(): Promise<CorpusCache>;
+}
+
+async function callTool(
+  context: ToolContext,
   name: string,
   args: Record<string, unknown>
-): unknown {
+): Promise<unknown> {
   switch (name) {
     case 'corpus_summary':
-      return summaryFor(loaded);
+      return summaryFor(await context.getCache());
     case 'corpus_check':
-      return checkCorpus(loaded, args);
+      return checkCorpus(await context.getCache(), args);
+    case 'corpus_reload': {
+      const refreshed = await context.reload();
+      return { reloaded: true, ...summaryFor(refreshed) };
+    }
     case 'corpus_search':
-      return searchCorpus(loaded, args);
-    case 'record_get':
-      return recordDetails(loaded, requireString(args, 'kind'), requireString(args, 'id'));
+      return searchCorpus(await context.getCache(), args);
+    case 'record_get': {
+      const kind = requireString(args, 'kind');
+      const id = requireString(args, 'id');
+      const includeSources = optionalBoolean(args, 'includeSources');
+      const fields = optionalStringArray(args, 'fields');
+      return recordDetails(await context.getCache(), kind, id, {
+        ...(includeSources !== undefined ? { includeSources } : {}),
+        ...(fields !== undefined ? { fields } : {})
+      });
+    }
     case 'claim_slots':
-      return slotsFor(loaded, requireString(args, 'kind'), requireString(args, 'id'));
+      return slotsFor(
+        await context.getCache(),
+        requireString(args, 'kind'),
+        requireString(args, 'id')
+      );
     case 'propose_candidate':
-      return proposeCandidate(loaded, rootDir, args);
+      return proposeCandidate((await context.getCache()).loaded, context.rootDir, args);
     default:
       throw new ToolError(`unknown tool "${name}"`);
+  }
+}
+
+function jsonChars(value: unknown): number {
+  return JSON.stringify(value).length;
+}
+
+function addTruncation(
+  payload: Record<string, unknown>,
+  budget: number,
+  guidance: string
+): Record<string, unknown> | undefined {
+  const variants = [
+    guidance,
+    'Response exceeded maxResponseChars; narrow the query or reduce fields/limit.',
+    'Narrow the query or reduce limit/fields.',
+    'Narrow query.'
+  ];
+  const seen = new Set<string>();
+  for (const text of variants) {
+    if (seen.has(text)) continue;
+    seen.add(text);
+    const candidate = { ...payload, truncated: true, guidance: text };
+    if (jsonChars(candidate) <= budget) return candidate;
+  }
+  return undefined;
+}
+
+function minimalTruncated(budget: number): Record<string, unknown> {
+  const withGuidance = { truncated: true, guidance: 'Narrow query.' };
+  if (jsonChars(withGuidance) <= budget) return withGuidance;
+  const tiny = { truncated: true };
+  if (jsonChars(tiny) <= budget) return tiny;
+  return {};
+}
+
+function boundGenericObject(
+  payload: Record<string, unknown>,
+  budget: number,
+  guidance: string
+): Record<string, unknown> {
+  if (jsonChars(payload) <= budget) return payload;
+  const working: Record<string, unknown> = { ...payload };
+  const keys = Object.keys(working);
+  for (let i = keys.length - 1; i >= 0; i--) {
+    delete working[keys[i]!];
+    const bounded = addTruncation(working, budget, guidance);
+    if (bounded !== undefined) return bounded;
+  }
+  return minimalTruncated(budget);
+}
+
+function boundArrayResponse(
+  payload: Record<string, unknown>,
+  arrayKey: string,
+  countKey: string | undefined,
+  budget: number,
+  guidance: string
+): Record<string, unknown> {
+  const original = payload[arrayKey];
+  if (!Array.isArray(original)) return boundGenericObject(payload, budget, guidance);
+  for (let n = original.length - 1; n >= 0; n--) {
+    const candidate: Record<string, unknown> = { ...payload, [arrayKey]: original.slice(0, n) };
+    if (countKey !== undefined) candidate[countKey] = n;
+    const bounded = addTruncation(candidate, budget, guidance);
+    if (bounded !== undefined) return bounded;
+  }
+  return boundGenericObject({ ...payload, [arrayKey]: [] }, budget, guidance);
+}
+
+function boundSearchResponse(
+  payload: Record<string, unknown>,
+  budget: number
+): Record<string, unknown> {
+  if (jsonChars(payload) <= budget) return payload;
+  const guidance =
+    'Response exceeded maxResponseChars; narrow the query, reduce limit, or use offset paging.';
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  const totalMatched = typeof payload.totalMatched === 'number' ? payload.totalMatched : results.length;
+  const offset = typeof payload.offset === 'number' ? payload.offset : 0;
+  for (let n = results.length - 1; n >= 0; n--) {
+    const page = results.slice(0, n);
+    const candidate = {
+      ...payload,
+      results: page,
+      count: n,
+      hasMore: totalMatched > offset + n
+    };
+    const bounded = addTruncation(candidate, budget, guidance);
+    if (bounded !== undefined) return bounded;
+  }
+  return boundGenericObject({ ...payload, results: [], count: 0 }, budget, guidance);
+}
+
+function boundRecordResponse(
+  payload: Record<string, unknown>,
+  budget: number
+): Record<string, unknown> {
+  if (jsonChars(payload) <= budget) return payload;
+  const guidance =
+    'Response exceeded maxResponseChars; request fewer fields, set includeSources: false, or narrow the record.';
+  const originalSources = Array.isArray(payload.sources) ? payload.sources : [];
+  for (let n = originalSources.length - 1; n >= 0; n--) {
+    const candidate = { ...payload, sources: originalSources.slice(0, n) };
+    const bounded = addTruncation(candidate, budget, guidance);
+    if (bounded !== undefined) return bounded;
+  }
+  let working: Record<string, unknown> = { ...payload, sources: [] };
+  if (isPlainObject(payload.record)) {
+    const shrunk: Record<string, unknown> = { ...payload.record };
+    const removable = Object.keys(shrunk).filter((key) => key !== 'id' && key !== 'kind');
+    for (let i = removable.length - 1; i >= 0; i--) {
+      delete shrunk[removable[i]!];
+      working = { ...working, record: { ...shrunk } };
+      const bounded = addTruncation(working, budget, guidance);
+      if (bounded !== undefined) return bounded;
+    }
+    const recordId =
+      typeof payload.record.id === 'string' || typeof payload.record.id === 'number'
+        ? payload.record.id
+        : undefined;
+    working = { ...working, record: recordId !== undefined ? { id: recordId } : {} };
+    const boundedRecord = addTruncation(working, budget, guidance);
+    if (boundedRecord !== undefined) return boundedRecord;
+  }
+  for (const key of ['sources', 'interval', 'basis']) {
+    if (!(key in working)) continue;
+    const copy: Record<string, unknown> = { ...working };
+    delete copy[key];
+    working = copy;
+    const bounded = addTruncation(working, budget, guidance);
+    if (bounded !== undefined) return bounded;
+  }
+  const essential: Record<string, unknown> = {};
+  if (payload.kind !== undefined) essential.kind = payload.kind;
+  if (payload.id !== undefined) essential.id = payload.id;
+  if (isPlainObject(payload.record)) {
+    const recordId = payload.record.id;
+    if (typeof recordId === 'string' || typeof recordId === 'number') {
+      essential.record = { id: recordId };
+    }
+  }
+  const boundedEssential = addTruncation(essential, budget, guidance);
+  if (boundedEssential !== undefined) return boundedEssential;
+  return boundGenericObject(essential, budget, guidance);
+}
+
+function applyResponseBudget(toolName: string, value: unknown, maxChars: number): unknown {
+  if (jsonChars(value) <= maxChars) return value;
+  if (!isPlainObject(value)) return value;
+  switch (toolName) {
+    case 'corpus_search':
+      return boundSearchResponse(value, maxChars);
+    case 'record_get':
+      return boundRecordResponse(value, maxChars);
+    case 'corpus_check':
+      return boundArrayResponse(
+        value,
+        'findings',
+        undefined,
+        maxChars,
+        'Response exceeded maxResponseChars; filter by severity or rule, or reduce limit.'
+      );
+    case 'claim_slots':
+      return boundArrayResponse(
+        value,
+        'slots',
+        'count',
+        maxChars,
+        'Response exceeded maxResponseChars; narrow the record or use record_get with fields.'
+      );
+    case 'resources/list':
+      return boundArrayResponse(
+        value,
+        'resources',
+        undefined,
+        maxChars,
+        'Response exceeded maxResponseChars; read individual resources or narrow the selection.'
+      );
+    default:
+      return boundGenericObject(
+        value,
+        maxChars,
+        'Response exceeded maxResponseChars; narrow the query or reduce limit/fields.'
+      );
   }
 }
 
@@ -713,7 +1055,7 @@ function kindsFor(loaded: LoadedDeployment): Record<string, unknown> {
   };
 }
 
-function listResources(loaded: LoadedDeployment): Record<string, unknown>[] {
+function listResources(cache: CorpusCache): Record<string, unknown>[] {
   const resources: Record<string, unknown>[] = [
     {
       uri: 'deepepisteme://summary',
@@ -728,8 +1070,8 @@ function listResources(loaded: LoadedDeployment): Record<string, unknown>[] {
       mimeType: 'application/json'
     }
   ];
-  const { records } = resolveDataset(loaded);
-  for (const kind of loaded.engine.kinds.keys()) {
+  const records = cache.resolved.records;
+  for (const kind of cache.loaded.engine.kinds.keys()) {
     for (const entry of records[kind] ?? []) {
       const id = entry.id;
       if (typeof id !== 'string' || id.length === 0) continue;
@@ -748,12 +1090,12 @@ type ResourceReadResult =
   | { ok: true; value: unknown }
   | { ok: false; code: number; message: string };
 
-function readResource(loaded: LoadedDeployment, uri: string): ResourceReadResult {
+function readResource(cache: CorpusCache, uri: string): ResourceReadResult {
   if (uri === 'deepepisteme://summary') {
-    return { ok: true, value: summaryFor(loaded) };
+    return { ok: true, value: summaryFor(cache) };
   }
   if (uri === 'deepepisteme://kinds') {
-    return { ok: true, value: kindsFor(loaded) };
+    return { ok: true, value: kindsFor(cache.loaded) };
   }
   const prefix = 'deepepisteme://record/';
   if (uri.startsWith(prefix)) {
@@ -775,7 +1117,7 @@ function readResource(loaded: LoadedDeployment, uri: string): ResourceReadResult
       return { ok: false, code: -32602, message: 'record resource has an invalid URI encoding' };
     }
     try {
-      return { ok: true, value: recordDetails(loaded, kind, id) };
+      return { ok: true, value: recordDetails(cache, kind, id) };
     } catch (err) {
       if (err instanceof ToolError) {
         return { ok: false, code: -32002, message: err.message };
@@ -790,12 +1132,35 @@ export function createMcpHandler(dir: string, options: McpHandlerOptions = {}): 
   const rootDir = resolve(dir);
   const serverName = options.serverName ?? DEFAULT_SERVER_NAME;
   const serverVersion = options.serverVersion ?? DEFAULT_SERVER_VERSION;
+  const maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
+  if (!Number.isInteger(maxResponseChars) || maxResponseChars < 1) {
+    throw new Error('createMcpHandler: maxResponseChars must be a positive integer');
+  }
   let loadedPromise: Promise<LoadedDeployment> | undefined;
+  let cache: CorpusCache | undefined;
 
   const load = (): Promise<LoadedDeployment> => {
     if (loadedPromise === undefined) loadedPromise = loadDeployment(rootDir);
     return loadedPromise;
   };
+
+  const getCache = async (): Promise<CorpusCache> => {
+    const loaded = await load();
+    if (cache === undefined || cache.loaded !== loaded) {
+      cache = buildCorpusCache(loaded);
+    }
+    return cache;
+  };
+
+  const reload = async (): Promise<CorpusCache> => {
+    loadedPromise = undefined;
+    cache = undefined;
+    const loaded = await load();
+    cache = buildCorpusCache(loaded);
+    return cache;
+  };
+
+  const toolContext: ToolContext = { rootDir, getCache, reload };
 
   async function dispatch(req: JsonRpcRequest, id: string | number | null): Promise<JsonRpcResponse> {
     switch (req.method) {
@@ -829,9 +1194,9 @@ export function createMcpHandler(dir: string, options: McpHandlerOptions = {}): 
           return errorResponse(id, -32602, 'Invalid params: tool arguments must be an object');
         }
         try {
-          const loaded = await load();
-          const value = callTool(loaded, rootDir, tool.name, args);
-          return successResponse(id, toolSuccessResult(value));
+          const value = await callTool(toolContext, tool.name, args);
+          const budgeted = applyResponseBudget(tool.name, value, maxResponseChars);
+          return successResponse(id, toolSuccessResult(budgeted));
         } catch (err) {
           if (err instanceof ToolError) {
             return successResponse(id, toolErrorResult(err.message));
@@ -840,23 +1205,28 @@ export function createMcpHandler(dir: string, options: McpHandlerOptions = {}): 
         }
       }
       case 'resources/list': {
-        const loaded = await load();
-        return successResponse(id, { resources: listResources(loaded) });
+        const current = await getCache();
+        const value = { resources: listResources(current) };
+        const budgeted = applyResponseBudget('resources/list', value, maxResponseChars);
+        return successResponse(id, budgeted);
       }
       case 'resources/read': {
         const params = asPlainObject(req.params);
         if (!params || typeof params.uri !== 'string' || params.uri.length === 0) {
           return errorResponse(id, -32602, 'Invalid params: resources/read requires a uri');
         }
-        const loaded = await load();
-        const result = readResource(loaded, params.uri);
+        const current = await getCache();
+        const result = readResource(current, params.uri);
         if (!result.ok) return errorResponse(id, result.code, result.message);
+        const budgeted = params.uri.startsWith('deepepisteme://record/')
+          ? applyResponseBudget('record_get', result.value, maxResponseChars)
+          : applyResponseBudget('resources/read', result.value, maxResponseChars);
         return successResponse(id, {
           contents: [
             {
               uri: params.uri,
               mimeType: 'application/json',
-              text: JSON.stringify(result.value, null, 2)
+              text: JSON.stringify(budgeted)
             }
           ]
         });
@@ -893,7 +1263,8 @@ export async function runMcpStdio(dir: string, options: McpStdioOptions = {}): P
   const output = options.output ?? process.stdout;
   const handler = createMcpHandler(dir, {
     ...(options.serverName !== undefined ? { serverName: options.serverName } : {}),
-    ...(options.serverVersion !== undefined ? { serverVersion: options.serverVersion } : {})
+    ...(options.serverVersion !== undefined ? { serverVersion: options.serverVersion } : {}),
+    ...(options.maxResponseChars !== undefined ? { maxResponseChars: options.maxResponseChars } : {})
   });
 
   const writeResponse = (response: JsonRpcResponse): void => {
