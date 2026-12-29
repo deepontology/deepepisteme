@@ -9,6 +9,7 @@
  * - `role.institution` -> `institution` or `company`
  * - `event.actors[]` -> `person`, `event.institutions[]` -> `institution` or
  *   `company`, `event.causes[]` / `event.consequences[]` -> `event`
+ * - `event.contested[].source` -> `source`
  */
 
 import type { Finding, Rule, RuleContext } from '../../kernel/rules.ts';
@@ -44,10 +45,15 @@ function idSet(ctx: RuleContext, kinds: readonly string[]): Set<string> {
   return ids;
 }
 
+/** Shared by V37 and the JSON-LD endpoint index, including deployment kinds. */
+export function isEntityKind(kind: string): boolean {
+  return !NON_ENTITY_KINDS.has(kind);
+}
+
 function entityIdSet(ctx: RuleContext): Set<string> {
   const ids = new Set<string>();
   for (const [kind, rows] of Object.entries(ctx.records)) {
-    if (NON_ENTITY_KINDS.has(kind)) continue;
+    if (!isEntityKind(kind)) continue;
     for (const row of rows ?? []) {
       if (typeof row.id === 'string' && row.id.length > 0) ids.add(row.id);
     }
@@ -65,7 +71,7 @@ function rowsOf(ctx: RuleContext, kind: string): readonly Record<string, unknown
 
 export const V37: Rule = Object.freeze({
   id: 'V37',
-  title: 'Structural entity references resolve to existing records of the matching kinds',
+  title: 'Entity references and contested event citations resolve to records of the matching kinds',
   layer: 'atlas',
   severity: 'error',
   needs: 'parsed',
@@ -76,6 +82,7 @@ export const V37: Rule = Object.freeze({
     const roleIds = idSet(ctx, ['role']);
     const orgIds = idSet(ctx, ['institution', 'company']);
     const eventIds = idSet(ctx, ['event']);
+    const sourceIds = idSet(ctx, ['source']);
 
     for (const rel of rowsOf(ctx, 'relationship')) {
       const id = strId(rel.id);
@@ -177,6 +184,21 @@ export const V37: Rule = Object.freeze({
               severity: 'error',
               record: { kind: 'event', id },
               message: `event "consequences" entry "${consequence}" does not resolve to an event record (V37)`
+            });
+          }
+        }
+      }
+      if (Array.isArray(ev.contested)) {
+        for (let index = 0; index < ev.contested.length; index++) {
+          const entry: unknown = ev.contested[index];
+          if (entry === null || typeof entry !== 'object') continue;
+          const source = (entry as Record<string, unknown>).source;
+          if (typeof source === 'string' && !sourceIds.has(source)) {
+            findings.push({
+              rule: 'V37',
+              severity: 'error',
+              record: { kind: 'event', id },
+              message: `event "contested[${index}].source" "${source}" does not resolve to a source record (V37)`
             });
           }
         }

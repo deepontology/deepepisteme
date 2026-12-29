@@ -3,11 +3,14 @@
  * atlas narrative consistency checking, and widened multi-domain matcher kinds.
  */
 
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { NO_EXCEPTIONS } from '../src/kernel/exceptions.ts';
 import type { RuleContext } from '../src/kernel/rules.ts';
 import { ATLAS_RULES, DEFAULT_DIRECTION_ENDPOINTS, V14, V37 } from '../src/atlas/rules/index.ts';
 import { relationshipTypes } from '../src/atlas/vocabulary.ts';
 import { createEngine } from '../src/engine.ts';
+import { loadDeployment } from '../src/ops/loader.ts';
 import { ruritania } from '../examples/ruritania/deployment.ts';
 import {
   checkNarrative,
@@ -17,6 +20,7 @@ import {
 } from '../src/atlas/consistency.ts';
 import { createMatcher, type MatchEntity, type MatcherWords } from '../src/atlas/match.ts';
 
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const counts = { passes: 0, failures: 0 };
 
 function assert(name: string, cond: boolean, detail = ''): void {
@@ -259,6 +263,99 @@ function ruleContext(records: Record<string, unknown[]>): RuleContext {
     'engine.check: vocabulary.edgeEndpoints override enforces custom domain/range',
     !checkedOverride.ok && checkedOverride.findings.some((f) => f.rule === 'V14' && f.record?.id === 'rel-ov'),
     JSON.stringify(checkedOverride.findings)
+  );
+}
+
+// -----------------------------------------------------------------------------
+// 1b. V37/V36: contested citation proof against the in-memory Ruritania example
+// -----------------------------------------------------------------------------
+
+{
+  const loaded = await loadDeployment(join(ROOT, 'examples', 'ruritania'));
+  const events = loaded.raw.event as Record<string, unknown>[];
+  const withEventPatch = (patch: Record<string, unknown>) => ({
+    ...loaded.raw,
+    event: events.map((ev) => (ev.id === 'ev-cabinet-reshuffle-2024' ? { ...ev, ...patch } : ev))
+  });
+  const baseline = loaded.engine.check(loaded.raw, loaded.register);
+  const baselineJson = JSON.stringify(baseline.findings);
+  const framing = { framing: 'The reshuffle was routine', held_by: 'The Herald' };
+
+  const added = loaded.engine.check(
+    withEventPatch({ contested: [{ ...framing, source: 'missing-source' }] }),
+    loaded.register
+  );
+  const addedErrors = added.findings.filter((f) => f.severity === 'error');
+  assert(
+    'V37: Ruritania contested framing with missing source adds exactly one new error',
+    baseline.ok &&
+      added.findings.length === baseline.findings.length + 1 &&
+      addedErrors.length === 1 &&
+      addedErrors[0].rule === 'V37' &&
+      addedErrors[0].record?.kind === 'event' &&
+      addedErrors[0].record?.id === 'ev-cabinet-reshuffle-2024' &&
+      addedErrors[0].message.includes('contested[0].source') &&
+      addedErrors[0].message.includes('missing-source'),
+    JSON.stringify(added.findings)
+  );
+
+  const withoutSource = loaded.engine.check(withEventPatch({ contested: [framing] }), loaded.register);
+  assert(
+    'V37: omitting the optional contested source restores the original findings',
+    JSON.stringify(withoutSource.findings) === baselineJson,
+    JSON.stringify(withoutSource.findings)
+  );
+
+  const knownSource = loaded.engine.check(
+    withEventPatch({ contested: [{ ...framing, source: 'herald-ruritania-2024-03-10' }] }),
+    loaded.register
+  );
+  assert(
+    'V37: a valid contested source restores the original findings',
+    JSON.stringify(knownSource.findings) === baselineJson,
+    JSON.stringify(knownSource.findings)
+  );
+
+  const twoBad = loaded.engine.check(
+    withEventPatch({
+      contested: [
+        { ...framing, source: 'missing-source-1' },
+        { framing: 'Another account', held_by: 'Observer', source: 'missing-source-2' }
+      ]
+    }),
+    loaded.register
+  );
+  const twoBadV37 = twoBad.findings.filter((f) => f.rule === 'V37');
+  assert(
+    'V37: two bad contested entries report in input order',
+    twoBadV37.length === 2 &&
+      twoBadV37[0].message.includes('contested[0].source') &&
+      twoBadV37[0].message.includes('missing-source-1') &&
+      twoBadV37[1].message.includes('contested[1].source') &&
+      twoBadV37[1].message.includes('missing-source-2'),
+    JSON.stringify(twoBadV37)
+  );
+
+  const framingOnly = loaded.engine.check(
+    withEventPatch({ contested: [{ ...framing, source: 'gazette-2022-decree-44' }] }),
+    loaded.register
+  );
+  assert(
+    'V37: a valid source cited only in the framing passes without entering sources[]',
+    JSON.stringify(framingOnly.findings) === baselineJson,
+    JSON.stringify(framingOnly.findings)
+  );
+
+  const badOrdinary = loaded.engine.check(withEventPatch({ sources: ['missing-source'] }), loaded.register);
+  const badOrdinaryErrors = badOrdinary.findings.filter((f) => f.severity === 'error');
+  assert(
+    'V36: a bad ordinary source yields V36 only for that field, not V37',
+    badOrdinaryErrors.length === 1 &&
+      badOrdinaryErrors[0].rule === 'V36' &&
+      badOrdinaryErrors[0].record?.kind === 'event' &&
+      badOrdinaryErrors[0].record?.id === 'ev-cabinet-reshuffle-2024' &&
+      badOrdinaryErrors[0].message === 'source "missing-source" does not resolve to a source record (V36)',
+    JSON.stringify(badOrdinary.findings)
   );
 }
 

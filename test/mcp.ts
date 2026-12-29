@@ -738,6 +738,37 @@ async function main(): Promise<void> {
       JSON.stringify(gpPayload)
     );
 
+    // Withdraw a relationship after a client has already traversed it.
+    // The original snapshot must stay coherent until reload, then disappear.
+    const correctionDir = makeTempCopy(tempDirs);
+    const reader = createMcpHandler(correctionDir);
+    async function snapshot(tool: 'corpus_summary' | 'corpus_reload') {
+      const summary = await callTool(reader, tool, {});
+      const hash = (summary.payload as { datasetHash?: string }).datasetHash;
+      const result = await callTool(reader, 'graph_paths', {
+        fromKey: 'person:elena-varn', toKey: 'person:marco-tell',
+        maxHops: 1, relationTypes: ['appointment']
+      });
+      if (summary.isError || result.isError || !hash) throw new Error('Could not inspect correction fixture');
+      return { hash, paths: (result.payload as { paths: unknown[] }).paths.length };
+    }
+    const original = await snapshot('corpus_summary');
+    const relFile = join(correctionDir, 'data', 'relationships.yaml');
+    const rows = parseYaml(readFileSync(relFile, 'utf8')) as Array<{ id: string }>;
+    writeFileSync(relFile, JSON.stringify(rows.filter(row => row.id !== 'rel-varn-appoints-tell')));
+    const cached = await snapshot('corpus_summary');
+    const corrected = await snapshot('corpus_reload');
+    const repeated = await snapshot('corpus_summary');
+    assert(
+      'withdrawn appointment remains visible in the old snapshot before reload',
+      original.paths === 1 && cached.paths === 1 && cached.hash === original.hash
+    );
+    assert(
+      'reload changes the dataset hash and removes the withdrawn path on successive reads',
+      corrected.hash !== original.hash && corrected.paths === 0 &&
+        repeated.hash === corrected.hash && repeated.paths === 0
+    );
+
     const gsCall = await callTool(handler, 'graph_subgraph', {
       seedKeys: ['person:elena-varn'],
       hops: 2

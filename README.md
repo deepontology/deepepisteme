@@ -204,7 +204,7 @@ this table does not run in the engine.
 | V32 | A vacancy names a known, non-seated office and overlaps no titular holder or other vacancy |
 | V22 | A clamped interval is published with its record |
 | V9 | An influence edge is attached to a position or a documented edge |
-| V37 | Structural entity references resolve to existing records of the matching kinds |
+| V37 | Entity references and contested event citations resolve to records of the matching kinds |
 | V14 | Directed edge endpoints have the kinds fixed by the ontology |
 
 ## The claim envelope

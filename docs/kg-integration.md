@@ -8,6 +8,8 @@ In practice, DeepEpisteme sits on one side of the stack: you keep canonical enti
 
 ## Inspect the logical contract
 
+Version 2.5.0 introduced ontology and SHACL export and V37 structural checks. The development branch also checks citations inside contested event framings and preserves relationship endpoints in JSON-LD. Those additions require a build newer than 2.5.0.
+
 Every deployment has a machine-readable contract. Two new `deepepisteme schema` formats expose it without reading TypeScript source.
 
 ```bash
@@ -63,12 +65,12 @@ npx deepepisteme release-verify release
 
 What lands where:
 
-- **JSON-LD**: one `@graph` node per record with a stable IRI, `schema:` type, `schema:name` and date properties, `prov:wasDerivedFrom` source links, and `de:` fields for `id`, `kind`, `confidence`, `basis`, `verification`, and provenance notes. The inline `@context` needs no remote loader.
+- **JSON-LD**: one `@graph` node per record with a stable IRI, `schema:` type, `schema:name` and date properties, `prov:wasDerivedFrom` source links, and `de:` fields for `id`, `kind`, `confidence`, `basis`, `verification`, and provenance notes. The inline `@context` needs no remote loader. Relationship nodes preserve the authored IDs in `de:from` and `de:to` and the relation in `de:type`. When an endpoint identifies a single exported entity, `de:fromEntity` or `de:toEntity` links to its `@id`. Missing or ambiguous endpoints have no inferred link.
 - **FollowTheMoney**: entities mapped to FTM schemas with source and confidence annotations, ready for investigative graph import.
 - **Release tree**: per-record wrapper documents split into claim, envelope, and derived sections, plus `bulk/evidence-graph.jsonl.gz` containing record, source, passage, and decision nodes with `cites`, `rests_on`, `passage_of`, `republished_by`, `disputes`, `supports`, and `decided` edges. This is the richest export when you want an evidence graph rather than only records. `manifest.json` and `SHA256SUMS` make the tree verifiable offline with `release-verify`.
 - **CSV / TSV**: flat per-kind tables, convenient for loading into Neo4j with `LOAD CSV` or into a warehouse.
 - **Markdown**: a notes vault for human review tools and personal knowledge bases.
-- **SHACL**: validate imported record nodes against the deployment's shapes in any SHACL-capable store or CLI.
+- **SHACL** is experimental. The shapes describe authoring fields that can be absent or mapped differently in JSON-LD. Several record kinds also share a target class. Use the engine's `check` command for publication decisions until the shapes have been tested against the exported nodes in an independent validator.
 
 A typical flow is: author records in DeepEpisteme, run `check` and `release-tree`, load JSON-LD or `evidence-graph.jsonl.gz` into the graph store, and keep the ontology and SHACL files alongside the data so downstream consumers agree on the meaning of `confidence`, `basis`, `direction`, and relation endpoints.
 

@@ -48,7 +48,7 @@ function build(dir: string, outDir?: string) {
   return runCli(outDir ? ['build', dir, '--out', outDir] : ['build', dir]);
 }
 
-function makeBrokenCopy(work: string): string {
+function copyRuritania(work: string): string {
   const copy = join(work, 'ruritania');
   cpSync(join(ROOT, 'examples', 'ruritania'), copy, { recursive: true });
 
@@ -58,6 +58,11 @@ function makeBrokenCopy(work: string): string {
     dep.replaceAll('../../src/', `${pathToFileURL(join(ROOT, 'src')).href}/`)
   );
 
+  return copy;
+}
+
+function makeBrokenCopy(work: string): string {
+  const copy = copyRuritania(work);
   const companies = readFileSync(join(copy, 'data', 'companies.yaml'), 'utf8');
   writeFileSync(
     join(copy, 'data', 'companies.yaml'),
@@ -66,6 +71,26 @@ function makeBrokenCopy(work: string): string {
   legal_name_en: "Ruritanian Railways Company (a second record)"
   registration: { registry: company-register, number: "CRN-1001", date: "1962-09-01" }
   sources: [gazette-2022-decree-44]
+`
+  );
+  return copy;
+}
+
+function makeMissingCitationCopy(work: string): string {
+  const copy = copyRuritania(work);
+  const events = readFileSync(join(copy, 'data', 'events.yaml'), 'utf8');
+  writeFileSync(
+    join(copy, 'data', 'events.yaml'),
+    `${events}
+- id: ev-missing-citation-2024
+  date: "2024-03-11"
+  title_en: "Transport portfolio briefing"
+  category: political
+  summary: "A briefing of the infrastructure ministry; its cited source does not exist."
+  actors: [elena-varn]
+  institutions: [ministry-infrastructure]
+  confidence: B
+  sources: [missing-source]
 `
   );
   return copy;
@@ -284,6 +309,113 @@ function makeBrokenCopy(work: string): string {
       /checks clean/.test(run.stdout) && !/warning\(s\)/.test(run.stdout),
       `${run.stdout}${run.stderr}`
     );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// 8. export: Refuse to emit or write a broken ledger, while keeping stdout clean.
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-export-broken-'));
+  try {
+    const copy = makeMissingCitationCopy(work);
+
+    const checkRun = check(copy);
+    assert('check exits 1 on the missing-citation copy', checkRun.status === 1, `${checkRun.status}`);
+    assert(
+      'check failure names V36 and the missing source',
+      /V36/.test(checkRun.stderr) && /missing-source/.test(checkRun.stderr),
+      `${checkRun.stdout}${checkRun.stderr}`
+    );
+
+    const existingOut = join(work, 'existing.jsonld');
+    const sentinel = '{"sentinel": true}\n';
+    writeFileSync(existingOut, sentinel, 'utf8');
+    const jsonld = runCli(['export', copy, '--format', 'jsonld', '--out', existingOut]);
+    assert('export exits 1 on the missing-citation copy', jsonld.status === 1, `${jsonld.status}`);
+    assert('failed export writes nothing to stdout', jsonld.stdout === '', jsonld.stdout);
+    assert(
+      'export failure names V36 on stderr and routes warnings there too',
+      /V36/.test(jsonld.stderr) && /missing-source/.test(jsonld.stderr) && /V22/.test(jsonld.stderr),
+      `${jsonld.stdout}${jsonld.stderr}`
+    );
+    assert(
+      'failed export leaves a pre-existing output file unchanged',
+      readFileSync(existingOut, 'utf8') === sentinel,
+      readFileSync(existingOut, 'utf8')
+    );
+
+    const vault = join(work, 'new-vault');
+    const markdown = runCli(['export', copy, '--format', 'markdown', '--out', vault]);
+    assert('markdown export exits 1 on the missing-citation copy', markdown.status === 1, `${markdown.status}`);
+    assert('failed markdown export writes nothing to stdout', markdown.stdout === '', markdown.stdout);
+    assert('failed markdown export does not create the output directory', !existsSync(vault));
+
+    const eventsPath = join(copy, 'data', 'events.yaml');
+    const events = readFileSync(eventsPath, 'utf8').replace(
+      'sources: [missing-source]',
+      'sources: [herald-ruritania-2024-03-10]\n  contested: [{framing: Routine, held_by: Herald, source: missing-source}]'
+    );
+    writeFileSync(eventsPath, events);
+    const framing = runCli(['export', copy, '--format', 'jsonld']);
+    assert(
+      'a missing contested citation also blocks JSON-LD output',
+      framing.status === 1 && framing.stdout === '' && /V37/.test(framing.stderr) && !/V36/.test(framing.stderr),
+      framing.stderr
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// 9. export: A valid JSON-LD export keeps stdout parseable and carries relationships.
+{
+  const run = runCli(['export', join('examples', 'ruritania'), '--format', 'jsonld']);
+  assert('jsonld export exits 0 on the example deployment', run.status === 0, `${run.status}${run.stderr}`);
+  assert(
+    'jsonld export routes warnings to stderr',
+    /V22/.test(run.stderr),
+    `${run.stdout}${run.stderr}`
+  );
+  let parsed: { '@graph'?: Array<{ 'de:id'?: string; 'de:kind'?: string }> } | null = null;
+  try {
+    parsed = JSON.parse(run.stdout) as { '@graph'?: Array<{ 'de:id'?: string; 'de:kind'?: string }> };
+  } catch (err) {
+    assert('jsonld export stdout parses as JSON', false, String(err));
+  }
+  if (parsed) {
+    assert('jsonld export stdout parses as JSON', true);
+    const relationship = parsed['@graph']?.find(
+      (node) => node['de:kind'] === 'relationship' && node['de:id'] === 'rel-varn-appoints-tell'
+    );
+    assert('jsonld export contains a valid relationship ID', relationship !== undefined);
+  }
+}
+
+// 10. export: Invalid formats and options still exit 2 before the corpus check.
+{
+  const work = mkdtempSync(join(tmpdir(), 'deepepisteme-export-options-'));
+  try {
+    const copy = makeMissingCitationCopy(work);
+    const badFormat = runCli(['export', copy, '--format', 'bogus']);
+    assert('export with a bad format exits 2', badFormat.status === 2, `${badFormat.status}`);
+    assert('export with a bad format writes nothing to stdout', badFormat.stdout === '', badFormat.stdout);
+
+    const missingKind = runCli(['export', copy, '--format', 'csv']);
+    assert('csv export without --kind exits 2', missingKind.status === 2, `${missingKind.status}`);
+    assert('csv export without --kind writes nothing to stdout', missingKind.stdout === '', missingKind.stdout);
+
+    const unknownKind = runCli([
+      'export',
+      copy,
+      '--format',
+      'csv',
+      '--kind',
+      'not-a-kind'
+    ]);
+    assert('csv export with an unknown kind exits 2', unknownKind.status === 2, `${unknownKind.status}`);
+    assert('csv export with an unknown kind writes nothing to stdout', unknownKind.stdout === '', unknownKind.stdout);
+    assert('failed option checks create no output directory', !existsSync(join(copy, 'dist-markdown')));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
