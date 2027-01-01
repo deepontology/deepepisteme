@@ -10,6 +10,8 @@ source captures, opt-in claim-source alignment (`V26`, `V34`, `V35`), blinded
 (`V36`, `V37` including contested event citations), fail-closed CLI exports,
 bounded temporal/epistemic graph traversal, MCP server tooling, and JSON-LD
 relationship endpoint exports. SHACL contract export remains experimental.
+DeepEpisteme is a young, pre-stabilization project; APIs and formats may change
+without promised compatibility guarantees yet.
 
 The next chapters close the remaining boundary (Axiom A1: proving that a linked
 source actually states the claim it supports) while keeping the core engine
@@ -114,7 +116,7 @@ verification (`V33`).
   include the contested-citation, export-validation, or JSON-LD relationship
   endpoint fixes below.
 
-### `v2.5.1`: Contested Citations, Fail-Closed Exports & JSON-LD Relationship Endpoints (Prepared)
+### `v2.5.1`: Contested Citations, Fail-Closed Exports & JSON-LD Relationship Endpoints (Unreleased)
 - Validate `event.contested[].source` under `V37` so dangling contested framing
   citations fail `check` and `export`
   ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)).
@@ -129,6 +131,11 @@ verification (`V33`).
   `docs/evidence-experiments.md`)
   ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)). These tests
   measure deterministic engine behavior, not model accuracy.
+- Add the offline Ruritania correction walkthrough
+  (`test/experiment-correction.ts`, `docs/correction-walkthrough.md`)
+  ([PR #96](https://github.com/deepontology/deepepisteme/pull/96)), including
+  nine expected-fail checks documenting known correction-flow gaps that are not
+  patched in `2.5.1`.
 - SHACL contract export remains experimental; independent RDF/SHACL processor
   conformance is deferred until a consumer or interoperability claim needs it.
 
