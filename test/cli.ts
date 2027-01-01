@@ -377,9 +377,29 @@ function makeMissingCitationCopy(work: string): string {
     /V22/.test(run.stderr),
     `${run.stdout}${run.stderr}`
   );
-  let parsed: { '@graph'?: Array<{ 'de:id'?: string; 'de:kind'?: string }> } | null = null;
+  let parsed: {
+    '@graph'?: Array<{
+      'de:id'?: string;
+      'de:kind'?: string;
+      'de:from'?: string;
+      'de:to'?: string;
+      'de:type'?: string;
+      'de:fromEntity'?: { '@id'?: string };
+      'de:toEntity'?: { '@id'?: string };
+    }>;
+  } | null = null;
   try {
-    parsed = JSON.parse(run.stdout) as { '@graph'?: Array<{ 'de:id'?: string; 'de:kind'?: string }> };
+    parsed = JSON.parse(run.stdout) as {
+      '@graph'?: Array<{
+        'de:id'?: string;
+        'de:kind'?: string;
+        'de:from'?: string;
+        'de:to'?: string;
+        'de:type'?: string;
+        'de:fromEntity'?: { '@id'?: string };
+        'de:toEntity'?: { '@id'?: string };
+      }>;
+    };
   } catch (err) {
     assert('jsonld export stdout parses as JSON', false, String(err));
   }
@@ -388,7 +408,16 @@ function makeMissingCitationCopy(work: string): string {
     const relationship = parsed['@graph']?.find(
       (node) => node['de:kind'] === 'relationship' && node['de:id'] === 'rel-varn-appoints-tell'
     );
-    assert('jsonld export contains a valid relationship ID', relationship !== undefined);
+    assert(
+      'jsonld export preserves relationship endpoints, type, and unique entity links',
+      relationship !== undefined &&
+        relationship['de:from'] === 'elena-varn' &&
+        relationship['de:to'] === 'marco-tell' &&
+        relationship['de:type'] === 'appointment' &&
+        relationship['de:fromEntity']?.['@id'] === 'https://deepepisteme.example/person/elena-varn' &&
+        relationship['de:toEntity']?.['@id'] === 'https://deepepisteme.example/person/marco-tell',
+      JSON.stringify(relationship)
+    );
   }
 }
 

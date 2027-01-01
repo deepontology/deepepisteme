@@ -8,7 +8,7 @@ In practice, DeepEpisteme sits on one side of the stack: you keep canonical enti
 
 ## Inspect the logical contract
 
-Version 2.5.0 introduced ontology and SHACL export and V37 structural checks. The development branch also checks citations inside contested event framings and preserves relationship endpoints in JSON-LD. Those additions require a build newer than 2.5.0.
+Version `2.5.0` (published on npm from tag `v2.5.0`, commit `5a97183`) introduced ontology and experimental SHACL export and `V37` structural entity checks. It does not check citations inside `event.contested[]`, does not run full corpus validation in `deepepisteme export`, and omits relationship endpoints in JSON-LD. Version `2.5.1` adds contested event citation validation, fail-closed `export` validation, and JSON-LD relationship endpoints (`de:from`, `de:to`, `de:type`, and unique `de:fromEntity` / `de:toEntity` links).
 
 Every deployment has a machine-readable contract. Two new `deepepisteme schema` formats expose it without reading TypeScript source.
 
@@ -84,7 +84,7 @@ npx deepepisteme mcp ./my-corpus
 
 The server speaks stdio JSON-RPC 2.0 and exposes:
 
-- Tools: `corpus_summary`, `corpus_check`, `corpus_search`, `record_get`, `claim_slots`, and `propose_candidate`.
+- Tools: `corpus_summary`, `corpus_check`, `corpus_reload`, `corpus_search`, `record_get`, `claim_slots`, `propose_candidate`, `graph_neighbors`, `graph_paths`, and `graph_subgraph`.
 - Resources: `deepepisteme://summary`, `deepepisteme://kinds`, and `deepepisteme://record/<kind>/<id>`.
 
 All inspection tools are read-only. `propose_candidate` is the only write path: it validates a candidate document and writes YAML strictly inside `<deployment>/data/contrib/`. It rejects path traversal, rejects records claiming `verification: verified` (rule V33), and never modifies canonical `data/*.yaml` files. A human editor or the Editor agent promotes vetted candidates into canonical YAML through `engine.splicer` after review.
