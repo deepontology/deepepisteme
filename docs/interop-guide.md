@@ -68,7 +68,7 @@ deepepisteme export ./my-corpus --format csl --out sources.csl.json
 deepepisteme export ./my-corpus --format bibtex --out sources.bib
 ```
 
-On the development branch after 2.5.0, `export` runs the same full corpus check as `deepepisteme check` before writing or emitting anything. If the check reports any error, `export` prints the findings to stderr, writes no file, directory, or stdout data, and exits `1`. Warnings are printed to stderr and do not block export, so stdout stays clean for machine-readable formats. Invalid options still exit `2`.
+Starting in `2.5.1` (not in `2.5.0`), `export` runs the same full corpus check as `deepepisteme check` before writing or emitting anything. If the check reports any error, `export` prints the findings to stderr, writes no file, directory, or stdout data, and exits `1`. Warnings are printed to stderr and do not block export, so stdout stays clean for machine-readable formats. Invalid options still exit `2`.
 
 This applies to every output format. Scripts that used `export` to inspect an invalid draft should run `deepepisteme check` first and fix the reported errors. Library callers that need to serialize a draft can call `engine.check(raw, register)` or `engine.parse(raw, register)` and inspect the findings before passing records to the `deepepisteme/interop` serializers directly. Those serializers do not enforce corpus validation.
 

@@ -1,12 +1,17 @@
 # DeepEpisteme Roadmap
 
 DeepEpisteme compiles evidence policies into deterministic build-time invariants.
-As of `v2.3.0`, the engine validates schema structure, two-axis epistemic typing
+As of `v2.5.1`, the engine validates schema structure, two-axis epistemic typing
 (`confidence` x `basis`), four-field fuzzy time intervals, expiring source
 exceptions, canonical SHA-256 dataset hashes, a 4-crate Rust kernel with WASM
 and N-API parity, static archival sites, citable release trees, content-addressed
-source captures, opt-in claim-source alignment (`V26`, `V34`, `V35`), and blinded
-60-record calibration (`/_desk --calibrate`).
+source captures, opt-in claim-source alignment (`V26`, `V34`, `V35`), blinded
+60-record calibration (`/_desk --calibrate`), global referential integrity
+(`V36`, `V37` including contested event citations), fail-closed CLI exports,
+bounded temporal/epistemic graph traversal, MCP server tooling, and JSON-LD
+relationship endpoint exports. SHACL contract export remains experimental.
+DeepEpisteme is a young, pre-stabilization project; APIs and formats may change
+without promised compatibility guarantees yet.
 
 The next chapters close the remaining boundary (Axiom A1: proving that a linked
 source actually states the claim it supports) while keeping the core engine
@@ -63,7 +68,7 @@ verification (`V33`).
   simple adopter thresholds and saves a frozen golden regression set
   ([#56](https://github.com/deepontology/deepepisteme/issues/56)).
 
-### `v2.4`: OCR, Perturbation Benchmarks & Empirical Baselines (In Progress)
+### `v2.4`: OCR, Perturbation Benchmarks & Empirical Baselines (Tooling Shipped in `v2.4.0`; Empirical Baselines Open)
 - **Shipped tooling:** Multilingual OCR and table-aware capture v1 (Tesseract
   `ara+fra`, RTL/two-column layouts, bounding-box crops, structured table rows,
   optional vision fallback)
@@ -85,7 +90,7 @@ verification (`V33`).
   bound `> 0.95`)
   ([#60](https://github.com/deepontology/deepepisteme/issues/60)).
 
-### `v2.5`: Epistemic Graph Integrity, Bounded Traversal & Bolt-On Interop (Shipped)
+### `v2.5.0`: Epistemic Graph Integrity, Bounded Traversal & Bolt-On Interop (Shipped)
 - Global referential integrity (`V36` kernel source and dispute-source refs with
   Rust/WASM/TS parity, `V37` atlas structural entity refs) and full 30-type
   relation `domain`/`range` typing on `V14` with deployment `edgeEndpoints`
@@ -101,12 +106,38 @@ verification (`V33`).
   ranking and `offset` pagination, and O(log N) `maxResponseChars` context
   budgets ([#85](https://github.com/deepontology/deepepisteme/issues/85),
   [PR #87](https://github.com/deepontology/deepepisteme/pull/87)).
-- Machine-readable ontology (`deepepisteme.ontology/1.0`) and JSON-LD SHACL
-  (`deepepisteme.shacl/1.0`) contract export (`deepepisteme schema --format
-  ontology|shacl`) plus the bolt-on KG integration guide
+- Machine-readable ontology (`deepepisteme.ontology/1.0`) and experimental
+  JSON-LD SHACL (`deepepisteme.shacl/1.0`) contract export (`deepepisteme schema
+  --format ontology|shacl`) plus the bolt-on KG integration guide
   (`docs/kg-integration.md`)
   ([#86](https://github.com/deepontology/deepepisteme/issues/86),
   [PR #91](https://github.com/deepontology/deepepisteme/pull/91)).
+- Published on npm as `2.5.0` from tag `v2.5.0` (`5a97183`). Does **not**
+  include the contested-citation, export-validation, or JSON-LD relationship
+  endpoint fixes below.
+
+### `v2.5.1`: Contested Citations, Fail-Closed Exports & JSON-LD Relationship Endpoints (Unreleased)
+- Validate `event.contested[].source` under `V37` so dangling contested framing
+  citations fail `check` and `export`
+  ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)).
+- Gate `deepepisteme export` on the full `engine.check` pass for every format,
+  routing warnings and errors to stderr and exiting `1` without writing output
+  on error ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)).
+- Emit `de:from`, `de:to`, `de:type`, and unique `de:fromEntity` /
+  `de:toEntity` IRIs on JSON-LD relationship nodes, sharing `isEntityKind` with
+  `V37` ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)).
+- Align `test/rust-parity.ts` claim inputs for lineage-only records and add
+  offline policy checks (`npm run test:evidence`,
+  `docs/evidence-experiments.md`)
+  ([PR #93](https://github.com/deepontology/deepepisteme/pull/93)). These tests
+  measure deterministic engine behavior, not model accuracy.
+- Add the offline Ruritania correction walkthrough
+  (`test/experiment-correction.ts`, `docs/correction-walkthrough.md`)
+  ([PR #96](https://github.com/deepontology/deepepisteme/pull/96)), including
+  nine expected-fail checks documenting known correction-flow gaps that are not
+  patched in `2.5.1`.
+- SHACL contract export remains experimental; independent RDF/SHACL processor
+  conformance is deferred until a consumer or interoperability claim needs it.
 
 ### `Horizon / RFC` (Parked Until Empirical Bars Pass)
 - Incremental Rust delta engine (`validate_delta < 1 ms`) and PyO3 Python

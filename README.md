@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/deepontology/deepepisteme/actions/workflows/ci.yml/badge.svg)](https://github.com/deepontology/deepepisteme/actions/workflows/ci.yml)
 
+> **Status: pre-stabilization.** DeepEpisteme is a young, pre-stabilization
+> project. APIs, CLI flags, schemas, and export formats may change between
+> releases, and explicit compatibility or stability guarantees are not promised
+> yet. The `2.5.1` version line continues the existing `2.x` sequence without
+> resetting to `0.x`.
+
 DeepEpisteme is an open-source epistemic engine for evidence-graded knowledge
 ledgers: the machinery that separates a documented fact from a press report, a
 reasoned inference, or a circulating claim at build time, not at reading time.
@@ -49,7 +55,8 @@ Full guides live under [docs/](docs/README.md):
 - [Ecosystem Interoperability and Schema Guide](docs/interop-guide.md): compiled JS packaging, JSON/YAML deployments, Draft 2020-12 JSON Schema generation, FollowTheMoney/JSON-LD/CSV/Markdown/CSL-JSON/BibTeX interop, and Python client (`bindings/python/`).
 - [Knowledge Graph Integration Guide](docs/kg-integration.md): bolting DeepEpisteme onto existing Neo4j/RDF/investigative stacks via ontology and SHACL contracts, JSON-LD/PROV-O and evidence-graph exports, and safe MCP access for agents.
 - [MCP Server Guide](docs/mcp-guide.md): zero-dependency stdio JSON-RPC 2.0 MCP server (`deepepisteme mcp`).
-- [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3` milestones, and `v2.4` through `Horizon / RFC`.
+- [Changelog](CHANGELOG.md): release boundaries and notes (shipped inside the npm package), including what shipped in `2.5.0` versus unreleased `2.5.1`.
+- [Roadmap](ROADMAP.md): progressive opt-in architecture, shipped `v2.2`/`v2.3`/`v2.5` milestones, `v2.4` tooling vs open empirical baselines, and `Horizon / RFC`.
 
 ## The three stages
 
@@ -216,8 +223,9 @@ field reading, with the rules that read each one and a worked example, is
 
 ## Imports
 
-The package ships TypeScript source, as its consumers run it. The entry
-points in `package.json` are:
+The package exports compiled ESM JavaScript and `.d.ts` declarations under
+`dist/js/`, and also ships `src/` and the universal `dist/wasm/` fallback. The
+entry points in `package.json` are:
 
 - `.`: `createEngine`, `createTime`, `atlasDefaults`, `atlasTaxonomies`, `DEFAULT_MONEY_YEAR_RANGE`, `createMatcher`, `normalise`, and core types.
 - `./kernel`: domain-neutral kernel modules (`basis`, `time`, `envelope`, `exceptions`, `kinds`, `rules`, `splicer`, `canonical`, `encoding`, `origins`).
@@ -230,6 +238,8 @@ points in `package.json` are:
 - `./agora`: opt-in public corrections register, workflow transitions, hash chain, governance, and splicer application.
 - `./studies`: opt-in pre-registered survey instruments, digest-chained commitment ledger, exclusions, aggregation, and Cohen's / Fleiss' kappa.
 - `./publish`: citable release-tree builder (`buildReleaseTree`, `writeReleaseTree`), record/envelope hashing (`recordHash`, `envelopeHash`, `recordsRoot`), and offline verifier (`verifyReleaseTree`).
+- `./interop`: external format adapters (FollowTheMoney NDJSON, JSON-LD, CSV/TSV, Obsidian/Markdown frontmatter, and CSL-JSON/BibTeX).
+- `./mcp`: zero-dependency stdio JSON-RPC 2.0 MCP server (`createMcpHandler`, `runMcpStdio`).
 
 A consumer that parses one record at a time reads the schema `engine.parse`
 uses from `engine.schemaOf(kind, register?)`, closed over the claim envelope
