@@ -25,10 +25,10 @@
  *      offline, confirm Release A bytes remain unchanged, classify dependent
  *      claims with zero silent cascades, and record observed integration gaps.
  *
- * Pass --keep <dir> to preserve the disposable workspace for inspection.
- * Prints one deterministic JSON summary object (with --keep, paths are relative
- * to the kept directory except the reported workspace root). Exits nonzero on
- * any workflow assertion failure.
+ * Pass --keep <new-dir> to preserve the disposable workspace for inspection.
+ * --keep refuses existing paths (never deletes or overwrites caller files) and
+ * prints one deterministic JSON summary object. Exits nonzero on any workflow
+ * assertion failure.
  */
 
 import assert from 'node:assert/strict';
@@ -37,10 +37,12 @@ import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,7 +65,9 @@ import {
   parseRegisterJsonl,
   signAgentSubmission,
   verifyRegisterChain,
-  type CorrectionRegisterLine
+  type CorrectionRegisterLine,
+  type Proposal,
+  type ProposalStatusValue
 } from '../src/agora/index.ts';
 import { createMcpHandler, MCP_TOOLS, type JsonRpcRequest, type McpHandler } from '../src/mcp/index.ts';
 import { canonicalDiff } from '../src/ops/diff.ts';
@@ -71,7 +75,8 @@ import { loadDeployment } from '../src/ops/loader.ts';
 import { verifyReleaseTree } from '../src/publish/verify.ts';
 import { buildSite } from '../src/site/build.ts';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const ROOT = join(dirname(SCRIPT_PATH), '..');
 const EXAMPLE = join(ROOT, 'examples', 'ruritania');
 const BIN = join(ROOT, 'bin', 'deepepisteme.js');
 const BASE_URL = 'https://example.invalid/ruritania-demo';
@@ -170,6 +175,171 @@ const DEPENDENT_CLASSIFICATION = [
 
 const sha256Hex = (data: Buffer | string): string =>
   createHash('sha256').update(data).digest('hex');
+
+const stripSha256 = (value: unknown): string => String(value ?? '').replace(/^sha256:/, '');
+
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Create a brand-new exclusive directory for --keep. Never deletes or
+ * overwrites an existing file, directory (empty or nonempty), or symlink.
+ */
+function createExclusiveKeepDir(dir: string): string {
+  const resolved = resolve(dir);
+  if (resolved === resolve('/')) {
+    throw new Error('--keep cannot target the filesystem root');
+  }
+  if (pathExists(resolved)) {
+    throw new Error(
+      `--keep destination already exists and will not be overwritten or deleted: ${resolved}`
+    );
+  }
+  const parent = dirname(resolved);
+  if (!existsSync(parent)) {
+    mkdirSync(parent, { recursive: true });
+  }
+  try {
+    mkdirSync(resolved);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(
+        `--keep destination already exists and will not be overwritten or deleted: ${resolved}`
+      );
+    }
+    throw err;
+  }
+  return resolved;
+}
+
+function runSelf(args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
+  const tsxBin = join(ROOT, 'node_modules', '.bin', 'tsx');
+  const res = spawnSync(tsxBin, [SCRIPT_PATH, ...args], { cwd: ROOT, encoding: 'utf8' });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+function testKeepSafetyGuards(): {
+  existingNonEmptyRefused: boolean;
+  existingNonEmptyCliRefused: boolean;
+  repeatInvocationRefused: boolean;
+  repeatInvocationCliRefused: boolean;
+  brokenSymlinkRefused: boolean;
+} {
+  const sandbox = mkdtempSync(join(tmpdir(), 'deepepisteme-keep-guard-'));
+  try {
+    const existingDir = join(sandbox, 'existing');
+    mkdirSync(existingDir);
+    const sentinel = join(existingDir, 'sentinel.txt');
+    writeFileSync(sentinel, 'keep-me', 'utf8');
+
+    expectThrows(
+      'createExclusiveKeepDir refuses existing nonempty directory',
+      () => createExclusiveKeepDir(existingDir),
+      /already exists/
+    );
+    assert.equal(readFileSync(sentinel, 'utf8'), 'keep-me');
+
+    const cliExisting = runSelf(['--keep', existingDir]);
+    assert.notEqual(cliExisting.status, 0, 'CLI --keep must fail on existing nonempty directory');
+    assert.match(cliExisting.stderr, /already exists/);
+    assert.equal(readFileSync(sentinel, 'utf8'), 'keep-me');
+
+    const repeatDir = join(sandbox, 'repeat-run');
+    const created = createExclusiveKeepDir(repeatDir);
+    const firstRunFile = join(created, 'first-run.txt');
+    writeFileSync(firstRunFile, 'run-1', 'utf8');
+    expectThrows(
+      'createExclusiveKeepDir refuses repeat invocation',
+      () => createExclusiveKeepDir(repeatDir),
+      /already exists/
+    );
+    assert.equal(readFileSync(firstRunFile, 'utf8'), 'run-1');
+
+    const cliRepeat = runSelf(['--keep', repeatDir]);
+    assert.notEqual(cliRepeat.status, 0, 'CLI --keep must fail on repeat invocation');
+    assert.match(cliRepeat.stderr, /already exists/);
+    assert.equal(readFileSync(firstRunFile, 'utf8'), 'run-1');
+
+    const danglingLink = join(sandbox, 'dangling-link');
+    symlinkSync(join(sandbox, 'nonexistent-target'), danglingLink);
+    expectThrows(
+      'createExclusiveKeepDir refuses broken symlink',
+      () => createExclusiveKeepDir(danglingLink),
+      /already exists/
+    );
+    assert.equal(lstatSync(danglingLink).isSymbolicLink(), true);
+
+    return {
+      existingNonEmptyRefused: true,
+      existingNonEmptyCliRefused: true,
+      repeatInvocationRefused: true,
+      repeatInvocationCliRefused: true,
+      brokenSymlinkRefused: true
+    };
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+}
+
+interface TransitionEntry {
+  readonly from: ProposalStatusValue;
+  readonly to: ProposalStatusValue;
+  readonly at: string;
+  readonly by: string;
+  readonly note: string;
+}
+
+interface TrackedProposal {
+  proposal: Proposal;
+  readonly transitions: TransitionEntry[];
+  readonly contributorChanges: Proposal['changes'];
+  readonly reviewerAddedFields: string[];
+  readonly nullSubstitutedFields: string[];
+  readonly disputeSideEffects: string[];
+}
+
+function trackProposal(proposal: Proposal): TrackedProposal {
+  return {
+    proposal,
+    transitions: [],
+    contributorChanges: proposal.changes.map((c) => ({ ...c })),
+    reviewerAddedFields: [],
+    nullSubstitutedFields: [],
+    disputeSideEffects: []
+  };
+}
+
+function advanceProposal(
+  tracked: TrackedProposal,
+  to: ProposalStatusValue,
+  at: string,
+  by: string,
+  note: string
+): void {
+  const from = tracked.proposal.status;
+  assertTransition(from, to);
+  tracked.transitions.push({ from, to, at, by, note });
+  tracked.proposal = ProposalSchema.parse({ ...tracked.proposal, status: to });
+}
+
+function assertExpectedGap(name: string, observed: boolean, rationale: string): {
+  status: 'expected-fail';
+  observed: true;
+  rationale: string;
+} {
+  assert.equal(
+    observed,
+    true,
+    `expected-fail check "${name}" no longer reproduces (${rationale}); update this test to a positive assertion`
+  );
+  return { status: 'expected-fail', observed: true, rationale };
+}
 
 function parseKeepArg(argv: readonly string[]): string | null {
   const idx = argv.indexOf('--keep');
@@ -298,14 +468,18 @@ function recordHashesFromTree(treeDir: string): Map<string, string> {
 
 async function main(): Promise<void> {
   const keepDir = parseKeepArg(process.argv.slice(2));
-  const work = keepDir ?? mkdtempSync(join(tmpdir(), 'deepepisteme-correction-'));
-  const cleanup = keepDir === null;
+  let work: string | null = null;
+  let cleanup = false;
 
   try {
     if (keepDir !== null) {
-      rmSync(keepDir, { recursive: true, force: true });
-      mkdirSync(keepDir, { recursive: true });
+      work = createExclusiveKeepDir(keepDir);
+      cleanup = false;
+    } else {
+      work = mkdtempSync(join(tmpdir(), 'deepepisteme-correction-'));
+      cleanup = true;
     }
+    const keepSafety = testKeepSafetyGuards();
     const depDir = join(work, 'deployment');
     const siteADir = join(work, 'site-a');
     const siteBDir = join(work, 'site-b');
@@ -453,7 +627,7 @@ async function main(): Promise<void> {
         url: 'https://example.invalid/blog/2026-05-25/no-appointment',
         tier: 5,
         lang: 'en',
-        excerpt: 'Blog post claiming Elena Varn never appointed Marco Tell; withdrawn by contributor on 2026-05-26.'
+        excerpt: 'Blog post claiming Elena Varn never appointed Marco Tell to the ministry.'
       },
       {
         id: 'valley-press-clipping-2024-01-19',
@@ -566,74 +740,106 @@ async function main(): Promise<void> {
       strongerTier1VsTier3: 'supersede'
     });
 
-    const withdrawProposal = ProposalSchema.parse({
-      id: 'prop-withdraw-2026-001',
-      target: { kind: TARGET_KIND, id: TARGET_ID },
-      intent: 'erratum',
-      status: 'submitted',
-      changes: [
-        {
-          field: 'description',
-          old: 'Varn appointed Tell deputy minister of infrastructure.',
-          new: 'Claim removed because a blog post says no appointment happened.'
-        }
-      ],
-      sources: ['blog-rumor-2026-05-25'],
-      reason: 'A blog post claimed no deputy appointment took place; withdrawn after checking the decree archive.',
-      authorId: 'contributor-w',
-      origin: 'community',
-      createdAt: '2026-05-25T10:00:00Z'
-    });
-    assertTransition(withdrawProposal.status, 'open');
-    assertTransition('open', 'withdrawn');
-    assert.equal(canTransition('withdrawn', 'accepted'), false);
+    const withdrawTracked = trackProposal(
+      ProposalSchema.parse({
+        id: 'prop-withdraw-2026-001',
+        target: { kind: TARGET_KIND, id: TARGET_ID },
+        intent: 'erratum',
+        status: 'submitted',
+        changes: [
+          {
+            field: 'description',
+            old: 'Varn appointed Tell deputy minister of infrastructure.',
+            new: 'Claim removed because a blog post says no appointment happened.'
+          }
+        ],
+        sources: ['blog-rumor-2026-05-25'],
+        reason: 'A blog post claimed no deputy appointment took place; checking decree archive.',
+        authorId: 'contributor-w',
+        origin: 'community',
+        createdAt: '2026-05-25T10:00:00Z'
+      })
+    );
+    advanceProposal(
+      withdrawTracked,
+      'open',
+      '2026-05-25T12:00:00Z',
+      'reviewer-1',
+      'Opened for review awaiting primary decree check.'
+    );
+    advanceProposal(
+      withdrawTracked,
+      'withdrawn',
+      '2026-05-26T14:00:00Z',
+      'contributor-w',
+      'Contributor withdrew challenge after finding no decree supporting a non-appointment.'
+    );
+    assert.equal(withdrawTracked.proposal.status, 'withdrawn');
+    assert.equal(canTransition(withdrawTracked.proposal.status, 'accepted'), false);
     const withdrawnReopenError = expectThrows(
       'withdrawn cannot reopen',
-      () => assertTransition('withdrawn', 'accepted'),
+      () => assertTransition(withdrawTracked.proposal.status, 'accepted'),
       /invalid proposal transition: withdrawn -> accepted/
     );
 
-    const unrelatedProposal = ProposalSchema.parse({
-      id: 'prop-unrelated-2026-002',
-      target: { kind: TARGET_KIND, id: TARGET_ID },
-      intent: 'erratum',
-      status: 'submitted',
-      changes: [
-        {
-          field: 'description',
-          old: 'Varn appointed Tell deputy minister of infrastructure.',
-          new: 'Unrelated clipping about Rivertown bridge resurfacing schedule.'
-        }
-      ],
-      sources: ['valley-press-clipping-2024-01-19'],
-      reason: 'Submitting a regional clipping as a proposed change to the ministry appointment record.',
-      authorId: 'contributor-u',
-      reviewerId: 'reviewer-1',
-      decisionNote: 'Rejected: clipping covers Rivertown bridge resurfacing and does not mention Varn, Tell, or the appointment.',
-      origin: 'community',
-      createdAt: '2026-05-26T09:00:00Z'
-    });
-    assertReviewerNotAuthor(unrelatedProposal, 'reviewer-1');
-    assertTransition(unrelatedProposal.status, 'open');
-    assertTransition('open', 'rejected');
+    const unrelatedTracked = trackProposal(
+      ProposalSchema.parse({
+        id: 'prop-unrelated-2026-002',
+        target: { kind: TARGET_KIND, id: TARGET_ID },
+        intent: 'erratum',
+        status: 'submitted',
+        changes: [
+          {
+            field: 'description',
+            old: 'Varn appointed Tell deputy minister of infrastructure.',
+            new: 'Unrelated clipping about Rivertown bridge resurfacing schedule.'
+          }
+        ],
+        sources: ['valley-press-clipping-2024-01-19'],
+        reason: 'Submitting a regional clipping as a proposed change to the ministry appointment record.',
+        authorId: 'contributor-u',
+        reviewerId: 'reviewer-1',
+        decisionNote: 'Rejected: clipping covers Rivertown bridge resurfacing and does not mention Varn, Tell, or the appointment.',
+        origin: 'community',
+        createdAt: '2026-05-26T09:00:00Z'
+      })
+    );
+    assertReviewerNotAuthor(unrelatedTracked.proposal, 'reviewer-1');
+    advanceProposal(
+      unrelatedTracked,
+      'open',
+      '2026-05-26T15:00:00Z',
+      'reviewer-1',
+      'Opened to verify whether the cited clipping references the appointment.'
+    );
+    advanceProposal(
+      unrelatedTracked,
+      'rejected',
+      '2026-05-27T09:00:00Z',
+      'reviewer-1',
+      'Rejected: clipping covers Rivertown bridge resurfacing and does not mention Varn, Tell, or the appointment.'
+    );
+    assert.equal(unrelatedTracked.proposal.status, 'rejected');
 
-    const disputeProposal = ProposalSchema.parse({
-      id: 'prop-dispute-2026-003',
-      target: { kind: TARGET_KIND, id: TARGET_ID },
-      intent: 'dispute',
-      status: 'submitted',
-      changes: [],
-      sources: ['valley-observer-2026-05-27'],
-      reason: 'Regional column claims Sofia Kern selected Tell and Varn only signed off; Tier 4 cannot overwrite Tier 3.',
-      authorId: 'contributor-d',
-      reviewerId: 'reviewer-1',
-      decisionNote: 'Preserved as open dispute per tier policy (Tier 4 weaker than Tier 3 Herald); core claim unchanged.',
-      origin: 'community',
-      createdAt: '2026-05-27T09:00:00Z'
-    });
+    const disputeTracked = trackProposal(
+      ProposalSchema.parse({
+        id: 'prop-dispute-2026-003',
+        target: { kind: TARGET_KIND, id: TARGET_ID },
+        intent: 'dispute',
+        status: 'submitted',
+        changes: [],
+        sources: ['valley-observer-2026-05-27'],
+        reason: 'Regional column claims Sofia Kern selected Tell and Varn only signed off; Tier 4 cannot overwrite Tier 3.',
+        authorId: 'contributor-d',
+        reviewerId: 'reviewer-1',
+        decisionNote: 'Preserved as open dispute per tier policy (Tier 4 weaker than Tier 3 Herald); core claim unchanged.',
+        origin: 'community',
+        createdAt: '2026-05-27T09:00:00Z'
+      })
+    );
     const disputeSelfReviewError = expectThrows(
       'dispute self-review refused',
-      () => assertReviewerNotAuthor(disputeProposal, 'contributor-d'),
+      () => assertReviewerNotAuthor(disputeTracked.proposal, 'contributor-d'),
       /cannot decide their own proposal/
     );
     const holdBlocked = checkHoldWindow(
@@ -649,52 +855,80 @@ async function main(): Promise<void> {
     assert.equal(holdBlocked.allowed, false);
     assert.equal(holdBlocked.code, 'HOLD_WINDOW_ACTIVE');
     assert.equal(holdAllowed.allowed, true);
-    assertReviewerNotAuthor(disputeProposal, 'reviewer-1');
-    assertTransition(disputeProposal.status, 'open');
-    assertTransition('open', 'disputed');
+    assertReviewerNotAuthor(disputeTracked.proposal, 'reviewer-1');
+    advanceProposal(
+      disputeTracked,
+      'open',
+      '2026-05-28T10:00:00Z',
+      'reviewer-1',
+      'Hold window expired; Tier 4 vs Tier 3 yields dispute per conflict policy.'
+    );
+    advanceProposal(
+      disputeTracked,
+      'disputed',
+      '2026-05-28T11:00:00Z',
+      'reviewer-1',
+      'Recorded as open dispute; applyProposalToYaml appends dispute entry and sets verification: disputed.'
+    );
+    disputeTracked.disputeSideEffects.push(
+      'disputes (append open entry)',
+      'verification: unflagged -> disputed'
+    );
+    assert.equal(disputeTracked.proposal.status, 'disputed');
 
-    const supersedeProposal = ProposalSchema.parse({
-      id: 'prop-supersede-2026-004',
-      target: { kind: TARGET_KIND, id: TARGET_ID },
-      intent: 'supersede',
-      status: 'submitted',
-      changes: [
-        {
-          field: 'description',
-          old: 'Varn appointed Tell deputy minister of infrastructure.',
-          new: 'Varn appointed Tell acting deputy minister of infrastructure under Decree 19/2022 (effective 2022-03-22).'
-        },
-        { field: 'subtype', old: undefined, new: 'acting-appointment' },
-        { field: 'start', old: undefined, new: '2022-03-22' },
-        { field: 'confidence', old: 'B', new: 'A' },
-        {
-          field: 'sources',
-          old: ['herald-ruritania-2024-03-10'],
-          new: ['gazette-2022-decree-19', 'herald-ruritania-2024-03-10']
-        }
-      ],
-      sources: ['gazette-2022-decree-19'],
-      reason: 'Primary Gazette Decree 19/2022 (Tier 1) establishes acting deputy status and effective date 2022-03-22.',
-      authorId: 'contributor-c',
-      reviewerId: 'reviewer-1',
-      decisionNote: 'Accepted: Tier 1 decree supersedes Tier 3 Herald summary; prior Herald source and open Tier 4 dispute retained.',
-      origin: 'community',
-      createdAt: '2026-05-28T11:00:00Z'
-    });
+    const supersedeTracked = trackProposal(
+      ProposalSchema.parse({
+        id: 'prop-supersede-2026-004',
+        target: { kind: TARGET_KIND, id: TARGET_ID },
+        intent: 'supersede',
+        status: 'submitted',
+        changes: [
+          {
+            field: 'description',
+            old: 'Varn appointed Tell deputy minister of infrastructure.',
+            new: 'Varn appointed Tell acting deputy minister of infrastructure under Decree 19/2022 (effective 2022-03-22).'
+          },
+          { field: 'subtype', old: undefined, new: 'acting-appointment' },
+          { field: 'start', old: undefined, new: '2022-03-22' },
+          { field: 'confidence', old: 'B', new: 'A' },
+          {
+            field: 'sources',
+            old: ['herald-ruritania-2024-03-10'],
+            new: ['gazette-2022-decree-19', 'herald-ruritania-2024-03-10']
+          }
+        ],
+        sources: ['gazette-2022-decree-19'],
+        reason: 'Primary Gazette Decree 19/2022 (Tier 1) establishes acting deputy status and effective date 2022-03-22.',
+        authorId: 'contributor-c',
+        reviewerId: 'reviewer-1',
+        decisionNote: 'Accepted: Tier 1 decree supersedes Tier 3 Herald summary; prior Herald source and open Tier 4 dispute retained.',
+        origin: 'community',
+        createdAt: '2026-05-28T11:00:00Z'
+      })
+    );
     const supersedeSelfReviewError = expectThrows(
       'supersede self-review refused',
-      () => assertReviewerNotAuthor(supersedeProposal, 'contributor-c'),
+      () => assertReviewerNotAuthor(supersedeTracked.proposal, 'contributor-c'),
       /cannot decide their own proposal/
     );
-    assertReviewerNotAuthor(supersedeProposal, 'reviewer-1');
-    assertTransition(supersedeProposal.status, 'open');
-    assertTransition('open', 'accepted');
-    assertTransition('accepted', 'applied');
-    const appliedReopenError = expectThrows(
-      'applied cannot reopen',
-      () => assertTransition('applied', 'open'),
-      /invalid proposal transition: applied -> open/
+    assertReviewerNotAuthor(supersedeTracked.proposal, 'reviewer-1');
+    advanceProposal(
+      supersedeTracked,
+      'open',
+      '2026-05-28T15:00:00Z',
+      'reviewer-1',
+      'Opened to verify Decree 19/2022 text (Tier 1 supersedes Tier 3).'
     );
+    advanceProposal(
+      supersedeTracked,
+      'accepted',
+      '2026-05-29T09:00:00Z',
+      'reviewer-1',
+      'Accepted with reviewer-supplied evidence passage and review stamp.'
+    );
+    const unrelatedProposal = unrelatedTracked.proposal;
+    const disputeProposal = disputeTracked.proposal;
+    const supersedeProposal = supersedeTracked.proposal;
 
     // Promote only the two sources needed by recorded decisions (dispute + supersede).
     // Withdrawn and rejected candidate sources stay out of canonical data/sources.yaml.
@@ -768,16 +1002,31 @@ async function main(): Promise<void> {
       actor: 'human',
       note: 'Checked Decree 19/2022 confirming acting deputy appointment effective 2022-03-22; open Tier 4 dispute preserved.'
     };
+    const reviewerAddedChanges = [
+      { field: 'evidence', old: undefined, new: [evidenceEntry] },
+      { field: 'review', old: undefined, new: reviewStamp }
+    ];
+    supersedeTracked.reviewerAddedFields.push(...reviewerAddedChanges.map((c) => c.field));
+    const appliedChanges = [...supersedeProposal.changes, ...reviewerAddedChanges];
     const supersedeApplied = applyProposalToYaml(loadedA.engine, relYamlAfterDispute, {
       target: { id: TARGET_ID },
       intent: 'supersede',
-      changes: [
-        ...supersedeProposal.changes,
-        { field: 'evidence', old: undefined, new: [evidenceEntry] },
-        { field: 'review', old: undefined, new: reviewStamp }
-      ]
+      changes: appliedChanges
     });
     assert.equal(supersedeApplied.ok, true, supersedeApplied.ok ? '' : supersedeApplied.reason);
+    advanceProposal(
+      supersedeTracked,
+      'applied',
+      '2026-05-29T10:00:00Z',
+      'reviewer-1',
+      'Applied 5 contributor changes plus reviewer-added evidence and review fields via engine.splicer.'
+    );
+    assert.equal(supersedeTracked.proposal.status, 'applied');
+    const appliedReopenError = expectThrows(
+      'applied cannot reopen',
+      () => assertTransition(supersedeTracked.proposal.status, 'open'),
+      /invalid proposal transition: applied -> open/
+    );
     const relYamlAfterApply = supersedeApplied.text;
     loadedA.engine.splicer.assertOnlyTargetChanged(relYamlAfterDispute, relYamlAfterApply, TARGET_ID);
     writeFileSync(relPath, relYamlAfterApply, 'utf8');
@@ -820,7 +1069,14 @@ async function main(): Promise<void> {
     assert.equal(absentFieldWithNull.ok, false);
     assert.equal(absentFieldWithNull.stale, true);
 
-    const registerChangesForJsonl = supersedeProposal.changes.map((c) => ({
+    // Record all 7 actually applied fields in corrections.jsonl, substituting
+    // old: undefined -> old: null because JSON drops undefined and
+    // FieldChangeSchema rejects missing keys on parseRegisterJsonl.
+    const nullSubstitutedFields = appliedChanges
+      .filter((c) => c.old === undefined)
+      .map((c) => c.field);
+    supersedeTracked.nullSubstitutedFields.push(...nullSubstitutedFields);
+    const registerChangesForJsonl = appliedChanges.map((c) => ({
       field: c.field,
       old: c.old === undefined ? null : c.old,
       new: c.new
@@ -833,7 +1089,7 @@ async function main(): Promise<void> {
       outcome: 'applied',
       origin: 'community',
       origin_class: 'anonymous-community',
-      changes: supersedeProposal.changes,
+      changes: appliedChanges,
       sources: supersedeProposal.sources,
       reason: 'Applied Tier 1 Gazette Decree 19/2022 establishing acting deputy status and start 2022-03-22; open dispute preserved.',
       decided_by: 'reviewer-1',
@@ -863,12 +1119,44 @@ async function main(): Promise<void> {
     });
     const ledgerDir = join(depDir, 'ledger');
     mkdirSync(ledgerDir, { recursive: true });
+    // Persist proposal state transitions (including the dated withdrawal that
+    // RegisterOutcome cannot represent in corrections.jsonl).
+    const trackedProposals = [withdrawTracked, unrelatedTracked, disputeTracked, supersedeTracked];
+    const proposalsJsonlPath = join(ledgerDir, 'proposals.jsonl');
+    const proposalsText = trackedProposals.map((t) => JSON.stringify(t)).join('\n') + '\n';
+    writeFileSync(proposalsJsonlPath, proposalsText, 'utf8');
+    const persistedProposals = readFileSync(proposalsJsonlPath, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as TrackedProposal);
+    assert.deepEqual(
+      persistedProposals.map((t) => `${t.proposal.id}:${t.proposal.status}`),
+      [
+        'prop-withdraw-2026-001:withdrawn',
+        'prop-unrelated-2026-002:rejected',
+        'prop-dispute-2026-003:disputed',
+        'prop-supersede-2026-004:applied'
+      ]
+    );
+    assert.equal(
+      persistedProposals[0]?.transitions.find((tr) => tr.to === 'withdrawn')?.at,
+      '2026-05-26T14:00:00Z'
+    );
+    assert.deepEqual(persistedProposals[3]?.reviewerAddedFields, ['evidence', 'review']);
+    assert.deepEqual(persistedProposals[3]?.nullSubstitutedFields, [
+      'subtype',
+      'start',
+      'evidence',
+      'review'
+    ]);
+
     const registerLines: CorrectionRegisterLine[] = [line1, line2, line3];
     const registerText = registerLines.map((l) => JSON.stringify(l)).join('\n') + '\n';
     writeFileSync(join(ledgerDir, 'corrections.jsonl'), registerText, 'utf8');
     const parsedChain = parseRegisterJsonl(registerText);
     const chainCheck = verifyRegisterChain(parsedChain);
     assert.deepEqual(chainCheck, { ok: true, errors: [] });
+    assert.equal(parsedChain[2]?.changes.length, appliedChanges.length);
 
     const tamperedLine = { ...parsedChain[1]!, reason: 'Tampered reason text in middle of register.' };
     const tamperedCheck = verifyRegisterChain([parsedChain[0]!, tamperedLine, parsedChain[2]!]);
@@ -880,7 +1168,14 @@ async function main(): Promise<void> {
     const summaryCached = await callTool(cachedReader, rpcId++, 'corpus_summary', {});
     const recordCached = await callTool(cachedReader, rpcId++, 'record_get', {
       kind: TARGET_KIND,
-      id: TARGET_ID
+      id: TARGET_ID,
+      includeSources: true
+    });
+    const pathAllCached = await callTool(cachedReader, rpcId++, 'graph_paths', {
+      fromKey: 'person:elena-varn',
+      toKey: 'person:marco-tell',
+      maxHops: 1,
+      relationTypes: ['appointment']
     });
     const pathDocCached = await callTool(cachedReader, rpcId++, 'graph_paths', {
       fromKey: 'person:elena-varn',
@@ -891,11 +1186,9 @@ async function main(): Promise<void> {
     });
     assert.equal(recordBefore.payload?.basis, 'reported');
     assert.equal(summaryCached.payload?.datasetHash, hashBefore);
-    assert.equal(recordCached.payload?.basis, 'reported');
-    assert.equal(
-      (recordCached.payload?.record as Record<string, unknown>)?.description,
-      'Varn appointed Tell deputy minister of infrastructure.'
-    );
+    assert.deepEqual(recordCached.payload, recordBefore.payload);
+    assert.deepEqual(pathAllCached.payload, pathAllBefore.payload);
+    assert.deepEqual(pathDocCached.payload, pathDocBefore.payload);
     assert.equal((pathDocCached.payload?.paths as unknown[]).length, 0);
 
     const summaryReloaded = await callTool(cachedReader, rpcId++, 'corpus_reload', {});
@@ -903,6 +1196,12 @@ async function main(): Promise<void> {
       kind: TARGET_KIND,
       id: TARGET_ID,
       includeSources: true
+    });
+    const pathAllReloaded = await callTool(cachedReader, rpcId++, 'graph_paths', {
+      fromKey: 'person:elena-varn',
+      toKey: 'person:marco-tell',
+      maxHops: 1,
+      relationTypes: ['appointment']
     });
     const pathDocReloaded = await callTool(cachedReader, rpcId++, 'graph_paths', {
       fromKey: 'person:elena-varn',
@@ -918,23 +1217,42 @@ async function main(): Promise<void> {
       reloadedRec.description,
       'Varn appointed Tell acting deputy minister of infrastructure under Decree 19/2022 (effective 2022-03-22).'
     );
+    assert.equal(reloadedRec.subtype, 'acting-appointment');
+    assert.equal(reloadedRec.start, '2022-03-22');
     assert.equal(reloadedRec.confidence, 'A');
     assert.equal(recordReloaded.payload?.basis, 'documented');
     assert.equal(reloadedRec.verification, 'disputed');
+    assert.equal((reloadedRec.disputes as unknown[]).length, 1);
+    assert.equal((reloadedRec.evidence as unknown[]).length, 1);
+    assert.deepEqual(reloadedRec.review, reviewStamp);
+    assert.deepEqual(reloadedRec.sources, ['gazette-2022-decree-19', 'herald-ruritania-2024-03-10']);
+    assert.equal((pathAllReloaded.payload?.paths as unknown[]).length, 1);
     assert.equal((pathDocReloaded.payload?.paths as unknown[]).length, 1);
 
     const freshReader = createMcpHandler(depDir);
     const summaryFresh = await callTool(freshReader, 1, 'corpus_summary', {});
     const recordFresh = await callTool(freshReader, 2, 'record_get', {
       kind: TARGET_KIND,
-      id: TARGET_ID
+      id: TARGET_ID,
+      includeSources: true
+    });
+    const pathAllFresh = await callTool(freshReader, 3, 'graph_paths', {
+      fromKey: 'person:elena-varn',
+      toKey: 'person:marco-tell',
+      maxHops: 1,
+      relationTypes: ['appointment']
+    });
+    const pathDocFresh = await callTool(freshReader, 4, 'graph_paths', {
+      fromKey: 'person:elena-varn',
+      toKey: 'person:marco-tell',
+      maxHops: 1,
+      relationTypes: ['appointment'],
+      basisFloor: 'documented'
     });
     assert.equal(summaryFresh.payload?.datasetHash, hashAfter);
-    assert.equal(recordFresh.payload?.basis, 'documented');
-    assert.equal(
-      (recordFresh.payload?.record as Record<string, unknown>)?.description,
-      reloadedRec.description
-    );
+    assert.deepEqual(recordFresh.payload, recordReloaded.payload);
+    assert.deepEqual(pathAllFresh.payload, pathAllReloaded.payload);
+    assert.deepEqual(pathDocFresh.payload, pathDocReloaded.payload);
 
     // -----------------------------------------------------------------------
     // 5. Release B: check, site B, release-tree B, offline verification of
@@ -1070,7 +1388,66 @@ async function main(): Promise<void> {
     const diffReport = canonicalDiff(datasetA, datasetB, { drop: ['meta.generated'] });
 
     // -----------------------------------------------------------------------
-    // 6. Verify current integration gaps on this exact revision.
+    // 6. Enforce cross-surface hash equality and static page content checks.
+    // -----------------------------------------------------------------------
+    assert.equal(stripSha256(relAManifest.dataset_hash), hashBefore);
+    assert.equal(stripSha256(relBManifest.dataset_hash), hashAfter);
+    assert.equal(siteA.datasetHash, hashBefore);
+    const siteBHashDivergesFromReleaseAndMcp = siteB.datasetHash !== hashAfter;
+
+    const siteAHtml = readFileSync(join(siteADir, 'e', TARGET_ID, 'index.html'), 'utf8');
+    assert.match(siteAHtml, /Varn appointed Tell deputy minister of infrastructure\./);
+    assert.match(siteAHtml, /Basis: reported/);
+    assert.match(siteAHtml, /Confidence: B/);
+    assert.match(siteAHtml, /Verification: unflagged/);
+    assert.match(siteAHtml, /herald-ruritania-2024-03-10/);
+    assert.ok(siteAHtml.includes(hashBefore), 'Site A page must display Release A datasetHash');
+    assert.equal(siteAHtml.includes('Preserved disputes'), false);
+    assert.equal(siteAHtml.includes('acting deputy minister'), false);
+
+    const siteAJson = readJson(join(siteADir, 'e', `${TARGET_ID}.json`));
+    assert.equal(siteAJson.datasetHash, hashBefore);
+    assert.equal((siteAJson.record as Record<string, unknown>).basis, 'reported');
+    assert.equal((siteAJson.record as Record<string, unknown>).confidence, 'B');
+
+    const siteBHtml = readFileSync(join(siteBDir, 'e', TARGET_ID, 'index.html'), 'utf8');
+    assert.match(
+      siteBHtml,
+      /Varn appointed Tell acting deputy minister of infrastructure under Decree 19\/2022 \(effective 2022-03-22\)\./
+    );
+    assert.match(siteBHtml, /acting-appointment/);
+    assert.match(siteBHtml, /2022-03-22/);
+    assert.match(siteBHtml, /Basis: documented/);
+    assert.match(siteBHtml, /Confidence: A/);
+    assert.match(siteBHtml, /Verification: disputed/);
+    assert.match(siteBHtml, /Preserved disputes/);
+    assert.match(siteBHtml, /Sofia Kern/);
+    assert.match(siteBHtml, /Reviewed/);
+    assert.match(siteBHtml, /reviewer-1/);
+    assert.match(siteBHtml, /2026-05-29/);
+    assert.match(siteBHtml, /source-check/);
+    assert.match(siteBHtml, /gazette-2022-decree-19/);
+    assert.match(siteBHtml, /herald-ruritania-2024-03-10/);
+    assert.ok(siteBHtml.includes(siteB.datasetHash ?? ''), 'Site B page must display its own buildSite datasetHash');
+
+    const siteBJson = readJson(join(siteBDir, 'e', `${TARGET_ID}.json`));
+    const siteBRec = siteBJson.record as Record<string, unknown>;
+    assert.equal(siteBJson.datasetHash, siteB.datasetHash);
+    assert.equal(siteBRec.basis, 'documented');
+    assert.equal(siteBRec.confidence, 'A');
+    assert.equal(siteBRec.verification, 'disputed');
+    assert.equal(siteBRec.subtype, 'acting-appointment');
+    assert.equal(siteBRec.start, '2022-03-22');
+    assert.equal((siteBRec.disputes as unknown[]).length, 1);
+    assert.deepEqual(siteBRec.review, reviewStamp);
+
+    const siteBShowsDispute = siteBHtml.includes('Preserved disputes');
+    const siteBShowsReview = siteBHtml.includes('Reviewed');
+
+    // -----------------------------------------------------------------------
+    // 7. Expected-fail checks for known engine gaps on this revision.
+    //    Each assertion fails loudly if a later engine PR fixes the gap, so
+    //    the check gets promoted to a positive assertion at that time.
     // -----------------------------------------------------------------------
     const firstCorrRef = relBCorrections.lines[0] ?? {};
     const publishMissingDecidedField = !('decided' in firstCorrRef);
@@ -1078,10 +1455,6 @@ async function main(): Promise<void> {
     const firstCorrRelPath = firstCorrUrl.replace(`${BASE_URL}/v1/${RELEASE_B}/`, '');
     const publishDanglingCorrectionLineUrl =
       firstCorrRelPath.length > 0 && !existsSync(join(relBDir, firstCorrRelPath));
-
-    const siteBHtml = readFileSync(join(siteBDir, 'e', TARGET_ID, 'index.html'), 'utf8');
-    const siteBShowsDispute = siteBHtml.includes('Preserved disputes');
-    const siteBShowsReview = siteBHtml.includes('Reviewed');
     const siteBOmitsCorrectionHistory =
       !siteBHtml.includes('corr-2026-003') && !siteBHtml.includes('corrections.jsonl');
 
@@ -1113,12 +1486,61 @@ async function main(): Promise<void> {
     const mcpMissingCorrectionsTool =
       !MCP_TOOLS.some((tool) => tool.name.includes('correction'));
 
+    const expectedGaps = {
+      publishMissingDecidedField: assertExpectedGap(
+        'publishMissingDecidedField',
+        publishMissingDecidedField,
+        'src/publish/publish.ts reads line.decided while CorrectionRegisterLineSchema writes date'
+      ),
+      publishDanglingCorrectionLineUrl: assertExpectedGap(
+        'publishDanglingCorrectionLineUrl',
+        publishDanglingCorrectionLineUrl,
+        'src/publish/publish.ts emits corrections/<id>.json URLs without writing those files'
+      ),
+      siteBOmitsCorrectionHistory: assertExpectedGap(
+        'siteBOmitsCorrectionHistory',
+        siteBOmitsCorrectionHistory,
+        'src/site/build.ts and src/site/records.ts do not load ledger/corrections.jsonl'
+      ),
+      verifyMissesBrokenCorrectionChain: assertExpectedGap(
+        'verifyMissesBrokenCorrectionChain',
+        verifyMissesBrokenCorrectionChain,
+        'src/cli.ts release-tree and src/publish/verify.ts do not call verifyRegisterChain'
+      ),
+      registerSchemaMissingWithdrawnOutcome: assertExpectedGap(
+        'registerSchemaMissingWithdrawnOutcome',
+        registerSchemaMissingWithdrawnOutcome,
+        'RegisterOutcome in src/agora/register.ts has no withdrawn outcome'
+      ),
+      mcpMissingCorrectionsTool: assertExpectedGap(
+        'mcpMissingCorrectionsTool',
+        mcpMissingCorrectionsTool,
+        'src/mcp/server.ts exposes no tool for reading ledger/corrections.jsonl'
+      ),
+      absentFieldNullRejectedBySplicer: assertExpectedGap(
+        'absentFieldNullRejectedBySplicer',
+        !absentFieldWithNull.ok && absentFieldWithNull.stale,
+        'applyProposalToYaml in src/agora/governance.ts treats absent fields as undefined, rejecting old: null'
+      ),
+      absentFieldUndefFailsJsonlRoundTrip: assertExpectedGap(
+        'absentFieldUndefFailsJsonlRoundTrip',
+        undefJsonlRoundTripError.includes('nonoptional'),
+        'JSON.stringify drops old: undefined, which FieldChangeSchema rejects on parseRegisterJsonl'
+      ),
+      siteHashOmitsIndependentOrigins: assertExpectedGap(
+        'siteHashOmitsIndependentOrigins',
+        siteBHashDivergesFromReleaseAndMcp,
+        'src/site/build.ts omits resolved.independentOrigins, so siteB datasetHash diverges from release-tree and MCP once a record carries evidence lineage'
+      )
+    };
+
     console.log(
       JSON.stringify(
         {
           commit: head,
           workDir: keepDir,
           target: `${TARGET_KIND}:${TARGET_ID}`,
+          keepSafety,
           checks: {
             releaseA: { ok: checkA.ok, warnings: warningsA },
             releaseB: { ok: checkB.ok, warnings: warningsB }
@@ -1139,6 +1561,17 @@ async function main(): Promise<void> {
             decisionNodes,
             decidedEdges
           },
+          proposalAudit: {
+            intakeProbeSeparateFromApplied: true,
+            intakeProbeId: 'agent-backed-001',
+            intakeProbeChanges: [{ field: 'start', old: null, new: '2022-03-22' }],
+            persistedProposalsPath: 'deployment/ledger/proposals.jsonl',
+            contributorProposalChangeCount: supersedeTracked.contributorChanges.length,
+            reviewerAddedFields: supersedeTracked.reviewerAddedFields,
+            appliedChangeCount: appliedChanges.length,
+            nullSubstitutedFields: supersedeTracked.nullSubstitutedFields,
+            disputeSideEffects: disputeTracked.disputeSideEffects
+          },
           controls: {
             rejectedVerifiedCandidate: true,
             unbackedAgentIntakeCode: unbackedResult.code,
@@ -1155,12 +1588,10 @@ async function main(): Promise<void> {
             tamperedChainRejected: !tamperedCheck.ok
           },
           agentQuery: {
-            cachedBeforeReloadMatchesA:
-              summaryCached.payload?.datasetHash === hashBefore &&
-              (pathDocCached.payload?.paths as unknown[]).length === 0,
-            reloadedMatchesB:
-              hashAfter !== hashBefore && (pathDocReloaded.payload?.paths as unknown[]).length === 1,
-            freshMatchesReloaded: summaryFresh.payload?.datasetHash === hashAfter,
+            cachedBeforeReloadMatchesA: true,
+            reloadedMatchesB: true,
+            freshMatchesReloaded: true,
+            releaseToMcpHashesMatch: true,
             datasetHashA: hashBefore,
             datasetHashB: hashAfter
           },
@@ -1169,31 +1600,29 @@ async function main(): Promise<void> {
             canonicalChangedPaths: diffReport.totalChanges,
             canonicalChangedKeys: diffReport.keyCount
           },
+          siteA: {
+            datasetHash: siteA.datasetHash,
+            showsReported: true,
+            noDisputeOrCorrection: true
+          },
           siteB: {
+            datasetHash: siteB.datasetHash,
+            releaseAndMcpDatasetHash: hashAfter,
             showsDispute: siteBShowsDispute,
             showsReview: siteBShowsReview,
             omitsCorrectionHistory: siteBOmitsCorrectionHistory
           },
           dependentAudit,
-          observedGaps: {
-            publishMissingDecidedField,
-            publishDanglingCorrectionLineUrl,
-            sampleCorrectionLineRef: firstCorrRef,
-            siteBOmitsCorrectionHistory,
-            verifyMissesBrokenCorrectionChain,
-            brokenChainVerifyErrors: brokenChainCheck.errors,
-            registerSchemaMissingWithdrawnOutcome,
-            mcpMissingCorrectionsTool,
-            absentFieldNullRejectedBySplicer: !absentFieldWithNull.ok && absentFieldWithNull.stale,
-            absentFieldUndefFailsJsonlRoundTrip: undefJsonlRoundTripError.includes('nonoptional')
-          }
+          expectedGaps,
+          sampleCorrectionLineRef: firstCorrRef,
+          brokenChainVerifyErrors: brokenChainCheck.errors
         },
         null,
         2
       )
     );
   } finally {
-    if (cleanup) rmSync(work, { recursive: true, force: true });
+    if (cleanup && work !== null) rmSync(work, { recursive: true, force: true });
   }
 }
 
